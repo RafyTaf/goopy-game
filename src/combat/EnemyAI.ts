@@ -53,11 +53,16 @@ export class EnemyAI {
   private kbVx = 0;
   private kbVz = 0;
 
-  public spawn(aroundPlayer: Vec2): void {
-    const angle = Math.atan2(-aroundPlayer.x, -aroundPlayer.z) + (Math.random() - 0.5) * 1.0;
-    const dist = 6.8;
-    this.x = Math.max(-10, Math.min(10, aroundPlayer.x + Math.sin(angle) * dist));
-    this.z = Math.max(-10, Math.min(10, aroundPlayer.z + Math.cos(angle) * dist));
+  public spawn(aroundPlayer: Vec2, angleOverride?: number): void {
+    const angle =
+      angleOverride !== undefined
+        ? angleOverride
+        : Math.atan2(-aroundPlayer.x, -aroundPlayer.z) + (Math.random() - 0.5) * 1.0;
+    const dist =
+      CONFIG.waves.spawnMinDist +
+      Math.random() * (CONFIG.waves.spawnMaxDist - CONFIG.waves.spawnMinDist);
+    this.x = Math.max(-11, Math.min(11, aroundPlayer.x + Math.sin(angle) * dist));
+    this.z = Math.max(-11, Math.min(11, aroundPlayer.z + Math.cos(angle) * dist));
     resolveArenaCollision(this, CONFIG.enemy.radius);
 
     this.vx = 0;
@@ -90,6 +95,14 @@ export class EnemyAI {
 
   public readyToRespawn(): boolean {
     return this.state === 'dead' && this.respawnTimer <= 0;
+  }
+
+  public isAttacking(): boolean {
+    return (
+      this.state === 'attack_windup' ||
+      this.state === 'attack_active' ||
+      this.state === 'attack_recovery'
+    );
   }
 
   public hasHyperArmor(): boolean {
@@ -264,7 +277,7 @@ export class EnemyAI {
     this.stateDuration = Math.max(0.001, duration);
   }
 
-  public update(dt: number, playerPos: Vec2, playerAlive: boolean, events: EnemyEvents): void {
+  public update(dt: number, playerPos: Vec2, playerAlive: boolean, events: EnemyEvents, hasAttackToken = true): void {
     if (this.spawnAnimTimer > 0) this.spawnAnimTimer = Math.max(0, this.spawnAnimTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
 
@@ -320,15 +333,17 @@ export class EnemyAI {
         let desiredVx = 0;
         let desiredVz = 0;
 
-        if (dist > CONFIG.enemy.preferredRange + 0.45) {
-          desiredVx = nx * CONFIG.enemy.moveSpeed + tx * CONFIG.enemy.strafeSpeed * 0.35;
-          desiredVz = nz * CONFIG.enemy.moveSpeed + tz * CONFIG.enemy.strafeSpeed * 0.35;
-        } else if (dist < CONFIG.enemy.preferredRange - 0.65) {
-          desiredVx = -nx * CONFIG.enemy.strafeSpeed * 0.65 + tx * CONFIG.enemy.strafeSpeed;
-          desiredVz = -nz * CONFIG.enemy.strafeSpeed * 0.65 + tz * CONFIG.enemy.strafeSpeed;
+        const targetRange = hasAttackToken ? CONFIG.enemy.preferredRange : CONFIG.waves.waitingOrbitRange;
+        if (dist > targetRange + 0.55) {
+          const approachSpd = hasAttackToken ? CONFIG.enemy.moveSpeed : CONFIG.enemy.moveSpeed * 0.78;
+          desiredVx = nx * approachSpd + tx * CONFIG.enemy.strafeSpeed * 0.4;
+          desiredVz = nz * approachSpd + tz * CONFIG.enemy.strafeSpeed * 0.4;
+        } else if (dist < targetRange - 0.65) {
+          desiredVx = -nx * CONFIG.enemy.strafeSpeed * 0.7 + tx * CONFIG.enemy.strafeSpeed;
+          desiredVz = -nz * CONFIG.enemy.strafeSpeed * 0.7 + tz * CONFIG.enemy.strafeSpeed;
         } else {
-          desiredVx = tx * CONFIG.enemy.strafeSpeed;
-          desiredVz = tz * CONFIG.enemy.strafeSpeed;
+          desiredVx = tx * CONFIG.enemy.strafeSpeed * (hasAttackToken ? 1.0 : 0.85);
+          desiredVz = tz * CONFIG.enemy.strafeSpeed * (hasAttackToken ? 1.0 : 0.85);
         }
 
         const blend = 1 - Math.exp(-CONFIG.enemy.acceleration * dt);
@@ -336,7 +351,12 @@ export class EnemyAI {
         this.vz += (desiredVz - this.vz) * blend;
         this.state = Math.hypot(this.vx, this.vz) > 0.25 ? 'move' : 'idle';
 
-        if (dist <= CONFIG.enemy.attackTriggerRange && this.attackCooldown <= 0 && this.spawnAnimTimer <= 0) {
+        if (
+          hasAttackToken &&
+          dist <= CONFIG.enemy.attackTriggerRange &&
+          this.attackCooldown <= 0 &&
+          this.spawnAnimTimer <= 0
+        ) {
           this.startRandomPattern(events);
         }
         break;

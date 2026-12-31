@@ -258,20 +258,36 @@ def build_hat_button(mat, col):
     return create_mesh_obj("Goopy_Hat_Button", bm, mat, col)
 
 
+BODY_RX = 0.358
+BODY_RY = 0.346
+BODY_RZ = 0.356
+BODY_CZ = 0.514
+
+
+def project_to_body_front(x, z, offset=0.0):
+    """Project (x, z) onto the front (-Y) surface of Goopy's body ellipsoid + outward normal offset."""
+    nx_term = (x / BODY_RX) ** 2
+    nz_term = ((z - BODY_CZ) / BODY_RZ) ** 2
+    rem = max(0.015, 1.0 - nx_term - nz_term)
+    y = -BODY_RY * math.sqrt(rem)
+    n = Vector((x / (BODY_RX * BODY_RX), y / (BODY_RY * BODY_RY), (z - BODY_CZ) / (BODY_RZ * BODY_RZ))).normalized()
+    return Vector((x, y, z)) + n * offset, n
+
+
 def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
     """
-    Large round eyes matched 1:1 to reference:
-    - Nearly touching in the middle (cx = +/-0.156, r = 0.144 -> gap ~0.024)
-    - Upper-middle of body (cz = 0.440)
-    - Opaque matte off-white sclera + solid red half-circle pupils at bottom edge
-    - Heavy darker-red eyelids covering top ~55% with bold black lid line & eye border
-    - True spherical concentric shells so blinking/squinting NEVER pokes eyeball through!
+    Flush, decal-like cartoon eyes conformed directly onto Goopy's red ball surface
+    (zero bulgy protruding spheres!). Matches reference.jpg 1:1 from front, 3/4, and side:
+    - Big flat off-white eyes with solid red half-circle pupils at the bottom
+    - Darker-red flat conformed eyelids covering top ~52% with crisp curved black lid line
+    - Crisp flat black circular eye borders
+    - Eyelid bone pivots at body sphere center (0, 0, BODY_CZ) so blinks glide flush along the sphere!
     """
     eye_specs = [
-        ("L", +0.154, -0.228, 0.442, +math.radians(17.0)),
-        ("R", -0.154, -0.228, 0.442, -math.radians(17.0)),
+        ("L", +0.145, 0.436),
+        ("R", -0.145, 0.436),
     ]
-    eye_r = 0.142
+    eye_r = 0.136
 
     bm_eyes = bmesh.new()
     uv_layer = bm_eyes.loops.layers.uv.new("UVMap")
@@ -280,144 +296,125 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
     lid_objs = {}
     eye_centers = {}
 
-    for side, cx, cy, cz, yaw in eye_specs:
-        eye_centers[side] = Vector((cx, cy, cz))
-        rot_m = Matrix.Rotation(yaw, 4, "Z")
-        trans_m = Matrix.Translation((cx, cy, cz))
-        xform = trans_m @ rot_m
+    for side, cx, cz in eye_specs:
+        # Pivot at body sphere center so rotating eyelid.L/R glides flush over the ball!
+        eye_centers[side] = Vector((0.0, 0.0, BODY_CZ))
 
-        tmp = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp, u_segments=28, v_segments=18, radius=eye_r)
-        local_coords = {v.index: v.co.copy() for v in tmp.verts}
-        tmp.verts.ensure_lookup_table()
+        # 1. Conformed circular sclera disc (polar grid projected onto body ellipsoid + 0.0020m)
+        rings = 8
+        segs = 36
+        center_p, _ = project_to_body_front(cx, cz, offset=0.0020)
+        c_vert = bm_eyes.verts.new(center_p)
+        ring_grid = []
+        for ri in range(1, rings + 1):
+            frac = ri / rings
+            r_cur = eye_r * frac
+            row = []
+            for si in range(segs):
+                a = (si / segs) * 2.0 * math.pi
+                px = cx + r_cur * math.cos(a)
+                pz = cz + r_cur * math.sin(a)
+                pt, _ = project_to_body_front(px, pz, offset=0.0020)
+                row.append((bm_eyes.verts.new(pt), px, pz))
+            ring_grid.append(row)
 
-        vert_map = {}
-        for v in tmp.verts:
-            nv = bm_eyes.verts.new(xform @ v.co)
-            vert_map[v.index] = nv
-        for f in tmp.faces:
-            nf = bm_eyes.faces.new([vert_map[v.index] for v in f.verts])
-            for loop, orig_v in zip(nf.loops, f.verts):
-                lc = local_coords[orig_v.index]
-                # Planar front projection mapped to visible front circle of eyeball
-                u = 0.5 + (lc.x / (2.0 * eye_r * 0.90))
-                v_coord = 0.5 + (lc.z / (2.0 * eye_r * 0.90))
-                loop[uv_layer].uv = (max(0.01, min(0.99, u)), max(0.01, min(0.99, v_coord)))
-        tmp.free()
+        def set_eye_uv(face, coords):
+            for loop, (px, pz) in zip(face.loops, coords):
+                u = 0.5 + (px - cx) / (2.0 * eye_r * 0.96)
+                v = 0.5 + (pz - cz) / (2.0 * eye_r * 0.96)
+                loop[uv_layer].uv = (max(0.01, min(0.99, u)), max(0.01, min(0.99, v)))
 
-        # Bold crisp black circular eye border ring around visible front perimeter
-        ring_segs = 36
-        tube_segs = 8
-        tube_r = 0.0065
-        y_plane = -0.056
-        rim_r = math.sqrt(max(0.001, eye_r * eye_r - y_plane * y_plane)) + 0.003
-        ring_verts = []
-        for i in range(ring_segs):
-            a = (i / ring_segs) * 2.0 * math.pi
-            px = rim_r * math.cos(a)
-            pz = rim_r * math.sin(a)
-            center_pt = Vector((px, y_plane, pz))
-            radial = Vector((math.cos(a), 0.0, math.sin(a)))
-            fwd = Vector((0.0, -1.0, 0.0))
-            sub_ring = []
-            for j in range(tube_segs):
-                b = (j / tube_segs) * 2.0 * math.pi
-                pt = center_pt + radial * (tube_r * math.cos(b)) + fwd * (tube_r * math.sin(b))
-                sub_ring.append(bm_rims.verts.new(xform @ pt))
-            ring_verts.append(sub_ring)
-        for i in range(ring_segs):
-            ni = (i + 1) % ring_segs
-            for j in range(tube_segs):
-                nj = (j + 1) % tube_segs
-                bm_rims.faces.new((
-                    ring_verts[i][j],
-                    ring_verts[ni][j],
-                    ring_verts[ni][nj],
-                    ring_verts[i][nj],
-                ))
+        # Center fan
+        r0 = ring_grid[0]
+        for si in range(segs):
+            nsi = (si + 1) % segs
+            f = bm_eyes.faces.new((c_vert, r0[si][0], r0[nsi][0]))
+            set_eye_uv(f, [(cx, cz), (r0[si][1], r0[si][2]), (r0[nsi][1], r0[nsi][2])])
 
-        # Concentric 3D spherical heavy half-closed eyelid covering top ~55% of eye
+        # Concentric quads
+        for ri in range(rings - 1):
+            row_a = ring_grid[ri]
+            row_b = ring_grid[ri + 1]
+            for si in range(segs):
+                nsi = (si + 1) % segs
+                f = bm_eyes.faces.new((row_a[si][0], row_b[si][0], row_b[nsi][0], row_a[nsi][0]))
+                set_eye_uv(f, [
+                    (row_a[si][1], row_a[si][2]),
+                    (row_b[si][1], row_b[si][2]),
+                    (row_b[nsi][1], row_b[nsi][2]),
+                    (row_a[nsi][1], row_a[nsi][2]),
+                ])
+
+        # 2. Crisp flat black circular eye border ribbon conformed to surface (+0.0068m)
+        rim_in = eye_r - 0.0045
+        rim_out = eye_r + 0.0068
+        rim_segs = 44
+        in_ring = []
+        out_ring = []
+        for si in range(rim_segs):
+            a = (si / rim_segs) * 2.0 * math.pi
+            pi, _ = project_to_body_front(cx + rim_in * math.cos(a), cz + rim_in * math.sin(a), offset=0.0068)
+            po, _ = project_to_body_front(cx + rim_out * math.cos(a), cz + rim_out * math.sin(a), offset=0.0068)
+            in_ring.append(bm_rims.verts.new(pi))
+            out_ring.append(bm_rims.verts.new(po))
+        for si in range(rim_segs):
+            nsi = (si + 1) % rim_segs
+            bm_rims.faces.new((in_ring[si], out_ring[si], out_ring[nsi], in_ring[nsi]))
+
+        # 3. Flush conformed sleepy eyelid patch covering top ~50% with gentle upward curve + black lid line
         bm_lid = bmesh.new()
-        lid_r_in = eye_r * 1.028
-        lid_r_out = eye_r * 1.088
-        u_segs = 28
-        v_segs = 10
-        max_theta = math.radians(96.0)
+        nx_steps = 28
+        nz_steps = 10
+        lid_grid = []
+        lid_r = eye_r + 0.0012
 
-        outer_grid = []
-        inner_grid = []
-        for vi in range(v_segs + 1):
-            frac = vi / v_segs
-            row_o, row_i = [], []
-            for ui in range(u_segs):
-                phi = (ui / u_segs) * 2.0 * math.pi
-                # Gentle upward arch in front center matching the drawing's curved sleepy lid line!
-                arch = -math.radians(10.0) * math.cos(phi + math.pi * 0.5) * (frac ** 2)
-                theta = max(0.02, frac * max_theta + arch)
-                sx = math.sin(theta) * math.cos(phi)
-                sy = math.sin(theta) * math.sin(phi)
-                sz = math.cos(theta)
-                row_o.append(bm_lid.verts.new(xform @ Vector((sx * lid_r_out, sy * lid_r_out, sz * lid_r_out))))
-                row_i.append(bm_lid.verts.new(xform @ Vector((sx * lid_r_in, sy * lid_r_in, sz * lid_r_in))))
-            outer_grid.append(row_o)
-            inner_grid.append(row_i)
+        def lid_bottom_z(dx_norm):
+            # Gentle upward arch in the middle of the eye, matching reference.jpg sleepy lid curve!
+            return cz + 0.012 + 0.024 * (1.0 - dx_norm * dx_norm)
 
-        for vi in range(v_segs):
-            for ui in range(u_segs):
-                nui = (ui + 1) % u_segs
-                bm_lid.faces.new((outer_grid[vi][ui], outer_grid[vi + 1][ui], outer_grid[vi + 1][nui], outer_grid[vi][nui]))
-                bm_lid.faces.new((inner_grid[vi][ui], inner_grid[vi][nui], inner_grid[vi + 1][nui], inner_grid[vi + 1][ui]))
+        for ix in range(nx_steps + 1):
+            t_x = -1.0 + 2.0 * (ix / nx_steps)
+            dx = t_x * lid_r * 0.995
+            z_top = cz + math.sqrt(max(1e-6, lid_r * lid_r - dx * dx))
+            z_bot = min(z_top - 0.002, lid_bottom_z(t_x))
+            col_verts = []
+            for iz in range(nz_steps + 1):
+                f_z = iz / nz_steps
+                pz = z_bot + (z_top - z_bot) * f_z
+                pt, _ = project_to_body_front(cx + dx, pz, offset=0.0046)
+                col_verts.append(bm_lid.verts.new(pt))
+            lid_grid.append(col_verts)
 
-        rim_faces = []
-        for ui in range(u_segs):
-            nui = (ui + 1) % u_segs
-            f = bm_lid.faces.new((outer_grid[v_segs][ui], inner_grid[v_segs][ui], inner_grid[v_segs][nui], outer_grid[v_segs][nui]))
-            rim_faces.append(f)
-
-        top_o = bm_lid.verts.new(xform @ Vector((0, 0, lid_r_out)))
-        top_i = bm_lid.verts.new(xform @ Vector((0, 0, lid_r_in)))
-        for ui in range(u_segs):
-            nui = (ui + 1) % u_segs
-            bm_lid.faces.new((top_o, outer_grid[0][ui], outer_grid[0][nui]))
-            bm_lid.faces.new((top_i, inner_grid[0][nui], inner_grid[0][ui]))
-
-        # Bold black eyelid crease tube along front lower lid edge
-        crease_segs = 20
-        crease_tube = 6
-        crease_r = 0.0072
-        crease_rings = []
-        for ci in range(crease_segs + 1):
-            phi = math.pi + (ci / crease_segs) * math.pi
-            arch = -math.radians(10.0) * math.cos(phi + math.pi * 0.5)
-            theta = max_theta + arch
-            sx = math.sin(theta) * math.cos(phi)
-            sy = math.sin(theta) * math.sin(phi)
-            sz = math.cos(theta)
-            c_pt = Vector((sx * lid_r_out, sy * lid_r_out, sz * lid_r_out))
-            n_dir = Vector((sx, sy, sz)).normalized()
-            t_dir = n_dir.cross(Vector((0, 0, 1)))
-            if t_dir.length < 1e-4:
-                t_dir = Vector((1, 0, 0))
-            b_dir = t_dir.cross(n_dir).normalized()
-            c_ring = []
-            for j in range(crease_tube):
-                ang = (j / crease_tube) * 2.0 * math.pi
-                pt = c_pt + n_dir * (crease_r * math.cos(ang)) + b_dir * (crease_r * math.sin(ang))
-                c_ring.append(bm_lid.verts.new(xform @ pt))
-            crease_rings.append(c_ring)
-
-        for ci in range(crease_segs):
-            for j in range(crease_tube):
-                nj = (j + 1) % crease_tube
+        for ix in range(nx_steps):
+            for iz in range(nz_steps):
                 f = bm_lid.faces.new((
-                    crease_rings[ci][j],
-                    crease_rings[ci + 1][j],
-                    crease_rings[ci + 1][nj],
-                    crease_rings[ci][nj],
+                    lid_grid[ix][iz],
+                    lid_grid[ix + 1][iz],
+                    lid_grid[ix + 1][iz + 1],
+                    lid_grid[ix][iz + 1],
                 ))
-                f.material_index = 1
+                f.material_index = 0
 
-        for f in rim_faces:
+        # Bold black curved lid edge ribbon along bottom edge of eyelid (+0.0074m)
+        crease_top = []
+        crease_bot = []
+        for ix in range(nx_steps + 1):
+            t_x = -1.0 + 2.0 * (ix / nx_steps)
+            dx = t_x * lid_r * 0.995
+            z_top = cz + math.sqrt(max(1e-6, lid_r * lid_r - dx * dx))
+            z_bot = min(z_top - 0.002, lid_bottom_z(t_x))
+            pt_t, _ = project_to_body_front(cx + dx, z_bot + 0.0055, offset=0.0074)
+            pt_b, _ = project_to_body_front(cx + dx, z_bot - 0.0055, offset=0.0074)
+            crease_top.append(bm_lid.verts.new(pt_t))
+            crease_bot.append(bm_lid.verts.new(pt_b))
+
+        for ix in range(nx_steps):
+            f = bm_lid.faces.new((
+                crease_bot[ix],
+                crease_bot[ix + 1],
+                crease_top[ix + 1],
+                crease_top[ix],
+            ))
             f.material_index = 1
 
         bmesh.ops.recalc_face_normals(bm_lid, faces=bm_lid.faces)
@@ -487,24 +484,44 @@ def add_tube_along_points(bm, points, radii, segs=12, cap_ends=True):
 
 
 def build_face_details(line_mat, col):
-    """Tiny vertical curved nose line & small chill smirk right below the eyes."""
+    """Flush, crisp cartoon nose tick & chill smirk conformed directly onto the red ball surface."""
     bm = bmesh.new()
 
-    # Sphere surface at X=0, Z=0.315 -> dz = -0.199, y ≈ -0.346 * sqrt(1 - (0.199/0.356)^2) = -0.287
-    nose_pts = [
-        Vector((-0.002, -0.304, 0.342)),
-        Vector((-0.003, -0.301, 0.328)),
-        Vector((0.002, -0.296, 0.316)),
-    ]
-    add_tube_along_points(bm, nose_pts, [0.0038, 0.0044, 0.0036], segs=8)
+    def add_conformed_stroke(xz_pts, half_widths, offset=0.0036):
+        left_v = []
+        right_v = []
+        pts3 = []
+        norms = []
+        for x, z in xz_pts:
+            p, n = project_to_body_front(x, z, offset=offset)
+            pts3.append(p)
+            norms.append(n)
+        for i, (p, n, hw) in enumerate(zip(pts3, norms, half_widths)):
+            if i == 0:
+                t = (pts3[1] - p).normalized()
+            elif i == len(pts3) - 1:
+                t = (p - pts3[i - 1]).normalized()
+            else:
+                t = (pts3[i + 1] - pts3[i - 1]).normalized()
+            side = t.cross(n).normalized()
+            left_v.append(bm.verts.new(p + side * hw))
+            right_v.append(bm.verts.new(p - side * hw))
+        for i in range(len(pts3) - 1):
+            bm.faces.new((left_v[i], right_v[i], right_v[i + 1], left_v[i + 1]))
 
-    mouth_pts = [
-        Vector((-0.017, -0.279, 0.284)),
-        Vector((-0.005, -0.281, 0.280)),
-        Vector((0.008, -0.281, 0.281)),
-        Vector((0.020, -0.278, 0.287)),
-    ]
-    add_tube_along_points(bm, mouth_pts, [0.0036, 0.0048, 0.0048, 0.0038], segs=8)
+    # Tiny vertical curved nose tick right between/below the eyes
+    add_conformed_stroke(
+        [(-0.002, 0.336), (-0.003, 0.322), (0.002, 0.310)],
+        [0.0032, 0.0042, 0.0030],
+        offset=0.0038,
+    )
+
+    # Small chill smirk
+    add_conformed_stroke(
+        [(-0.020, 0.281), (-0.006, 0.276), (0.008, 0.277), (0.022, 0.284)],
+        [0.0032, 0.0048, 0.0048, 0.0032],
+        offset=0.0038,
+    )
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return create_mesh_obj("Goopy_Face_Details", bm, line_mat, col)
@@ -1020,8 +1037,8 @@ def apply_punch_test_pose(arm_obj):
     set_rot("body", (6, 0, 18))
     set_rot("hat", (-10, 6, -8))
 
-    set_rot("eyelid.L", (14, 0, 0))
-    set_rot("eyelid.R", (14, 0, 0))
+    set_rot("eyelid.L", (6, 0, 0))
+    set_rot("eyelid.R", (6, 0, 0))
 
     # Right arm (-X): extended punch forward-outward with cartoon stretch!
     aim_bone_world("upper_arm.R", (-0.55, -0.80, 0.25), stretch=1.25)

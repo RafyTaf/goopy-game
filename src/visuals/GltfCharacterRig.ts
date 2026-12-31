@@ -1,5 +1,20 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+const gltfCache = new Map<string, Promise<GLTF>>();
+const sharedLoader = new GLTFLoader();
+
+function loadCachedGltf(url: string): Promise<GLTF> {
+  let p = gltfCache.get(url);
+  if (!p) {
+    p = new Promise<GLTF>((resolve, reject) => {
+      sharedLoader.load(url, resolve, undefined, reject);
+    });
+    gltfCache.set(url, p);
+  }
+  return p;
+}
 import type { HandSide } from '../config';
 import type { CombatState, EntityVisualState, VisualEvent } from '../combat/types';
 import type { CharacterVisual } from './CharacterRig';
@@ -159,11 +174,9 @@ export class GltfCharacterVisual implements CharacterVisual {
   }
 
   private loadModel(url: string): void {
-    const loader = new GLTFLoader();
-    loader.load(
-      url,
-      (gltf) => {
-        const model = gltf.scene;
+    loadCachedGltf(url)
+      .then((gltf) => {
+        const model = cloneSkinned(gltf.scene) as THREE.Group;
         model.scale.setScalar(this.modelScale);
 
         model.traverse((obj) => {
@@ -173,12 +186,26 @@ export class GltfCharacterVisual implements CharacterVisual {
             m.castShadow = !isOutline;
             m.receiveShadow = !isOutline;
 
-            const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const mat of mats) {
-              if (!isOutline && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-                const sm = mat as THREE.MeshStandardMaterial;
-                sm.emissive = sm.emissive || new THREE.Color(0x000000);
-                this.bodyMaterials.push(sm);
+            // Clone non-outline materials per instance so hit-flash & unblockable glow stay independent per enemy!
+            if (!isOutline) {
+              if (Array.isArray(m.material)) {
+                m.material = m.material.map((mat) => {
+                  const c = mat.clone();
+                  if ((c as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                    const sm = c as THREE.MeshStandardMaterial;
+                    sm.emissive = sm.emissive || new THREE.Color(0x000000);
+                    this.bodyMaterials.push(sm);
+                  }
+                  return c;
+                });
+              } else if (m.material) {
+                const c = m.material.clone();
+                m.material = c;
+                if ((c as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                  const sm = c as THREE.MeshStandardMaterial;
+                  sm.emissive = sm.emissive || new THREE.Color(0x000000);
+                  this.bodyMaterials.push(sm);
+                }
               }
             }
           }
@@ -197,12 +224,10 @@ export class GltfCharacterVisual implements CharacterVisual {
         this.fallback.root.visible = false;
         this.loaded = true;
         this.playClip('Idle', { loop: true, fade: 0.0 });
-      },
-      undefined,
-      (err) => {
+      })
+      .catch((err) => {
         console.warn('[GltfCharacterVisual] Failed to load ' + url + ', using fallback rig:', err);
-      },
-    );
+      });
   }
 
   public triggerHitFlash(): void {

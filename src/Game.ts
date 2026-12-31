@@ -3,12 +3,18 @@ import { CONFIG } from './config';
 import { CombatAudio } from './audio';
 import { InputManager } from './input/InputManager';
 import { PlayerController } from './combat/PlayerController';
-import { EnemyAI } from './combat/EnemyAI';
+import { EnemyAI, type EnemyEvents } from './combat/EnemyAI';
 import { isHitInArc, resolveEntitySeparation } from './combat/physics';
 import { buildArena } from './visuals/Arena';
-import { EnemyBrawlerRig, PlayerGoopyRig, type CharacterVisual } from './visuals/CharacterRig';
+import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
+
+interface EnemySlot {
+  id: number;
+  ai: EnemyAI;
+  rig: GltfCharacterVisual;
+}
 
 export class Game {
   private renderer: THREE.WebGLRenderer;
@@ -20,12 +26,19 @@ export class Game {
   private ndc = new THREE.Vector2();
 
   private player = new PlayerController();
-  private enemy = new EnemyAI();
-  private lockedOn = false;
+  private enemies: EnemySlot[] = [];
+  private nextEnemyId = 1;
+  private lockedEnemyId: number | null = null;
 
-  private playerRig: CharacterVisual;
-  private enemyRig: CharacterVisual;
+  private wave = 1;
+  private betweenWaveTimer = 0;
+
+  private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
+
+  private prevFistPos = new THREE.Vector3();
+  private curFistPos = new THREE.Vector3();
+  private wasPlayerAttackActive = false;
 
   private rafId = 0;
   private lastPerfTime = 0;
@@ -45,6 +58,8 @@ export class Game {
   private playerStaminaBar = document.getElementById('player-stamina-fill')!;
   private enemyHpBar = document.getElementById('enemy-hp-fill')!;
   private enemyGuardBar = document.getElementById('enemy-guard-fill')!;
+  private enemyBarLabel = document.getElementById('enemy-bar-label')!;
+  private statWaveEl = document.getElementById('stat-wave')!;
   private statKillsEl = document.getElementById('stat-kills')!;
   private statPerfectEl = document.getElementById('stat-perfect')!;
   private lockBadgeEl = document.getElementById('lock-badge')!;
@@ -83,21 +98,15 @@ export class Game {
       modelScale: 1.42,
       fallback: new PlayerGoopyRig(this.scene),
     });
-    this.enemyRig = new GltfCharacterVisual(this.scene, {
-      url: base + 'models/enemy.glb',
-      role: 'enemy',
-      modelScale: 1.38,
-      fallback: new EnemyBrawlerRig(this.scene),
-    });
-    (window as unknown as Record<string, unknown>).__goopyGame = this;
     this.effects = new EffectsManager(this.scene);
+    (window as unknown as Record<string, unknown>).__goopyGame = this;
 
     this.input = new InputManager(canvas, {
       onFirstGesture: () => this.audio.unlock(),
       onCanvasTap: (x, y, isTouch) => this.handleCanvasTap(x, y, isTouch),
     });
 
-    this.enemy.spawn({ x: this.player.x, z: this.player.z });
+    this.spawnWave(1, false);
 
     document.getElementById('btn-restart')?.addEventListener('click', () => {
       this.audio.unlock();
@@ -115,69 +124,184 @@ export class Game {
     window.addEventListener('resize', () => this.onResize());
   }
 
+  private getLivingEnemies(): EnemySlot[] {
+    return this.enemies.filter((e) => !e.ai.isDead());
+  }
+
+  private getLockedEnemy(): EnemySlot | null {
+    if (this.lockedEnemyId === null) return null;
+    const found = this.enemies.find((e) => e.id === this.lockedEnemyId && !e.ai.isDead());
+    if (!found) {
+      this.lockedEnemyId = null;
+      return null;
+    }
+    return found;
+  }
+
+  private getPrimaryTarget(): EnemySlot | null {
+    const locked = this.getLockedEnemy();
+    if (locked) return locked;
+    const living = this.getLivingEnemies();
+    if (living.length === 0) return null;
+
+    // Soft-targeting prefers counter-vulnerable or actively threatening closest enemy
+    let best = living[0];
+    let bestScore = Infinity;
+    for (const e of living) {
+      const d = Math.hypot(e.ai.x - this.player.x, e.ai.z - this.player.z);
+      let score = d;
+      if (e.ai.isCounterVulnerable && d < 5.5) score -= 3.2;
+      if (e.ai.isAttacking() && d < 4.5) score -= 1.4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private clearEnemies(): void {
+    for (const slot of this.enemies) {
+      slot.rig.dispose();
+    }
+    this.enemies = [];
+    this.lockedEnemyId = null;
+  }
+
+  public spawnWave(waveNum: number, announce = true): void {
+    this.clearEnemies();
+    this.wave = waveNum;
+    const count = Math.min(waveNum, CONFIG.waves.maxEnemiesPerWave);
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+    const baseAngle = Math.atan2(-this.player.x, -this.player.z);
+
+    for (let i = 0; i < count; i++) {
+      const angle = baseAngle + (i * Math.PI * 2) / count + (Math.random() - 0.5) * 0.25;
+      const ai = new EnemyAI();
+      ai.spawn({ x: this.player.x, z: this.player.z }, angle);
+      const rig = new GltfCharacterVisual(this.scene, {
+        url: base + 'models/enemy.glb',
+        role: 'enemy',
+        modelScale: 1.38,
+        fallback: new EnemyBrawlerRig(this.scene),
+      });
+      this.enemies.push({ id: this.nextEnemyId++, ai, rig });
+    }
+
+    if (announce) {
+      this.showCallout('WAVE ' + waveNum + '!', '#fde047', true);
+    }
+  }
+
   private handleCanvasTap(clientX: number, clientY: number, isTouch: boolean): void {
-    if (this.enemy.isDead() || this.player.isDead()) return;
+    const living = this.getLivingEnemies();
+    if (living.length === 0 || this.player.isDead()) return;
 
     this.ndc.x = (clientX / window.innerWidth) * 2 - 1;
     this.ndc.y = -(clientY / window.innerHeight) * 2 + 1;
     this.raycaster.setFromCamera(this.ndc, this.camera);
 
-    const enemySphere = new THREE.Sphere(
-      new THREE.Vector3(this.enemy.x, 1.05, this.enemy.z),
-      CONFIG.lockOn.tapHitRadius,
-    );
-    const tappedEnemy = this.raycaster.ray.intersectsSphere(enemySphere);
+    const hitRadius = CONFIG.lockOn.tapHitRadius * (isTouch ? 1.25 : 1.0);
+    let bestSlot: EnemySlot | null = null;
+    let bestDist = hitRadius;
 
-    if (tappedEnemy) {
-      if (isTouch) {
-        this.setLockedOn(!this.lockedOn);
-      } else {
-        // Desktop left-click on enemy locks on cleanly without toggling off mid-combo
-        if (!this.lockedOn) this.setLockedOn(true);
+    for (const slot of living) {
+      const enemyCenter = new THREE.Vector3(slot.ai.x, 1.0, slot.ai.z);
+      const distToRay = this.raycaster.ray.distanceToPoint(enemyCenter);
+      if (distToRay <= bestDist) {
+        bestDist = distToRay;
+        bestSlot = slot;
       }
-    } else if (isTouch && this.lockedOn) {
-      // Tapping empty ground on touch releases lock-on
-      this.setLockedOn(false);
+    }
+
+    if (bestSlot) {
+      if (this.lockedEnemyId === bestSlot.id) {
+        this.setLockedEnemy(null);
+      } else {
+        this.setLockedEnemy(bestSlot.id);
+      }
+    } else if (this.lockedEnemyId !== null) {
+      this.setLockedEnemy(null);
     }
   }
 
-  private setLockedOn(next: boolean): void {
-    if (next && this.enemy.isDead()) next = false;
-    if (this.lockedOn === next) return;
-    this.lockedOn = next;
-    if (next) {
-      this.showCallout('LOCKED ON', '#38bdf8');
+  private setLockedEnemy(id: number | null): void {
+    if (id === null) {
+      if (this.lockedEnemyId !== null) {
+        this.lockedEnemyId = null;
+        this.showCallout('UNLOCKED', '#94a3b8');
+      }
+      return;
+    }
+    if (this.lockedEnemyId !== id) {
+      this.lockedEnemyId = id;
+      this.showCallout('LOCK ON', '#fde047');
+    }
+  }
+
+  private cycleLockOn(): void {
+    const living = this.getLivingEnemies();
+    if (living.length === 0) {
+      this.lockedEnemyId = null;
+      return;
+    }
+    // Sort by distance from player for predictable cycling
+    const sorted = [...living].sort(
+      (a, b) =>
+        Math.hypot(a.ai.x - this.player.x, a.ai.z - this.player.z) -
+        Math.hypot(b.ai.x - this.player.x, b.ai.z - this.player.z),
+    );
+    if (this.lockedEnemyId === null) {
+      this.setLockedEnemy(sorted[0].id);
+      return;
+    }
+    const idx = sorted.findIndex((e) => e.id === this.lockedEnemyId);
+    if (idx < 0 || idx === sorted.length - 1) {
+      this.setLockedEnemy(null);
+    } else {
+      this.setLockedEnemy(sorted[idx + 1].id);
     }
   }
 
   public start(): void {
     this.lastPerfTime = performance.now();
-    const tick = (now: number) => {
-      this.rafId = requestAnimationFrame(tick);
+    const loop = (now: number) => {
       const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastPerfTime) / 1000));
       this.lastPerfTime = now;
       this.step(rawDt);
+      this.rafId = requestAnimationFrame(loop);
     };
-    this.rafId = requestAnimationFrame(tick);
+    this.rafId = requestAnimationFrame(loop);
   }
 
-  public restart(): void {
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    this.playerRig.dispose();
+    this.clearEnemies();
+  }
+
+  private onResize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  private restart(): void {
     this.player.reset();
-    this.enemy.spawn({ x: this.player.x, z: this.player.z });
-    this.lockedOn = false;
+    this.kills = 0;
+    this.perfectParries = 0;
+    this.betweenWaveTimer = 0;
     this.hitStopTimer = 0;
     this.slowMoTimer = 0;
     this.slowMoScale = 1;
     this.shakeAmp = 0;
     this.zoomBoost = 0;
+    this.wasPlayerAttackActive = false;
     this.deathOverlay.classList.add('hidden');
-    this.showCallout('FIGHT!', '#e2e8f0');
-  }
-
-  private onResize(): void {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.spawnWave(1, false);
+    this.showCallout('FIGHT!', '#fde047');
   }
 
   private showCallout(text: string, color: string, big = false): void {
@@ -187,7 +311,6 @@ export class Game {
     void this.calloutEl.offsetWidth;
     this.calloutEl.classList.add('show');
     if (big) this.calloutEl.classList.add('big');
-
     if (this.calloutTimeout !== null) window.clearTimeout(this.calloutTimeout);
     this.calloutTimeout = window.setTimeout(() => {
       this.calloutEl.classList.remove('show', 'big');
@@ -204,7 +327,7 @@ export class Game {
       this.restart();
     }
     if (this.input.consumeLockToggle()) {
-      this.setLockedOn(!this.lockedOn);
+      this.cycleLockOn();
     }
 
     this.shakeAmp *= Math.exp(-CONFIG.camera.shakeDecay * rawDt);
@@ -230,20 +353,20 @@ export class Game {
     this.gameTime += dt;
 
     const frame = this.input.sampleFrame();
-    const enemyAlive = !this.enemy.isDead();
-    if (!enemyAlive && this.lockedOn) {
-      this.lockedOn = false;
-    }
-    const enemyPos = enemyAlive ? { x: this.enemy.x, z: this.enemy.z } : null;
+    const living = this.getLivingEnemies();
+    const lockedSlot = this.getLockedEnemy();
+    const primaryTarget = this.getPrimaryTarget();
+    const targetPos = primaryTarget ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z } : null;
+    const anyCounterVuln = living.some((e) => e.ai.isCounterVulnerable);
 
     // 1. Update Player
     this.player.update(
       dt,
       this.gameTime,
       frame,
-      enemyPos,
-      this.lockedOn,
-      enemyAlive && this.enemy.isCounterVulnerable,
+      targetPos,
+      lockedSlot !== null,
+      anyCounterVuln,
       {
         onSwing: (atk, pos, rot) => {
           const pitch =
@@ -283,15 +406,43 @@ export class Game {
       },
     );
 
-    // 2. Update Enemy
-    const enemyEvents = {
-      onWindupStart: (step: { unblockable: boolean }) => {
+    // 2. Assign Ghost of Tsushima-style Attack Tokens (fair multi-enemy rhythm!)
+    const maxTokens =
+      this.wave >= CONFIG.waves.highWaveThreshold
+        ? CONFIG.waves.highWaveMaxAttackers
+        : CONFIG.waves.baseMaxAttackers;
+    const tokenHolders = new Set<number>();
+
+    // Active attackers retain their token until they finish swinging
+    for (const slot of living) {
+      if (slot.ai.isAttacking()) {
+        tokenHolders.add(slot.id);
+      }
+    }
+    // Fill remaining tokens with closest non-staggered enemies
+    if (tokenHolders.size < maxTokens) {
+      const candidates = living
+        .filter((s) => !tokenHolders.has(s.id) && s.ai.state !== 'stagger' && s.ai.state !== 'hitstun')
+        .sort(
+          (a, b) =>
+            Math.hypot(a.ai.x - this.player.x, a.ai.z - this.player.z) -
+            Math.hypot(b.ai.x - this.player.x, b.ai.z - this.player.z),
+        );
+      for (const c of candidates) {
+        if (tokenHolders.size >= maxTokens) break;
+        tokenHolders.add(c.id);
+      }
+    }
+
+    // 3. Update All Enemies
+    const makeEnemyEvents = (): EnemyEvents => ({
+      onWindupStart: (step) => {
         if (step.unblockable) {
           this.audio.playUnblockableWarning();
           this.showCallout('DODGE!', '#f87171');
         }
       },
-      onSwingActive: (step: { unblockable: boolean }, pos: { x: number; z: number }, rot: number) => {
+      onSwingActive: (step, pos, rot) => {
         this.audio.playWhoosh(step.unblockable ? 0.65 : 0.88, 0.24);
         this.effects.spawnPunchStreak(
           pos.x,
@@ -302,60 +453,85 @@ export class Game {
           step.unblockable ? 1.45 : 1.1,
         );
       },
-      onDeath: (pos: { x: number; z: number }) => {
+      onDeath: (pos) => {
         this.kills++;
         this.audio.playEnemyDeath();
         this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 20, 4, 12, 1.1);
         this.effects.spawnImpactRing(pos.x, 0.12, pos.z, 0x64748b, 0.4, 3.0, 0.35);
-        this.playerRig.triggerEvent?.('victory');
         this.effects.spawnDustPuff(pos.x, pos.z, 10, 0.6);
-        this.showCallout('KO!', '#4ade80', true);
+        const remaining = this.getLivingEnemies().length;
+        if (remaining === 0) {
+          this.playerRig.triggerEvent?.('victory');
+          this.showCallout('WAVE ' + this.wave + ' CLEAR!', '#4ade80', true);
+          this.betweenWaveTimer = CONFIG.waves.betweenWaveDelay;
+        } else {
+          this.showCallout('KO!', '#4ade80');
+        }
       },
-    };
+    });
 
-    this.enemy.update(
-      dt,
-      { x: this.player.x, z: this.player.z },
-      !this.player.isDead(),
-      enemyEvents,
-    );
-
-    // 3. Entity separation
-    if (!this.player.isDead() && enemyAlive) {
-      resolveEntitySeparation(this.player, CONFIG.player.radius, this.enemy, CONFIG.enemy.radius);
+    for (const slot of this.enemies) {
+      slot.ai.update(
+        dt,
+        { x: this.player.x, z: this.player.z },
+        !this.player.isDead(),
+        makeEnemyEvents(),
+        tokenHolders.has(slot.id),
+      );
     }
 
-    // 4. Hit resolution: Player -> Enemy
+    // 4. Entity separation (player <-> enemies, and enemy <-> enemy so they never overlap)
+    const livingNow = this.getLivingEnemies();
+    if (!this.player.isDead()) {
+      for (const slot of livingNow) {
+        resolveEntitySeparation(this.player, CONFIG.player.radius, slot.ai, CONFIG.enemy.radius);
+      }
+    }
+    for (let i = 0; i < livingNow.length; i++) {
+      for (let j = i + 1; j < livingNow.length; j++) {
+        resolveEntitySeparation(
+          livingNow[i].ai,
+          CONFIG.enemy.radius * 1.12,
+          livingNow[j].ai,
+          CONFIG.enemy.radius * 1.12,
+        );
+      }
+    }
+
+    // 5. Hit resolution: Player -> All Enemies in punch arc
     if (
       this.player.state === 'attack_active' &&
       this.player.currentAttack &&
       !this.player.hitDealtThisSwing &&
-      enemyAlive
+      livingNow.length > 0
     ) {
       const atk = this.player.currentAttack;
-      if (isHitInArc(this.player, this.enemy, CONFIG.enemy.radius, atk.range, atk.arcRad)) {
-        this.player.hitDealtThisSwing = true;
+      let hitAny = false;
 
-        const dx = this.enemy.x - this.player.x;
-        const dz = this.enemy.z - this.player.z;
+      for (const slot of livingNow) {
+        if (!isHitInArc(this.player, slot.ai, CONFIG.enemy.radius, atk.range, atk.arcRad)) continue;
+        hitAny = true;
+
+        const dx = slot.ai.x - this.player.x;
+        const dz = slot.ai.z - this.player.z;
         const d = Math.hypot(dx, dz) || 1;
         const dir = { x: dx / d, z: dz / d };
         const toPlayer = { x: -dx / d, z: -dz / d };
-        const impactX = (this.player.x + this.enemy.x) * 0.5;
-        const impactZ = (this.player.z + this.enemy.z) * 0.5;
+        const impactX = (this.player.x + slot.ai.x) * 0.5;
+        const impactZ = (this.player.z + slot.ai.z) * 0.5;
 
         const strength =
           atk.name === 'COUNTER' ? 'counter' :
           atk.name === 'HAYMAKER' ? 'heavy' :
           atk.name === 'HOOK' ? 'finisher' : 'light';
 
-        const outcome = this.enemy.takeHit(
+        const outcome = slot.ai.takeHit(
           atk.damage,
           atk.guardDamage ?? 18,
           dir,
           atk.knockback,
           strength,
-          enemyEvents,
+          makeEnemyEvents(),
         );
 
         if (outcome === 'blocked') {
@@ -366,27 +542,26 @@ export class Game {
         } else if (outcome === 'block_counter') {
           this.audio.playParry();
           this.player.onShovedBack(toPlayer);
-          this.enemyRig.triggerEvent?.('deflect_shove');
+          slot.rig.triggerEvent?.('deflect_shove');
           this.effects.spawnSparks(impactX, 1.05, impactZ, 0xf87171, 14, 5, 11, 1.1);
           this.effects.spawnImpactRing(impactX, 0.14, impactZ, 0xa78bfa, 0.35, 2.2, 0.24);
           this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);
           this.showCallout('DEFLECTED!', '#f87171');
         } else if (outcome === 'poise_through') {
-          this.enemyRig.triggerHitFlash();
+          slot.rig.triggerHitFlash();
           this.audio.playPunchHit('light');
           this.effects.spawnSparks(impactX, 1.05, impactZ, 0xfb923c, 10, 4, 9, 0.95);
           this.triggerHitStop(CONFIG.feel.hitStopLight * 0.7, CONFIG.feel.shakeLight);
           this.showCallout('ARMOR!', '#fb923c');
         } else if (outcome === 'guard_break') {
-          this.enemyRig.triggerHitFlash();
+          slot.rig.triggerHitFlash();
           this.audio.playPunchHit('heavy');
           this.audio.playParry();
           this.effects.spawnPunchImpact(impactX, impactZ, 'counter');
           this.triggerHitStop(CONFIG.feel.hitStopHeavy, CONFIG.feel.shakeHeavy);
           this.showCallout('GUARD BREAK!', '#fde047', true);
         } else {
-          // Clean hit or kill
-          this.enemyRig.triggerHitFlash();
+          slot.rig.triggerHitFlash();
           this.audio.playPunchHit(strength);
           this.effects.spawnPunchImpact(impactX, impactZ, strength);
 
@@ -404,38 +579,40 @@ export class Game {
           }
         }
       }
+
+      if (hitAny) {
+        this.player.hitDealtThisSwing = true;
+      }
     }
 
-    // 5. Hit resolution: Enemy -> Player
-    if (
-      this.enemy.state === 'attack_active' &&
-      this.enemy.currentStep &&
-      !this.enemy.hitDealtThisSwing &&
-      !this.player.isDead()
-    ) {
-      const step = this.enemy.currentStep;
-      if (isHitInArc(this.enemy, this.player, CONFIG.player.radius, step.range, step.arcRad)) {
+    // 6. Hit resolution: Enemies -> Player
+    if (!this.player.isDead()) {
+      for (const slot of livingNow) {
+        if (slot.ai.state !== 'attack_active' || !slot.ai.currentStep || slot.ai.hitDealtThisSwing) continue;
+        const step = slot.ai.currentStep;
+        if (!isHitInArc(slot.ai, this.player, CONFIG.player.radius, step.range, step.arcRad)) continue;
+
         const outcome = this.player.evaluateIncomingHit(this.gameTime, step.unblockable);
 
         if (outcome === 'dodged') {
-          this.enemy.hitDealtThisSwing = true;
+          slot.ai.hitDealtThisSwing = true;
           this.showCallout('EVADE', '#38bdf8');
         } else {
-          this.enemy.hitDealtThisSwing = true;
-          const dx = this.player.x - this.enemy.x;
-          const dz = this.player.z - this.enemy.z;
+          slot.ai.hitDealtThisSwing = true;
+          const dx = this.player.x - slot.ai.x;
+          const dz = this.player.z - slot.ai.z;
           const d = Math.hypot(dx, dz) || 1;
           const toPlayer = { x: dx / d, z: dz / d };
           const toEnemy = { x: -dx / d, z: -dz / d };
-          const midX = (this.player.x + this.enemy.x) * 0.5;
-          const midZ = (this.player.z + this.enemy.z) * 0.5;
+          const midX = (this.player.x + slot.ai.x) * 0.5;
+          const midZ = (this.player.z + slot.ai.z) * 0.5;
 
           if (outcome === 'perfect_parry') {
             this.perfectParries++;
             this.player.onSuccessfulParry(true);
-            this.enemy.onParried(true, toEnemy);
+            slot.ai.onParried(true, toEnemy);
             this.playerRig.triggerEvent?.('perfect_parry');
-            this.enemyRig.triggerEvent?.('parried');
+            slot.rig.triggerEvent?.('parried');
             this.audio.playPerfectParry();
             this.effects.spawnPerfectParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopPerfectParry, CONFIG.feel.shakePerfectParry);
@@ -445,9 +622,9 @@ export class Game {
             this.showCallout('PERFECT PARRY!', '#fde047', true);
           } else if (outcome === 'parry') {
             this.player.onSuccessfulParry(false);
-            this.enemy.onParried(false, toEnemy);
+            slot.ai.onParried(false, toEnemy);
             this.playerRig.triggerEvent?.('parry');
-            this.enemyRig.triggerEvent?.('parried');
+            slot.rig.triggerEvent?.('parried');
             this.audio.playParry();
             this.effects.spawnParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);
@@ -477,18 +654,42 @@ export class Game {
       }
     }
 
-    // 6. Auto-respawn enemy
-    if (this.enemy.readyToRespawn() && !this.player.isDead()) {
-      this.enemy.spawn({ x: this.player.x, z: this.player.z });
-      this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + 25);
+    // 7. Wave progression after all enemies in wave are KO'd
+    if (this.getLivingEnemies().length === 0 && !this.player.isDead()) {
+      this.betweenWaveTimer -= dt;
+      if (this.betweenWaveTimer <= 0) {
+        this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + CONFIG.waves.waveHealAmount);
+        this.spawnWave(this.wave + 1, true);
+      }
     }
 
-    // 7. Update visuals & effects
-    this.playerRig.update(this.player.getVisualState(this.lockedOn), dt);
-    this.enemyRig.update(this.enemy.getVisualState(this.lockedOn), dt);
+    // 8. Update visuals & fist motion trails
+    this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), dt);
+    for (const slot of this.enemies) {
+      slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
+    }
+
+    // Crisp fist smear trail during player attack_active!
+    if (this.player.state === 'attack_active' && this.player.currentAttack) {
+      const atk = this.player.currentAttack;
+      this.playerRig.getFistWorldPos(atk.hand, this.curFistPos);
+      if (this.wasPlayerAttackActive) {
+        const trailColor =
+          atk.name === 'COUNTER' ? 0xfde047 :
+          atk.name === 'HAYMAKER' ? 0xfb923c :
+          atk.name === 'HOOK' ? 0xffd166 : 0xffffff;
+        const w = atk.name === 'COUNTER' ? 0.34 : atk.name === 'HAYMAKER' ? 0.30 : 0.20;
+        this.effects.spawnFistTrail(this.prevFistPos, this.curFistPos, trailColor, w);
+      }
+      this.prevFistPos.copy(this.curFistPos);
+      this.wasPlayerAttackActive = true;
+    } else {
+      this.wasPlayerAttackActive = false;
+    }
+
     this.effects.update(dt);
 
-    // 8. Update camera & HUD
+    // 9. Update camera & HUD
     this.updateCamera(rawDt);
     this.updateHUD();
     this.renderer.render(this.scene, this.camera);
@@ -499,15 +700,24 @@ export class Game {
     let targetZ = this.player.z;
     let extraPullback = 0;
 
-    if (!this.enemy.isDead()) {
-      const bias = this.lockedOn ? CONFIG.camera.lockOnMidpointBias : 0.22;
-      targetX = this.player.x * (1 - bias) + this.enemy.x * bias;
-      targetZ = this.player.z * (1 - bias) + this.enemy.z * bias;
+    const locked = this.getLockedEnemy();
+    const focus = locked ?? this.getPrimaryTarget();
 
-      if (this.lockedOn) {
-        const sep = Math.hypot(this.enemy.x - this.player.x, this.enemy.z - this.player.z);
+    if (focus) {
+      const bias = locked ? CONFIG.camera.lockOnMidpointBias : 0.22;
+      targetX = this.player.x * (1 - bias) + focus.ai.x * bias;
+      targetZ = this.player.z * (1 - bias) + focus.ai.z * bias;
+
+      if (locked) {
+        const sep = Math.hypot(focus.ai.x - this.player.x, focus.ai.z - this.player.z);
         extraPullback = Math.max(0, sep - 4.0) * CONFIG.camera.lockOnDistanceScale;
       }
+    }
+
+    // Pull back slightly when fighting multiple enemies so peripheral threats read clearly
+    const livingCount = this.getLivingEnemies().length;
+    if (livingCount > 1) {
+      extraPullback += Math.min(2.2, (livingCount - 1) * 0.55);
     }
 
     const blend = 1 - Math.exp(-CONFIG.camera.followDamping * rawDt);
@@ -530,20 +740,28 @@ export class Game {
   }
 
   private updateHUD(): void {
-    this.playerHpBar.style.width = `${(this.player.hp / CONFIG.player.maxHp) * 100}%`;
-    this.playerStaminaBar.style.width = `${(this.player.stamina / CONFIG.player.maxStamina) * 100}%`;
+    this.playerHpBar.style.width = ((this.player.hp / CONFIG.player.maxHp) * 100) + '%';
+    this.playerStaminaBar.style.width = ((this.player.stamina / CONFIG.player.maxStamina) * 100) + '%';
     this.playerStaminaBar.classList.toggle('exhausted', this.player.isExhausted());
 
-    const enemyHpPct = this.enemy.isDead() ? 0 : (this.enemy.hp / CONFIG.enemy.maxHp) * 100;
-    const enemyGuardPct = this.enemy.isDead() ? 0 : (this.enemy.guard / CONFIG.enemy.maxGuard) * 100;
-    this.enemyHpBar.style.width = `${enemyHpPct}%`;
-    this.enemyGuardBar.style.width = `${enemyGuardPct}%`;
+    const living = this.getLivingEnemies();
+    const focus = this.getPrimaryTarget();
+    const enemyHpPct = focus ? (focus.ai.hp / CONFIG.enemy.maxHp) * 100 : 0;
+    const enemyGuardPct = focus ? (focus.ai.guard / CONFIG.enemy.maxGuard) * 100 : 0;
+    this.enemyHpBar.style.width = enemyHpPct + '%';
+    this.enemyGuardBar.style.width = enemyGuardPct + '%';
+    this.enemyBarLabel.textContent =
+      living.length > 1
+        ? 'BRUTE GOOP (' + living.length + ' LEFT)'
+        : 'BRUTE GOOP · HP / GUARD';
 
+    this.statWaveEl.textContent = String(this.wave);
     this.statKillsEl.textContent = String(this.kills);
     this.statPerfectEl.textContent = String(this.perfectParries);
-    this.lockBadgeEl.classList.toggle('hidden', !this.lockedOn);
+    this.lockBadgeEl.classList.toggle('hidden', this.getLockedEnemy() === null);
 
-    if (!this.enemy.isDead() && this.enemy.isCounterVulnerable && !this.player.isDead()) {
+    const anyCounter = living.some((e) => e.ai.isCounterVulnerable);
+    if (anyCounter && !this.player.isDead()) {
       this.counterPrompt.classList.remove('hidden');
     } else {
       this.counterPrompt.classList.add('hidden');

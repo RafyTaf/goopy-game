@@ -1,6 +1,7 @@
 """
-Create Goopy's full 23-clip combat animation set on the existing Goopy_Rig
-without modifying art/goopy/goopy.blend or art/goopy/goopy.glb.
+Create Goopy's crisp, Ghost-of-Tsushima-style 23-clip combat animation set
+on the flush-eyed Goopy_Rig.
+Impact frames are aligned directly to src/config.ts timings at 30 FPS.
 Exports animated game asset to /workspace/goopy-game/public/models/goopy.glb.
 """
 
@@ -40,11 +41,14 @@ def set_loc(arm_obj, bone_name, loc_xyz):
 
 
 def set_scale(arm_obj, bone_name, scale_xyz):
-    if isinstance(scale_xyz, (int, float)):
-        s = (scale_xyz, scale_xyz, scale_xyz)
-    else:
-        s = scale_xyz
+    s = (scale_xyz, scale_xyz, scale_xyz) if isinstance(scale_xyz, (int, float)) else scale_xyz
     arm_obj.pose.bones[bone_name].scale = Vector(s)
+
+
+def set_lids(arm_obj, deg):
+    # Flush conformed eyelids pivot at body center: 6-8 deg = fierce squint, 16-20 deg = closed blink!
+    set_rot_deg(arm_obj, "eyelid.L", (deg, 0, 0))
+    set_rot_deg(arm_obj, "eyelid.R", (deg, 0, 0))
 
 
 def aim_bone_world(arm_obj, bone_name, target_dir_world, stretch=1.0):
@@ -75,36 +79,35 @@ def key_all(arm_obj, frame, bone_names=None):
 
 def apply_boxing_guard(arm_obj, tight=False):
     if tight:
-        aim_bone_world(arm_obj, "upper_arm.L", (0.52, -0.78, 0.34), 1.08)
-        aim_bone_world(arm_obj, "lower_arm.L", (-0.18, -0.72, 0.67), 1.08)
-        aim_bone_world(arm_obj, "upper_arm.R", (-0.52, -0.78, 0.34), 1.08)
-        aim_bone_world(arm_obj, "lower_arm.R", (0.18, -0.72, 0.67), 1.08)
-        set_scale(arm_obj, "hand.L", 1.32)
-        set_scale(arm_obj, "hand.R", 1.32)
+        aim_bone_world(arm_obj, "upper_arm.L", (0.50, -0.80, 0.32), 1.10)
+        aim_bone_world(arm_obj, "lower_arm.L", (-0.20, -0.70, 0.68), 1.10)
+        aim_bone_world(arm_obj, "upper_arm.R", (-0.50, -0.80, 0.32), 1.10)
+        aim_bone_world(arm_obj, "lower_arm.R", (0.20, -0.70, 0.68), 1.10)
+        set_scale(arm_obj, "hand.L", 1.38)
+        set_scale(arm_obj, "hand.R", 1.38)
     else:
-        aim_bone_world(arm_obj, "upper_arm.L", (0.68, -0.58, 0.08), 1.04)
-        aim_bone_world(arm_obj, "lower_arm.L", (0.28, -0.82, 0.50), 1.05)
-        aim_bone_world(arm_obj, "upper_arm.R", (-0.68, -0.58, 0.08), 1.04)
-        aim_bone_world(arm_obj, "lower_arm.R", (-0.28, -0.82, 0.50), 1.05)
-        set_scale(arm_obj, "hand.L", 1.18)
-        set_scale(arm_obj, "hand.R", 1.18)
+        aim_bone_world(arm_obj, "upper_arm.L", (0.68, -0.58, 0.10), 1.05)
+        aim_bone_world(arm_obj, "lower_arm.L", (0.26, -0.82, 0.50), 1.06)
+        aim_bone_world(arm_obj, "upper_arm.R", (-0.68, -0.58, 0.10), 1.05)
+        aim_bone_world(arm_obj, "lower_arm.R", (-0.26, -0.82, 0.50), 1.06)
+        set_scale(arm_obj, "hand.L", 1.22)
+        set_scale(arm_obj, "hand.R", 1.22)
 
 
-def make_action(arm_obj, name, frame_end, build_fn, loop=False):
+def make_action(arm_obj, name, frame_end, build_fn, snappy=False):
     act = bpy.data.actions.new(name=name)
     act.use_fake_user = True
     arm_obj.animation_data.action = act
     reset_pose(arm_obj)
     build_fn(arm_obj, frame_end)
 
-    # Smooth interpolation
     for fc in act.fcurves:
         for kp in fc.keyframe_points:
-            kp.interpolation = "BEZIER"
-            kp.handle_left_type = "AUTO_CLAMPED"
-            kp.handle_right_type = "AUTO_CLAMPED"
+            kp.interpolation = "LINEAR" if snappy else "BEZIER"
+            if not snappy:
+                kp.handle_left_type = "AUTO_CLAMPED"
+                kp.handle_right_type = "AUTO_CLAMPED"
 
-    # Push to NLA track
     track = arm_obj.animation_data.nla_tracks.new()
     track.name = name
     strip = track.strips.new(name, 1, act)
@@ -118,12 +121,10 @@ def make_action(arm_obj, name, frame_end, build_fn, loop=False):
 
 
 # ============================================================================
-# GOOPY ANIMATION DEFINITIONS (30 FPS)
-# Blender axes: -Y = forward (becomes +Z in glTF), +X = Goopy's left, -X = Goopy's right, +Z = up
+# MOVEMENT & IDLE CLIPS
 # ============================================================================
 
 def anim_idle(arm, end):
-    # 48 frames (1.6s) — bouncy boxing idle, hat bob, blink
     for f, phase in [(1, 0.0), (12, 0.25), (24, 0.5), (36, 0.75), (48, 1.0)]:
         reset_pose(arm)
         s = math.sin(phase * math.tau)
@@ -135,25 +136,18 @@ def anim_idle(arm, end):
         apply_boxing_guard(arm, tight=False)
         set_rot_deg(arm, "thigh.L", (-6, 0, -4))
         set_rot_deg(arm, "thigh.R", (6, 0, 4))
-        # Blink around frame 32-36
-        if f == 36:
-            set_rot_deg(arm, "eyelid.L", (46, 0, 0))
-            set_rot_deg(arm, "eyelid.R", (46, 0, 0))
         key_all(arm, f)
-    # Extra crisp blink hold/release
-    for f, lid in [(33, 0), (35, 52), (38, 0)]:
-        set_rot_deg(arm, "eyelid.L", (lid, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (lid, 0, 0))
+    # Crisp flush blink at frames 33-38
+    for f, lid in [(33, 0), (35, 17), (38, 0)]:
+        set_lids(arm, lid)
         key_all(arm, f, ["eyelid.L", "eyelid.R"])
 
 
 def anim_walk(arm, end):
-    # 18 frames (0.60s)
-    steps = [(1, 0.0), (5, 0.25), (10, 0.5), (14, 0.75), (18, 1.0)]
-    for f, p in steps:
+    for f, p in [(1, 0.0), (5, 0.25), (10, 0.5), (14, 0.75), (18, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.tau)
-        b = abs(math.sin(p * math.tau))
+        b = abs(s)
         set_loc(arm, "hips", (0.015 * s, 0, -0.02 + 0.032 * b))
         set_rot_deg(arm, "hips", (4, 5 * s, 8 * s))
         set_rot_deg(arm, "body", (7, -4 * s, -10 * s))
@@ -167,25 +161,22 @@ def anim_walk(arm, end):
         aim_bone_world(arm, "lower_arm.L", (0.25, -0.82, 0.48 + 0.12 * s), 1.05)
         aim_bone_world(arm, "upper_arm.R", (-0.68, -0.45 + 0.35 * s, 0.08 + 0.15 * b), 1.05)
         aim_bone_world(arm, "lower_arm.R", (-0.25, -0.82, 0.48 - 0.12 * s), 1.05)
-        set_scale(arm, "hand.L", 1.2)
-        set_scale(arm, "hand.R", 1.2)
+        set_scale(arm, "hand.L", 1.22)
+        set_scale(arm, "hand.R", 1.22)
         key_all(arm, f)
 
 
 def anim_run(arm, end):
-    # 12 frames (0.40s)
-    steps = [(1, 0.0), (4, 0.25), (7, 0.5), (10, 0.75), (12, 1.0)]
-    for f, p in steps:
+    for f, p in [(1, 0.0), (4, 0.25), (7, 0.5), (10, 0.75), (12, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.tau)
-        b = abs(math.sin(p * math.tau))
+        b = abs(s)
         set_loc(arm, "hips", (0.02 * s, 0, -0.03 + 0.055 * b))
         set_rot_deg(arm, "hips", (10, 6 * s, 12 * s))
         set_rot_deg(arm, "body", (14, -5 * s, -14 * s))
         set_scale(arm, "body", (1.05 - 0.07 * b, 1.05 - 0.07 * b, 0.93 + 0.09 * b))
         set_rot_deg(arm, "hat", (-14 - 8 * b, 8 * s, 0))
-        set_rot_deg(arm, "eyelid.L", (14, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (14, 0, 0))
+        set_lids(arm, 5)
         set_rot_deg(arm, "thigh.L", (46 * s, 0, 0))
         set_rot_deg(arm, "shin.L", (max(0.0, -40 * s), 0, 0))
         set_rot_deg(arm, "thigh.R", (-46 * s, 0, 0))
@@ -194,15 +185,13 @@ def anim_run(arm, end):
         aim_bone_world(arm, "lower_arm.L", (0.20, -0.80, 0.55), 1.08)
         aim_bone_world(arm, "upper_arm.R", (-0.62, -0.35 + 0.55 * s, 0.12), 1.08)
         aim_bone_world(arm, "lower_arm.R", (-0.20, -0.80, 0.55), 1.08)
-        set_scale(arm, "hand.L", 1.25)
-        set_scale(arm, "hand.R", 1.25)
+        set_scale(arm, "hand.L", 1.28)
+        set_scale(arm, "hand.R", 1.28)
         key_all(arm, f)
 
 
 def anim_strafe(arm, end, side_sign):
-    # 14 frames (0.47s), side_sign: +1 = Strafe_L (+X), -1 = Strafe_R (-X)
-    steps = [(1, 0.0), (4, 0.25), (8, 0.5), (11, 0.75), (14, 1.0)]
-    for f, p in steps:
+    for f, p in [(1, 0.0), (4, 0.25), (8, 0.5), (11, 0.75), (14, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.tau)
         b = abs(s)
@@ -217,9 +206,7 @@ def anim_strafe(arm, end, side_sign):
 
 
 def anim_strafe_back(arm, end):
-    # 15 frames (0.50s)
-    steps = [(1, 0.0), (5, 0.25), (8, 0.5), (12, 0.75), (15, 1.0)]
-    for f, p in steps:
+    for f, p in [(1, 0.0), (5, 0.25), (8, 0.5), (12, 0.75), (15, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.tau)
         b = abs(s)
@@ -232,75 +219,83 @@ def anim_strafe_back(arm, end):
         key_all(arm, f)
 
 
-def anim_jab(arm, end):
-    # 9 frames (0.30s) — Left snappy jab!
-    # f1: anticipation coil, f3-4: snap impact, f9: return to guard
-    reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.03, -0.02))
-    set_rot_deg(arm, "body", (4, 0, 14))
-    set_rot_deg(arm, "hat", (-4, 0, -6))
-    set_rot_deg(arm, "eyelid.L", (18, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (18, 0, 0))
-    aim_bone_world(arm, "upper_arm.L", (0.85, 0.15, 0.15), 0.95)
-    aim_bone_world(arm, "lower_arm.L", (0.45, -0.60, 0.55), 0.95)
-    aim_bone_world(arm, "upper_arm.R", (-0.65, -0.65, 0.25), 1.05)
-    aim_bone_world(arm, "lower_arm.R", (-0.15, -0.75, 0.65), 1.05)
-    set_scale(arm, "hand.L", 1.25)
-    key_all(arm, 1)
+# ============================================================================
+# CRISP, GHOST-OF-TSUSHIMA-STYLE ATTACKS (ALIGNED EXACTLY TO CONFIG TIMINGS)
+# ============================================================================
 
+def anim_jab(arm, end):
+    # Config: windup 65ms (2f), active 85ms (2.5f), recovery 130ms (4f) -> 9 frames total
+    # f1-f2: snappy anticipation coil
     reset_pose(arm)
-    set_loc(arm, "hips", (0, -0.06, -0.015))
-    set_scale(arm, "body", (0.95, 1.09, 0.96))
-    set_rot_deg(arm, "body", (10, 0, -24))
-    set_rot_deg(arm, "hat", (-12, -6, 12))
-    set_rot_deg(arm, "eyelid.L", (24, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (24, 0, 0))
-    aim_bone_world(arm, "upper_arm.L", (0.28, -0.94, 0.18), 1.35)
-    aim_bone_world(arm, "lower_arm.L", (0.12, -0.98, 0.14), 1.42)
-    set_scale(arm, "hand.L", 1.65)
-    aim_bone_world(arm, "upper_arm.R", (-0.75, -0.35, 0.28), 1.05)
-    aim_bone_world(arm, "lower_arm.R", (-0.25, -0.72, 0.64), 1.05)
-    set_scale(arm, "hand.R", 1.20)
-    set_rot_deg(arm, "thigh.L", (-20, 0, 0))
-    set_rot_deg(arm, "thigh.R", (22, 0, 0))
+    set_loc(arm, "hips", (0.015, 0.045, -0.03))
+    set_scale(arm, "body", (1.06, 0.94, 0.96))
+    set_rot_deg(arm, "body", (4, -6, 20))
+    set_rot_deg(arm, "hat", (-4, 4, -8))
+    set_lids(arm, 6)
+    aim_bone_world(arm, "upper_arm.L", (0.86, 0.30, 0.14), 0.92)
+    aim_bone_world(arm, "lower_arm.L", (0.50, -0.45, 0.65), 0.92)
+    aim_bone_world(arm, "upper_arm.R", (-0.65, -0.68, 0.25), 1.05)
+    aim_bone_world(arm, "lower_arm.R", (-0.12, -0.78, 0.62), 1.05)
+    set_scale(arm, "hand.L", 1.35)
+    key_all(arm, 1)
+    key_all(arm, 2)
+
+    # f3-f5: RAZOR-CRISP HELD IMPACT POSE!
+    reset_pose(arm)
+    set_loc(arm, "hips", (-0.015, -0.10, -0.015))
+    set_scale(arm, "body", (0.92, 1.15, 0.94))
+    set_rot_deg(arm, "body", (14, 6, -30))
+    set_rot_deg(arm, "hat", (-16, -8, 14))
+    set_lids(arm, 8)
+    aim_bone_world(arm, "upper_arm.L", (0.18, -0.97, 0.14), 1.48)
+    aim_bone_world(arm, "lower_arm.L", (0.05, -0.99, 0.10), 1.54)
+    set_scale(arm, "hand.L", 1.90)
+    aim_bone_world(arm, "upper_arm.R", (-0.82, -0.20, 0.28), 1.05)
+    aim_bone_world(arm, "lower_arm.R", (-0.28, -0.68, 0.68), 1.05)
+    set_scale(arm, "hand.R", 1.25)
+    set_rot_deg(arm, "thigh.L", (-24, 0, 0))
+    set_rot_deg(arm, "thigh.R", (28, 0, 0))
     key_all(arm, 3)
     key_all(arm, 5)
 
+    # f9: clean return to guard
     reset_pose(arm)
     apply_boxing_guard(arm, tight=False)
     key_all(arm, end)
 
 
 def anim_cross(arm, end):
-    # 10 frames (0.33s) — Right power straight cross!
+    # Config: windup 70ms (2f), active 90ms (3f), recovery 140ms (4f) -> 10 frames total
     reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.04, -0.03))
-    set_rot_deg(arm, "body", (4, 0, -20))
-    set_rot_deg(arm, "hat", (-5, 5, 10))
-    set_rot_deg(arm, "eyelid.L", (20, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (20, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.85, 0.25, 0.12), 0.95)
-    aim_bone_world(arm, "lower_arm.R", (-0.45, -0.50, 0.55), 0.95)
-    aim_bone_world(arm, "upper_arm.L", (0.65, -0.65, 0.22), 1.05)
-    aim_bone_world(arm, "lower_arm.L", (0.15, -0.75, 0.62), 1.05)
+    set_loc(arm, "hips", (-0.02, 0.06, -0.04))
+    set_scale(arm, "body", (1.08, 0.94, 0.94))
+    set_rot_deg(arm, "body", (4, 8, -28))
+    set_rot_deg(arm, "hat", (-4, -6, 12))
+    set_lids(arm, 7)
+    aim_bone_world(arm, "upper_arm.R", (-0.88, 0.36, 0.12), 0.94)
+    aim_bone_world(arm, "lower_arm.R", (-0.52, -0.40, 0.62), 0.94)
+    aim_bone_world(arm, "upper_arm.L", (0.58, -0.78, 0.22), 1.10)
+    aim_bone_world(arm, "lower_arm.L", (0.18, -0.88, 0.44), 1.10)
+    set_scale(arm, "hand.R", 1.45)
     key_all(arm, 1)
+    key_all(arm, 2)
 
+    # f3-f6: DRIVING RIGHT POWER CROSS HELD IMPACT!
     reset_pose(arm)
-    set_loc(arm, "hips", (0, -0.08, -0.02))
-    set_scale(arm, "body", (0.94, 1.12, 0.95))
-    set_rot_deg(arm, "body", (12, 0, 30))
-    set_rot_deg(arm, "hat", (-14, 8, -14))
-    set_rot_deg(arm, "eyelid.L", (26, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (26, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.25, -0.95, 0.18), 1.40)
-    aim_bone_world(arm, "lower_arm.R", (-0.10, -0.99, 0.14), 1.48)
-    set_scale(arm, "hand.R", 1.78)
-    aim_bone_world(arm, "upper_arm.L", (0.78, -0.25, 0.30), 1.05)
-    aim_bone_world(arm, "lower_arm.L", (0.25, -0.68, 0.66), 1.05)
-    set_scale(arm, "hand.L", 1.22)
-    set_rot_deg(arm, "thigh.R", (-24, 0, 0))
-    set_rot_deg(arm, "thigh.L", (24, 0, 0))
-    key_all(arm, 4)
+    set_loc(arm, "hips", (0.02, -0.13, -0.015))
+    set_scale(arm, "body", (0.90, 1.18, 0.93))
+    set_rot_deg(arm, "body", (16, -8, 38))
+    set_rot_deg(arm, "hat", (-18, 10, -18))
+    set_lids(arm, 8)
+    aim_bone_world(arm, "upper_arm.R", (-0.14, -0.98, 0.14), 1.54)
+    aim_bone_world(arm, "lower_arm.R", (-0.04, -0.99, 0.10), 1.60)
+    set_scale(arm, "hand.R", 2.05)
+    aim_bone_world(arm, "upper_arm.L", (0.85, 0.22, 0.26), 1.05)
+    aim_bone_world(arm, "lower_arm.L", (0.45, -0.45, 0.68), 1.05)
+    set_scale(arm, "hand.L", 1.25)
+    set_rot_deg(arm, "thigh.R", (-28, 0, 0))
+    set_rot_deg(arm, "thigh.L", (32, 0, 0))
+    key_all(arm, 3)
     key_all(arm, 6)
 
     reset_pose(arm)
@@ -309,93 +304,37 @@ def anim_cross(arm, end):
 
 
 def anim_hook(arm, end):
-    # 13 frames (0.43s) — Left wide sweeping roundhouse hook finisher!
+    # Config: windup 105ms (3f), active 105ms (3f), recovery 210ms (6f) -> 13 frames total
+    # f1-f3: wide left chamber
     reset_pose(arm)
-    set_loc(arm, "hips", (0.03, 0.04, -0.035))
-    set_scale(arm, "body", (1.06, 0.96, 0.94))
-    set_rot_deg(arm, "body", (6, -8, 34))
-    set_rot_deg(arm, "hat", (-8, 10, -16))
-    set_rot_deg(arm, "eyelid.L", (22, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (22, 0, 0))
-    aim_bone_world(arm, "upper_arm.L", (0.94, 0.25, 0.18), 1.12)
-    aim_bone_world(arm, "lower_arm.L", (0.82, -0.45, 0.25), 1.15)
-    set_scale(arm, "hand.L", 1.45)
-    aim_bone_world(arm, "upper_arm.R", (-0.65, -0.55, 0.32), 1.05)
-    aim_bone_world(arm, "lower_arm.R", (-0.12, -0.70, 0.68), 1.05)
+    set_loc(arm, "hips", (0.04, 0.055, -0.045))
+    set_scale(arm, "body", (1.09, 0.95, 0.91))
+    set_rot_deg(arm, "body", (6, -10, 42))
+    set_rot_deg(arm, "hat", (-8, 12, -20))
+    set_lids(arm, 7)
+    aim_bone_world(arm, "upper_arm.L", (0.95, 0.28, 0.16), 1.18)
+    aim_bone_world(arm, "lower_arm.L", (0.88, -0.35, 0.24), 1.20)
+    set_scale(arm, "hand.L", 1.55)
+    aim_bone_world(arm, "upper_arm.R", (-0.65, -0.58, 0.30), 1.05)
+    aim_bone_world(arm, "lower_arm.R", (-0.12, -0.72, 0.66), 1.05)
     key_all(arm, 1)
     key_all(arm, 3)
 
-    # Impact sweep across front
+    # f4-f7: HUGE HORIZONTAL SWEEP & HELD FOLLOW-THROUGH IMPACT!
     reset_pose(arm)
-    set_loc(arm, "hips", (-0.03, -0.09, -0.02))
-    set_scale(arm, "body", (0.94, 1.12, 0.95))
-    set_rot_deg(arm, "body", (14, 10, -44))
-    set_rot_deg(arm, "hat", (-18, -14, 24))
-    set_rot_deg(arm, "eyelid.L", (28, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (28, 0, 0))
-    aim_bone_world(arm, "upper_arm.L", (0.15, -0.96, 0.22), 1.38)
-    aim_bone_world(arm, "lower_arm.L", (-0.68, -0.70, 0.18), 1.45)
-    set_scale(arm, "hand.L", 1.95)
-    aim_bone_world(arm, "upper_arm.R", (-0.80, 0.15, 0.25), 1.05)
-    aim_bone_world(arm, "lower_arm.R", (-0.50, -0.45, 0.60), 1.05)
-    set_rot_deg(arm, "thigh.L", (-26, 0, 12))
-    set_rot_deg(arm, "thigh.R", (26, 0, -10))
-    key_all(arm, 6)
-    key_all(arm, 8)
-
-    reset_pose(arm)
-    apply_boxing_guard(arm, tight=False)
-    key_all(arm, end)
-
-
-def anim_heavy_charge(arm, end):
-    # 12 frames (0.40s loop) — Deep coiled haymaker wind-up with tremble!
-    for f, jitter in [(1, 0.0), (4, 1.0), (7, -1.0), (10, 1.0), (12, 0.0)]:
-        reset_pose(arm)
-        set_loc(arm, "hips", (-0.03 + 0.008 * jitter, 0.06, -0.055))
-        set_scale(arm, "body", (1.10, 1.06, 0.86))
-        set_rot_deg(arm, "body", (-6, 8 + 2 * jitter, -42 + 2 * jitter))
-        set_rot_deg(arm, "hat", (10, -12, 18))
-        set_rot_deg(arm, "eyelid.L", (30, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (30, 0, 0))
-        aim_bone_world(arm, "upper_arm.R", (-0.92, 0.36, 0.16), 1.15)
-        aim_bone_world(arm, "lower_arm.R", (-0.75, 0.55, 0.35), 1.18)
-        set_scale(arm, "hand.R", 1.85)
-        aim_bone_world(arm, "upper_arm.L", (0.50, -0.82, 0.24), 1.12)
-        aim_bone_world(arm, "lower_arm.L", (0.20, -0.92, 0.32), 1.12)
-        set_scale(arm, "hand.L", 1.28)
-        set_rot_deg(arm, "thigh.L", (-24, 0, -10))
-        set_rot_deg(arm, "thigh.R", (28, 0, 12))
-        key_all(arm, f)
-
-
-def anim_heavy_release(arm, end):
-    # 14 frames (0.47s) — Explosive Haymaker!
-    reset_pose(arm)
-    set_loc(arm, "hips", (-0.03, 0.05, -0.05))
-    set_scale(arm, "body", (1.09, 1.05, 0.87))
-    set_rot_deg(arm, "body", (-4, 8, -40))
-    aim_bone_world(arm, "upper_arm.R", (-0.92, 0.36, 0.16), 1.15)
-    aim_bone_world(arm, "lower_arm.R", (-0.75, 0.55, 0.35), 1.18)
-    set_scale(arm, "hand.R", 1.85)
-    key_all(arm, 1)
-
-    # Full explosive impact
-    reset_pose(arm)
-    set_loc(arm, "hips", (0.04, -0.14, -0.015))
-    set_scale(arm, "body", (0.90, 1.18, 0.94))
-    set_rot_deg(arm, "body", (18, -12, 52))
-    set_rot_deg(arm, "hat", (-24, 16, -26))
-    set_rot_deg(arm, "eyelid.L", (32, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (32, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.08, -0.98, 0.20), 1.50)
-    aim_bone_world(arm, "lower_arm.R", (0.35, -0.92, 0.18), 1.55)
-    set_scale(arm, "hand.R", 2.25)
-    aim_bone_world(arm, "upper_arm.L", (0.85, 0.35, 0.15), 1.10)
-    aim_bone_world(arm, "lower_arm.L", (0.72, 0.52, 0.30), 1.10)
-    set_rot_deg(arm, "thigh.R", (-32, 0, -10))
-    set_rot_deg(arm, "thigh.L", (34, 0, 12))
-    key_all(arm, 4)
+    set_loc(arm, "hips", (-0.04, -0.12, -0.02))
+    set_scale(arm, "body", (0.90, 1.16, 0.94))
+    set_rot_deg(arm, "body", (16, 12, -52))
+    set_rot_deg(arm, "hat", (-20, -16, 28))
+    set_lids(arm, 9)
+    aim_bone_world(arm, "upper_arm.L", (-0.05, -0.98, 0.18), 1.48)
+    aim_bone_world(arm, "lower_arm.L", (-0.80, -0.58, 0.14), 1.55)
+    set_scale(arm, "hand.L", 2.20)
+    aim_bone_world(arm, "upper_arm.R", (-0.86, 0.26, 0.22), 1.05)
+    aim_bone_world(arm, "lower_arm.R", (-0.58, -0.38, 0.60), 1.05)
+    set_rot_deg(arm, "thigh.L", (-30, 0, 14))
+    set_rot_deg(arm, "thigh.R", (30, 0, -12))
+    key_all(arm, 5)
     key_all(arm, 7)
 
     reset_pose(arm)
@@ -403,19 +342,110 @@ def anim_heavy_release(arm, end):
     key_all(arm, end)
 
 
+def anim_heavy_charge(arm, end):
+    # 12 frames loop — Unmistakable coiled-spring Haymaker charge!
+    for f, jitter in [(1, 0.0), (4, 1.0), (7, -1.0), (10, 1.0), (12, 0.0)]:
+        reset_pose(arm)
+        set_loc(arm, "hips", (-0.035 + 0.009 * jitter, 0.075, -0.065))
+        set_scale(arm, "body", (1.12, 1.06, 0.84))
+        set_rot_deg(arm, "body", (-6, 10 + 2 * jitter, -48 + 2 * jitter))
+        set_rot_deg(arm, "hat", (12, -14, 22))
+        set_lids(arm, 8)
+        aim_bone_world(arm, "upper_arm.R", (-0.90, 0.42, 0.16), 1.18)
+        aim_bone_world(arm, "lower_arm.R", (-0.72, 0.62, 0.30), 1.22)
+        set_scale(arm, "hand.R", 1.98)
+        aim_bone_world(arm, "upper_arm.L", (0.45, -0.86, 0.22), 1.16)
+        aim_bone_world(arm, "lower_arm.L", (0.16, -0.95, 0.26), 1.16)
+        set_scale(arm, "hand.L", 1.30)
+        set_rot_deg(arm, "thigh.L", (-26, 0, -10))
+        set_rot_deg(arm, "thigh.R", (32, 0, 14))
+        key_all(arm, f)
+
+
+def anim_heavy_release(arm, end):
+    # Config: active 120ms (3.6f), recovery 260ms (7.8f) -> 12 frames total
+    reset_pose(arm)
+    set_loc(arm, "hips", (-0.035, 0.06, -0.055))
+    set_scale(arm, "body", (1.11, 1.05, 0.85))
+    set_rot_deg(arm, "body", (-4, 10, -44))
+    aim_bone_world(arm, "upper_arm.R", (-0.90, 0.40, 0.16), 1.18)
+    aim_bone_world(arm, "lower_arm.R", (-0.72, 0.60, 0.30), 1.20)
+    set_scale(arm, "hand.R", 1.98)
+    key_all(arm, 1)
+
+    # f2-f5: MASSIVE HELD HAYMAKER IMPACT!
+    reset_pose(arm)
+    set_loc(arm, "hips", (0.045, -0.17, -0.015))
+    set_scale(arm, "body", (0.88, 1.22, 0.92))
+    set_rot_deg(arm, "body", (20, -14, 58))
+    set_rot_deg(arm, "hat", (-26, 18, -28))
+    set_lids(arm, 9)
+    aim_bone_world(arm, "upper_arm.R", (0.02, -0.99, 0.16), 1.60)
+    aim_bone_world(arm, "lower_arm.R", (0.44, -0.89, 0.14), 1.65)
+    set_scale(arm, "hand.R", 2.45)
+    aim_bone_world(arm, "upper_arm.L", (0.88, 0.38, 0.12), 1.12)
+    aim_bone_world(arm, "lower_arm.L", (0.76, 0.56, 0.26), 1.12)
+    set_rot_deg(arm, "thigh.R", (-36, 0, -12))
+    set_rot_deg(arm, "thigh.L", (38, 0, 14))
+    key_all(arm, 2)
+    key_all(arm, 5)
+
+    reset_pose(arm)
+    apply_boxing_guard(arm, tight=False)
+    key_all(arm, end)
+
+
+def anim_counter_finisher(arm, end):
+    # Config: windup 60ms (2f), active 110ms (3.3f), recovery 200ms (6f) -> 12 frames total
+    # f1-f2: deep low uppercut load
+    reset_pose(arm)
+    set_loc(arm, "hips", (0, 0.06, -0.075))
+    set_scale(arm, "body", (1.14, 1.06, 0.82))
+    set_rot_deg(arm, "body", (16, 12, -44))
+    set_lids(arm, 8)
+    aim_bone_world(arm, "upper_arm.R", (-0.82, 0.20, -0.54), 1.18)
+    aim_bone_world(arm, "lower_arm.R", (-0.60, -0.45, -0.60), 1.18)
+    set_scale(arm, "hand.R", 2.0)
+    key_all(arm, 1)
+    key_all(arm, 2)
+
+    # f3-f6: SOARING HELD UPPERCUT FINISHER!
+    reset_pose(arm)
+    set_loc(arm, "hips", (0, -0.18, 0.11))
+    set_scale(arm, "body", (0.86, 1.14, 1.18))
+    set_rot_deg(arm, "body", (-18, -14, 58))
+    set_rot_deg(arm, "hat", (-30, 18, -26))
+    set_lids(arm, 9)
+    aim_bone_world(arm, "upper_arm.R", (-0.10, -0.76, 0.64), 1.62)
+    aim_bone_world(arm, "lower_arm.R", (0.14, -0.56, 0.82), 1.68)
+    set_scale(arm, "hand.R", 2.55)
+    aim_bone_world(arm, "upper_arm.L", (0.90, 0.36, -0.14), 1.12)
+    aim_bone_world(arm, "lower_arm.L", (0.78, 0.54, 0.16), 1.12)
+    set_rot_deg(arm, "thigh.R", (-38, 0, 0))
+    set_rot_deg(arm, "thigh.L", (42, 0, 0))
+    key_all(arm, 3)
+    key_all(arm, 6)
+
+    reset_pose(arm)
+    apply_boxing_guard(arm, tight=False)
+    key_all(arm, end)
+
+
+# ============================================================================
+# DEFENSE, PARRY, DODGE, DAMAGE, VICTORY
+# ============================================================================
+
 def anim_block_start(arm, end):
-    # 5 frames (0.17s)
     reset_pose(arm)
     apply_boxing_guard(arm, tight=False)
     key_all(arm, 1)
 
     reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.02, -0.045))
-    set_scale(arm, "body", (1.06, 1.04, 0.91))
+    set_loc(arm, "hips", (0, 0.02, -0.048))
+    set_scale(arm, "body", (1.07, 1.04, 0.90))
     set_rot_deg(arm, "body", (10, 0, 0))
     set_rot_deg(arm, "hat", (14, 0, 0))
-    set_rot_deg(arm, "eyelid.L", (26, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (26, 0, 0))
+    set_lids(arm, 8)
     apply_boxing_guard(arm, tight=True)
     set_rot_deg(arm, "thigh.L", (-14, 0, -8))
     set_rot_deg(arm, "thigh.R", (14, 0, 8))
@@ -423,15 +453,13 @@ def anim_block_start(arm, end):
 
 
 def anim_block_hold(arm, end):
-    # 24 frames (0.80s loop)
     for f, s in [(1, 0.0), (12, 1.0), (24, 0.0)]:
         reset_pose(arm)
-        set_loc(arm, "hips", (0, 0.02, -0.045 + 0.008 * s))
-        set_scale(arm, "body", (1.06 - 0.015 * s, 1.04 - 0.015 * s, 0.91 + 0.02 * s))
+        set_loc(arm, "hips", (0, 0.02, -0.048 + 0.008 * s))
+        set_scale(arm, "body", (1.07 - 0.015 * s, 1.04 - 0.015 * s, 0.90 + 0.02 * s))
         set_rot_deg(arm, "body", (10, 0, 0))
         set_rot_deg(arm, "hat", (14 - 2 * s, 0, 0))
-        set_rot_deg(arm, "eyelid.L", (26, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (26, 0, 0))
+        set_lids(arm, 8)
         apply_boxing_guard(arm, tight=True)
         set_rot_deg(arm, "thigh.L", (-14, 0, -8))
         set_rot_deg(arm, "thigh.R", (14, 0, 8))
@@ -439,51 +467,50 @@ def anim_block_hold(arm, end):
 
 
 def anim_block_hit(arm, end):
-    # 7 frames (0.23s)
     reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.09, -0.065))
-    set_scale(arm, "body", (1.12, 0.92, 0.88))
-    set_rot_deg(arm, "body", (-10, 0, 0))
-    set_rot_deg(arm, "hat", (-18, 6, 0))
-    set_rot_deg(arm, "eyelid.L", (44, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (44, 0, 0))
-    apply_boxing_guard(arm, tight=True)
-    key_all(arm, 2)
-
-    reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.02, -0.045))
-    set_scale(arm, "body", (1.06, 1.04, 0.91))
+    set_loc(arm, "hips", (0, 0.02, -0.048))
+    set_scale(arm, "body", (1.07, 1.04, 0.90))
     set_rot_deg(arm, "body", (10, 0, 0))
     set_rot_deg(arm, "hat", (14, 0, 0))
     apply_boxing_guard(arm, tight=True)
     key_all(arm, 1)
     key_all(arm, end)
 
+    reset_pose(arm)
+    set_loc(arm, "hips", (0, 0.10, -0.068))
+    set_scale(arm, "body", (1.13, 0.90, 0.87))
+    set_rot_deg(arm, "body", (-10, 0, 0))
+    set_rot_deg(arm, "hat", (-18, 6, 0))
+    set_lids(arm, 15)
+    apply_boxing_guard(arm, tight=True)
+    key_all(arm, 2)
+
 
 def anim_parry(arm, end):
-    # 9 frames (0.30s) — Crisp sweeping slap-deflect!
+    # Crisp, unmistakable diagonal ward-off slap across front!
     reset_pose(arm)
-    set_rot_deg(arm, "body", (6, 0, -18))
-    aim_bone_world(arm, "upper_arm.R", (-0.45, -0.82, 0.30), 1.12)
-    aim_bone_world(arm, "lower_arm.R", (0.35, -0.82, 0.45), 1.15)
-    set_scale(arm, "hand.R", 1.50)
-    aim_bone_world(arm, "upper_arm.L", (0.65, -0.55, 0.35), 1.08)
-    aim_bone_world(arm, "lower_arm.L", (0.20, -0.75, 0.62), 1.08)
+    set_rot_deg(arm, "body", (6, 0, -22))
+    aim_bone_world(arm, "upper_arm.R", (-0.38, -0.86, 0.34), 1.15)
+    aim_bone_world(arm, "lower_arm.R", (0.45, -0.78, 0.44), 1.18)
+    set_scale(arm, "hand.R", 1.60)
+    aim_bone_world(arm, "upper_arm.L", (0.68, -0.52, 0.32), 1.08)
+    aim_bone_world(arm, "lower_arm.L", (0.22, -0.74, 0.62), 1.08)
     key_all(arm, 1)
 
+    # f3-f6: crisp held ward-off deflect pose!
     reset_pose(arm)
-    set_loc(arm, "hips", (0, -0.04, -0.015))
-    set_scale(arm, "body", (0.97, 1.06, 0.98))
-    set_rot_deg(arm, "body", (8, -8, 28))
-    set_rot_deg(arm, "hat", (-10, 12, -14))
-    set_rot_deg(arm, "eyelid.L", (22, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (22, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.82, -0.45, 0.35), 1.30)
-    aim_bone_world(arm, "lower_arm.R", (-0.88, -0.25, 0.40), 1.35)
-    set_scale(arm, "hand.R", 1.70)
-    aim_bone_world(arm, "upper_arm.L", (0.78, -0.40, 0.35), 1.15)
-    aim_bone_world(arm, "lower_arm.L", (0.65, -0.60, 0.45), 1.15)
-    key_all(arm, 4)
+    set_loc(arm, "hips", (0, -0.05, -0.01))
+    set_scale(arm, "body", (0.96, 1.07, 0.98))
+    set_rot_deg(arm, "body", (6, -10, 34))
+    set_rot_deg(arm, "hat", (-12, 14, -16))
+    set_lids(arm, 7)
+    aim_bone_world(arm, "upper_arm.R", (-0.86, -0.40, 0.34), 1.38)
+    aim_bone_world(arm, "lower_arm.R", (-0.90, -0.18, 0.42), 1.44)
+    set_scale(arm, "hand.R", 1.85)
+    aim_bone_world(arm, "upper_arm.L", (0.76, -0.42, 0.32), 1.12)
+    aim_bone_world(arm, "lower_arm.L", (0.58, -0.64, 0.48), 1.12)
+    set_scale(arm, "hand.L", 1.32)
+    key_all(arm, 3)
     key_all(arm, 6)
 
     reset_pose(arm)
@@ -492,29 +519,29 @@ def anim_parry(arm, end):
 
 
 def anim_perfect_parry(arm, end):
-    # 12 frames (0.40s) — Dramatic heroic wide deflect pose!
+    # Instant heroic open-chest deflect stance, ready to counter!
     reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.02, -0.04))
-    set_scale(arm, "body", (1.08, 1.04, 0.90))
+    set_loc(arm, "hips", (0, 0.02, -0.045))
+    set_scale(arm, "body", (1.09, 1.04, 0.89))
     apply_boxing_guard(arm, tight=True)
     key_all(arm, 1)
 
+    # f3-f8: heroic held deflect pose
     reset_pose(arm)
-    set_loc(arm, "hips", (0, -0.05, 0.03))
-    set_scale(arm, "body", (0.94, 0.96, 1.10))
-    set_rot_deg(arm, "body", (-10, 0, 18))
-    set_rot_deg(arm, "hat", (-18, 14, -18))
-    set_rot_deg(arm, "eyelid.L", (16, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (16, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.95, -0.18, 0.32), 1.32)
-    aim_bone_world(arm, "lower_arm.R", (-0.92, -0.10, 0.42), 1.38)
-    set_scale(arm, "hand.R", 1.85)
-    aim_bone_world(arm, "upper_arm.L", (0.92, -0.25, 0.25), 1.25)
-    aim_bone_world(arm, "lower_arm.L", (0.88, -0.15, 0.42), 1.28)
-    set_scale(arm, "hand.L", 1.65)
-    set_rot_deg(arm, "thigh.L", (-18, 0, -12))
-    set_rot_deg(arm, "thigh.R", (18, 0, 12))
-    key_all(arm, 4)
+    set_loc(arm, "hips", (0, -0.06, 0.035))
+    set_scale(arm, "body", (0.93, 0.96, 1.11))
+    set_rot_deg(arm, "body", (-10, 0, 22))
+    set_rot_deg(arm, "hat", (-20, 14, -18))
+    set_lids(arm, 7)
+    aim_bone_world(arm, "upper_arm.R", (-0.96, -0.15, 0.30), 1.40)
+    aim_bone_world(arm, "lower_arm.R", (-0.94, -0.06, 0.40), 1.46)
+    set_scale(arm, "hand.R", 1.98)
+    aim_bone_world(arm, "upper_arm.L", (0.94, -0.22, 0.25), 1.30)
+    aim_bone_world(arm, "lower_arm.L", (0.90, -0.12, 0.40), 1.34)
+    set_scale(arm, "hand.L", 1.72)
+    set_rot_deg(arm, "thigh.L", (-20, 0, -14))
+    set_rot_deg(arm, "thigh.R", (20, 0, 14))
+    key_all(arm, 3)
     key_all(arm, 8)
 
     reset_pose(arm)
@@ -522,41 +549,7 @@ def anim_perfect_parry(arm, end):
     key_all(arm, end)
 
 
-def anim_counter_finisher(arm, end):
-    # 12 frames (0.40s) — Devastating lunging uppercut / super-haymaker!
-    reset_pose(arm)
-    set_loc(arm, "hips", (0, 0.05, -0.065))
-    set_scale(arm, "body", (1.12, 1.06, 0.84))
-    set_rot_deg(arm, "body", (12, 10, -38))
-    aim_bone_world(arm, "upper_arm.R", (-0.82, 0.20, -0.50), 1.15)
-    aim_bone_world(arm, "lower_arm.R", (-0.65, -0.45, -0.55), 1.15)
-    set_scale(arm, "hand.R", 1.90)
-    key_all(arm, 1)
-
-    reset_pose(arm)
-    set_loc(arm, "hips", (0, -0.16, 0.06))
-    set_scale(arm, "body", (0.88, 1.14, 1.14))
-    set_rot_deg(arm, "body", (-16, -12, 54))
-    set_rot_deg(arm, "hat", (-28, 16, -24))
-    set_rot_deg(arm, "eyelid.L", (34, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (34, 0, 0))
-    aim_bone_world(arm, "upper_arm.R", (-0.15, -0.80, 0.58), 1.52)
-    aim_bone_world(arm, "lower_arm.R", (0.12, -0.62, 0.78), 1.58)
-    set_scale(arm, "hand.R", 2.40)
-    aim_bone_world(arm, "upper_arm.L", (0.88, 0.35, -0.10), 1.12)
-    aim_bone_world(arm, "lower_arm.L", (0.75, 0.50, 0.20), 1.12)
-    set_rot_deg(arm, "thigh.R", (-34, 0, 0))
-    set_rot_deg(arm, "thigh.L", (38, 0, 0))
-    key_all(arm, 4)
-    key_all(arm, 7)
-
-    reset_pose(arm)
-    apply_boxing_guard(arm, tight=False)
-    key_all(arm, end)
-
-
 def anim_dodge_roll(arm, end):
-    # 9 frames (0.30s) — Snappy cartoon tuck-and-roll forward dash!
     for f, pitch, z_off, sq in [
         (1, 0, -0.04, (1.08, 1.04, 0.88)),
         (3, 120, 0.14, (0.94, 1.06, 1.04)),
@@ -566,7 +559,6 @@ def anim_dodge_roll(arm, end):
     ]:
         reset_pose(arm)
         set_loc(arm, "hips", (0, 0, z_off))
-        # Rotate root/hips around X for forward somersault
         b = arm.pose.bones["hips"]
         b.rotation_mode = "QUATERNION"
         b.rotation_quaternion = Euler((math.radians(pitch), 0, 0), "XYZ").to_quaternion()
@@ -581,7 +573,6 @@ def anim_dodge_roll(arm, end):
 
 
 def anim_hit_react(arm, end):
-    # 8 frames (0.27s)
     reset_pose(arm)
     apply_boxing_guard(arm, tight=False)
     key_all(arm, 1)
@@ -592,8 +583,7 @@ def anim_hit_react(arm, end):
     set_rot_deg(arm, "body", (-24, 8, -12))
     set_loc(arm, "hat", (0, 0, 0.045))
     set_rot_deg(arm, "hat", (-26, -12, 10))
-    set_rot_deg(arm, "eyelid.L", (55, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (55, 0, 0))
+    set_lids(arm, 18)
     aim_bone_world(arm, "upper_arm.L", (0.90, -0.15, 0.42), 1.10)
     aim_bone_world(arm, "lower_arm.L", (0.85, 0.10, 0.52), 1.10)
     aim_bone_world(arm, "upper_arm.R", (-0.90, -0.15, 0.42), 1.10)
@@ -606,7 +596,6 @@ def anim_hit_react(arm, end):
 
 
 def anim_stagger(arm, end):
-    # 24 frames (0.80s loop) — Guard-broken dazed wobble!
     for f, p in [(1, 0.0), (7, 0.25), (13, 0.5), (19, 0.75), (24, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.tau)
@@ -614,8 +603,7 @@ def anim_stagger(arm, end):
         set_loc(arm, "hips", (0.04 * s, 0.03, -0.04))
         set_rot_deg(arm, "body", (-12 + 8 * c, 18 * s, 14 * s))
         set_rot_deg(arm, "hat", (-14, -22 * s, 16 * c))
-        set_rot_deg(arm, "eyelid.L", (38, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (38, 0, 0))
+        set_lids(arm, 13)
         aim_bone_world(arm, "upper_arm.L", (0.92, -0.10, 0.28 + 0.25 * s), 1.08)
         aim_bone_world(arm, "lower_arm.L", (0.85, 0.20, 0.40 - 0.20 * c), 1.08)
         aim_bone_world(arm, "upper_arm.R", (-0.92, -0.10, 0.28 - 0.25 * s), 1.08)
@@ -624,7 +612,6 @@ def anim_stagger(arm, end):
 
 
 def anim_exhausted(arm, end):
-    # 30 frames (1.00s loop) — Slumped heavy panting!
     for f, p in [(1, 0.0), (15, 0.5), (30, 1.0)]:
         reset_pose(arm)
         s = math.sin(p * math.pi)
@@ -632,8 +619,7 @@ def anim_exhausted(arm, end):
         set_scale(arm, "body", (1.07 - 0.04 * s, 1.07 - 0.04 * s, 0.88 + 0.07 * s))
         set_rot_deg(arm, "body", (18 - 4 * s, 0, 0))
         set_rot_deg(arm, "hat", (18 - 5 * s, 0, 0))
-        set_rot_deg(arm, "eyelid.L", (34, 0, 0))
-        set_rot_deg(arm, "eyelid.R", (34, 0, 0))
+        set_lids(arm, 11)
         aim_bone_world(arm, "upper_arm.L", (0.45, -0.25, -0.85), 1.02)
         aim_bone_world(arm, "lower_arm.L", (0.25, -0.20, -0.94), 1.02)
         aim_bone_world(arm, "upper_arm.R", (-0.45, -0.25, -0.85), 1.02)
@@ -642,7 +628,6 @@ def anim_exhausted(arm, end):
 
 
 def anim_death(arm, end):
-    # 22 frames (0.73s) — Comic KO flop onto back!
     reset_pose(arm)
     key_all(arm, 1)
 
@@ -652,8 +637,7 @@ def anim_death(arm, end):
     set_rot_deg(arm, "body", (-20, 0, 0))
     set_loc(arm, "hat", (0, 0, 0.07))
     set_rot_deg(arm, "hat", (-32, 16, 0))
-    set_rot_deg(arm, "eyelid.L", (62, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (62, 0, 0))
+    set_lids(arm, 19)
     aim_bone_world(arm, "upper_arm.L", (0.85, 0.15, 0.50), 1.1)
     aim_bone_world(arm, "upper_arm.R", (-0.85, 0.15, 0.50), 1.1)
     key_all(arm, 7)
@@ -664,8 +648,7 @@ def anim_death(arm, end):
     set_scale(arm, "body", (1.08, 0.88, 1.06))
     set_loc(arm, "hat", (0.04, 0.05, 0.03))
     set_rot_deg(arm, "hat", (-24, 24, -18))
-    set_rot_deg(arm, "eyelid.L", (65, 0, 0))
-    set_rot_deg(arm, "eyelid.R", (65, 0, 0))
+    set_lids(arm, 20)
     set_rot_deg(arm, "thigh.L", (-24, 0, -18))
     set_rot_deg(arm, "thigh.R", (-18, 0, 20))
     aim_bone_world(arm, "upper_arm.L", (0.95, 0.20, 0.10), 1.05)
@@ -675,7 +658,6 @@ def anim_death(arm, end):
 
 
 def anim_victory(arm, end):
-    # 27 frames (0.90s) — Bouncy celebratory hop + double fist pump + hat tip!
     reset_pose(arm)
     set_loc(arm, "hips", (0, 0, -0.055))
     set_scale(arm, "body", (1.10, 1.08, 0.85))
@@ -723,44 +705,42 @@ def main():
     if arm_obj.animation_data is None:
         arm_obj.animation_data_create()
 
-    # Clear any pre-existing actions/tracks
     for t in list(arm_obj.animation_data.nla_tracks):
         arm_obj.animation_data.nla_tracks.remove(t)
 
     clips = [
-        ("Idle", 48, anim_idle, True),
-        ("Walk", 18, anim_walk, True),
-        ("Run", 12, anim_run, True),
-        ("Strafe_L", 14, lambda a, e: anim_strafe(a, e, +1), True),
-        ("Strafe_R", 14, lambda a, e: anim_strafe(a, e, -1), True),
-        ("Strafe_Back", 15, anim_strafe_back, True),
-        ("Jab", 9, anim_jab, False),
-        ("Cross", 10, anim_cross, False),
-        ("Hook", 13, anim_hook, False),
-        ("Heavy_Charge", 12, anim_heavy_charge, True),
-        ("Heavy_Release", 14, anim_heavy_release, False),
-        ("Block_Start", 5, anim_block_start, False),
-        ("Block_Hold", 24, anim_block_hold, True),
-        ("Block_Hit", 7, anim_block_hit, False),
-        ("Parry", 9, anim_parry, False),
-        ("Perfect_Parry", 12, anim_perfect_parry, False),
-        ("Counter_Finisher", 12, anim_counter_finisher, False),
+        ("Idle", 48, anim_idle, False),
+        ("Walk", 18, anim_walk, False),
+        ("Run", 12, anim_run, False),
+        ("Strafe_L", 14, lambda a, e: anim_strafe(a, e, +1), False),
+        ("Strafe_R", 14, lambda a, e: anim_strafe(a, e, -1), False),
+        ("Strafe_Back", 15, anim_strafe_back, False),
+        ("Jab", 9, anim_jab, True),
+        ("Cross", 10, anim_cross, True),
+        ("Hook", 13, anim_hook, True),
+        ("Heavy_Charge", 12, anim_heavy_charge, False),
+        ("Heavy_Release", 12, anim_heavy_release, True),
+        ("Block_Start", 5, anim_block_start, True),
+        ("Block_Hold", 24, anim_block_hold, False),
+        ("Block_Hit", 7, anim_block_hit, True),
+        ("Parry", 9, anim_parry, True),
+        ("Perfect_Parry", 11, anim_perfect_parry, True),
+        ("Counter_Finisher", 12, anim_counter_finisher, True),
         ("Dodge_Roll", 9, anim_dodge_roll, False),
-        ("Hit_React", 8, anim_hit_react, False),
-        ("Stagger", 24, anim_stagger, True),
-        ("Exhausted", 30, anim_exhausted, True),
+        ("Hit_React", 8, anim_hit_react, True),
+        ("Stagger", 24, anim_stagger, False),
+        ("Exhausted", 30, anim_exhausted, False),
         ("Death", 22, anim_death, False),
         ("Victory", 27, anim_victory, False),
     ]
 
-    for name, end, fn, loop in clips:
-        make_action(arm_obj, name, end, fn, loop=loop)
-        print(f"  Built clip: {name} ({end} frames @ {FPS}fps)")
+    for name, end, fn, snappy in clips:
+        make_action(arm_obj, name, end, fn, snappy=snappy)
+        print(f"  Built clip: {name} ({end}f @ {FPS}fps)")
 
     reset_pose(arm_obj)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # Export ONLY Goopy_Character collection objects with all NLA tracks
     char_col = bpy.data.collections.get("Goopy_Character")
     bpy.ops.object.select_all(action="DESELECT")
     for obj in char_col.objects:

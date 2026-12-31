@@ -54,9 +54,38 @@ export class EffectsManager {
   private ringGeo = new THREE.RingGeometry(0.68, 1.0, 28);
   private inkRingGeo = new THREE.RingGeometry(0.62, 1.07, 28);
   private streakGeo = new THREE.RingGeometry(0.95, 1.62, 20, 1, -Math.PI * 0.44, Math.PI * 0.88);
+  private trailGeo = new THREE.PlaneGeometry(1, 1);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  public spawnFistTrail(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    color: number,
+    width = 0.22,
+  ): void {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.04) return;
+
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.trailGeo, mat);
+    mesh.position.set((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = -Math.atan2(dz, dx);
+    mesh.scale.set(len * 1.18, width, 1);
+    this.scene.add(mesh);
+    this.streaks.push({ mesh, life: 0.11, maxLife: 0.11 });
   }
 
   public spawnPunchStreak(

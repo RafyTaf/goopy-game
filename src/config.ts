@@ -27,6 +27,18 @@ export const CONFIG = {
     shakeDecay: 14.0,
   },
 
+  waves: {
+    maxEnemiesPerWave: 5, // Wave 1=1, Wave 2=2, Wave 3=3, Wave 4=4, Wave 5+=5 (mobile perf cap)
+    betweenWaveDelay: 1.85,
+    waveHealAmount: 35,
+    baseMaxAttackers: 1, // GoT-style fair 1-at-a-time attack token on waves 1-3
+    highWaveMaxAttackers: 2, // up to 2 simultaneous attackers on wave 4+
+    highWaveThreshold: 4,
+    waitingOrbitRange: 4.6, // non-token enemies circle politely at outer ring
+    spawnMinDist: 5.8,
+    spawnMaxDist: 7.4,
+  },
+
   lockOn: {
     tapHitRadius: 1.85, // generous world-space tap/click radius around enemy
     maxRange: 18,
