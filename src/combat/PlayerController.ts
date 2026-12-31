@@ -18,17 +18,18 @@ export interface PlayerEvents {
   onDodge?: (pos: Vec2, rot: number) => void;
   onParrySlap?: (pos: Vec2, rot: number) => void;
   onMashLockout?: () => void;
+  onNoStamina?: () => void;
 }
 
 export class PlayerController {
   public x = 0;
-  public z = 4.5;
+  public z = 4.2;
   public vx = 0;
   public vz = 0;
   public rotation = Math.PI;
 
   public hp: number = CONFIG.player.maxHp;
-  public guard: number = CONFIG.player.maxGuard;
+  public stamina: number = CONFIG.player.maxStamina;
   public state: CombatState = 'idle';
 
   private stateTimer = 0;
@@ -47,24 +48,28 @@ export class PlayerController {
   private dodgeDirX = 0;
   private dodgeDirZ = -1;
 
+  // Parry & anti-mash
   private parryPressGameTime = -999;
   private parryPressTimestamps: number[] = [];
   private lastWhiffTime = -999;
   private mashLockoutTimer = 0;
-  private guardRegenDelayTimer = 0;
   private parryActiveConsumed = false;
+
+  // Stamina regeneration & exhaustion
+  private staminaRegenDelayTimer = 0;
+  private exhaustedTimer = 0;
 
   private kbVx = 0;
   private kbVz = 0;
 
   public reset(): void {
     this.x = 0;
-    this.z = 4.5;
+    this.z = 4.2;
     this.vx = 0;
     this.vz = 0;
     this.rotation = Math.PI;
     this.hp = CONFIG.player.maxHp;
-    this.guard = CONFIG.player.maxGuard;
+    this.stamina = CONFIG.player.maxStamina;
     this.state = 'idle';
     this.stateTimer = 0;
     this.stateDuration = 0.001;
@@ -81,8 +86,9 @@ export class PlayerController {
     this.parryPressTimestamps = [];
     this.lastWhiffTime = -999;
     this.mashLockoutTimer = 0;
-    this.guardRegenDelayTimer = 0;
     this.parryActiveConsumed = false;
+    this.staminaRegenDelayTimer = 0;
+    this.exhaustedTimer = 0;
     this.kbVx = 0;
     this.kbVz = 0;
   }
@@ -95,14 +101,25 @@ export class PlayerController {
     return this.state === 'dodge' && this.stateTimer < CONFIG.player.dodge.iFrameDuration;
   }
 
+  public isExhausted(): boolean {
+    return this.exhaustedTimer > 0 || this.stamina <= 0.5;
+  }
+
   public isParryLockedOut(): boolean {
     return this.mashLockoutTimer > 0;
   }
 
-  /**
-   * Evaluates defensive outcome when an enemy strike hits the player at now.
-   * Returns 'perfect_parry' | 'parry' | 'block' | 'hit' | 'dodged'
-   */
+  private spendStamina(cost: number): boolean {
+    if (cost <= 0) return true;
+    if (this.exhaustedTimer > 0 || this.stamina < 1) return false;
+    this.stamina = Math.max(0, this.stamina - cost);
+    this.staminaRegenDelayTimer = CONFIG.player.staminaRegenDelay;
+    if (this.stamina <= 0) {
+      this.exhaustedTimer = CONFIG.player.exhaustedDuration;
+    }
+    return true;
+  }
+
   public evaluateIncomingHit(
     now: number,
     unblockable: boolean,
@@ -134,21 +151,37 @@ export class PlayerController {
     this.state = 'parry_active';
     this.stateTimer = 0;
     this.stateDuration = isPerfect ? 0.16 : 0.20;
-    this.guard = Math.min(CONFIG.player.maxGuard, this.guard + (isPerfect ? 35 : 18));
+
+    // Reward skillful parries with stamina!
+    const restore = isPerfect
+      ? CONFIG.player.perfectParryStaminaRestore
+      : CONFIG.player.parryStaminaRestore;
+    this.stamina = Math.min(CONFIG.player.maxStamina, this.stamina + restore);
+    if (isPerfect) {
+      this.exhaustedTimer = 0;
+    }
   }
 
   public onBlockHit(knockbackDir: Vec2): boolean {
-    this.guard = Math.max(0, this.guard - CONFIG.player.parry.blockGuardCost);
-    this.guardRegenDelayTimer = CONFIG.player.guardRegenDelay;
+    this.stamina = Math.max(0, this.stamina - CONFIG.player.blockHitStaminaCost);
+    this.staminaRegenDelayTimer = CONFIG.player.staminaRegenDelay;
     this.kbVx = knockbackDir.x * 4.5;
     this.kbVz = knockbackDir.z * 4.5;
 
-    if (this.guard <= 0) {
-      this.enterState('stagger', CONFIG.player.guardBreakStagger);
+    if (this.stamina <= 0) {
+      this.exhaustedTimer = CONFIG.player.exhaustedDuration;
+      this.enterState('stagger', CONFIG.player.staminaBreakStagger);
       this.currentAttack = null;
       return true;
     }
     return false;
+  }
+
+  public onShovedBack(knockbackDir: Vec2): void {
+    this.currentAttack = null;
+    this.kbVx = knockbackDir.x * 6.5;
+    this.kbVz = knockbackDir.z * 6.5;
+    this.enterState('hitstun', 0.22);
   }
 
   public takeDamage(amount: number, knockbackDir: Vec2, knockbackStrength: number): void {
@@ -194,21 +227,28 @@ export class PlayerController {
     now: number,
     input: PlayerInputFrame,
     enemyPos: Vec2 | null,
+    lockedOn: boolean,
     enemyCounterVulnerable: boolean,
     events: PlayerEvents,
   ): void {
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.mashLockoutTimer > 0) this.mashLockoutTimer = Math.max(0, this.mashLockoutTimer - dt);
     if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - dt);
+    if (this.exhaustedTimer > 0) this.exhaustedTimer = Math.max(0, this.exhaustedTimer - dt);
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= dt;
       if (this.comboResetTimer <= 0) this.comboIndex = 0;
     }
 
-    if (this.guardRegenDelayTimer > 0) {
-      this.guardRegenDelayTimer -= dt;
-    } else if (this.state !== 'block' && this.state !== 'dead') {
-      this.guard = Math.min(CONFIG.player.maxGuard, this.guard + CONFIG.player.guardRegenPerSec * dt);
+    // Stamina regeneration
+    if (this.staminaRegenDelayTimer > 0) {
+      this.staminaRegenDelayTimer -= dt;
+    } else if (this.state !== 'dead' && !this.isAttacking() && this.state !== 'dodge') {
+      const rate =
+        this.state === 'block'
+          ? CONFIG.player.staminaBlockRegenPerSec
+          : CONFIG.player.staminaRegenPerSec;
+      this.stamina = Math.min(CONFIG.player.maxStamina, this.stamina + rate * dt);
     }
 
     this.kbVx *= Math.exp(-12 * dt);
@@ -234,7 +274,7 @@ export class PlayerController {
         const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
         if (dist <= CONFIG.player.counterAttack.range + 1.4) {
           this.pendingAttackOnRelease = false;
-          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, events);
+          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, lockedOn, events);
         }
       } else if (!this.isAttacking() && this.state !== 'dodge' && this.state !== 'hitstun' && this.state !== 'stagger') {
         wantLight = true;
@@ -260,24 +300,28 @@ export class PlayerController {
       this.attackHoldTime = 0;
     }
 
-    // PRIORITY 1: DODGE (cancels any attack phase immediately)
+    // PRIORITY 1: DODGE (cancels any attack phase; requires stamina)
     if (input.dodgeJustPressed && this.dodgeCooldown <= 0 && this.canCancelOrAct()) {
-      this.currentAttack = null;
-      this.dodgeCooldown = CONFIG.player.dodge.cooldown;
-      const moveLen = Math.hypot(input.moveX, input.moveZ);
-      if (moveLen > 0.15) {
-        this.dodgeDirX = input.moveX / moveLen;
-        this.dodgeDirZ = input.moveZ / moveLen;
+      if (this.spendStamina(CONFIG.player.dodgeStamina)) {
+        this.currentAttack = null;
+        this.dodgeCooldown = CONFIG.player.dodge.cooldown;
+        const moveLen = Math.hypot(input.moveX, input.moveZ);
+        if (moveLen > 0.15) {
+          this.dodgeDirX = input.moveX / moveLen;
+          this.dodgeDirZ = input.moveZ / moveLen;
+        } else {
+          this.dodgeDirX = Math.sin(this.rotation);
+          this.dodgeDirZ = Math.cos(this.rotation);
+        }
+        this.rotation = Math.atan2(this.dodgeDirX, this.dodgeDirZ);
+        this.enterState('dodge', CONFIG.player.dodge.duration);
+        events.onDodge?.({ x: this.x, z: this.z }, this.rotation);
       } else {
-        this.dodgeDirX = Math.sin(this.rotation);
-        this.dodgeDirZ = Math.cos(this.rotation);
+        events.onNoStamina?.();
       }
-      this.rotation = Math.atan2(this.dodgeDirX, this.dodgeDirZ);
-      this.enterState('dodge', CONFIG.player.dodge.duration);
-      events.onDodge?.({ x: this.x, z: this.z }, this.rotation);
     }
 
-    // PRIORITY 2: PARRY / BLOCK (cancels any attack phase immediately)
+    // PRIORITY 2: PARRY / BLOCK (cancels any attack phase; parry is free so skill can always save you!)
     if (input.parryJustPressed && this.canCancelOrAct() && this.state !== 'dodge') {
       this.currentAttack = null;
       this.handleParryPress(now, enemyPos, events);
@@ -285,7 +329,7 @@ export class PlayerController {
       this.enterState('block', 1.0);
     }
 
-    // PRIORITY 3: ATTACKS
+    // PRIORITY 3: ATTACKS (require stamina except Counter)
     const canStartAttack =
       this.state === 'idle' ||
       this.state === 'move' ||
@@ -295,9 +339,13 @@ export class PlayerController {
 
     if (canStartAttack) {
       if (wantHeavy) {
-        this.comboIndex = 0;
-        this.attackBufferTimer = 0;
-        this.startAttack(CONFIG.player.heavyAttack, input, enemyPos, events);
+        if (this.spendStamina(CONFIG.player.heavyAttack.staminaCost)) {
+          this.comboIndex = 0;
+          this.attackBufferTimer = 0;
+          this.startAttack(CONFIG.player.heavyAttack, input, enemyPos, lockedOn, events);
+        } else {
+          events.onNoStamina?.();
+        }
       } else if (wantLight || this.attackBufferTimer > 0) {
         this.attackBufferTimer = 0;
         if (
@@ -305,11 +353,15 @@ export class PlayerController {
           enemyPos &&
           Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z) <= CONFIG.player.counterAttack.range + 1.4
         ) {
-          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, events);
+          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, lockedOn, events);
         } else {
           const spec = CONFIG.player.lightCombo[this.comboIndex % CONFIG.player.lightCombo.length];
-          this.comboIndex = (this.comboIndex + 1) % CONFIG.player.lightCombo.length;
-          this.startAttack(spec, input, enemyPos, events);
+          if (this.spendStamina(spec.staminaCost)) {
+            this.comboIndex = (this.comboIndex + 1) % CONFIG.player.lightCombo.length;
+            this.startAttack(spec, input, enemyPos, lockedOn, events);
+          } else {
+            events.onNoStamina?.();
+          }
         }
       }
     }
@@ -319,7 +371,8 @@ export class PlayerController {
     switch (this.state) {
       case 'idle':
       case 'move': {
-        this.stepMovement(dt, input, CONFIG.player.moveSpeed);
+        const speedCap = lockedOn ? CONFIG.player.lockOnStrafeSpeed : CONFIG.player.moveSpeed;
+        this.stepMovement(dt, input, speedCap, lockedOn ? enemyPos : null);
         const speed = Math.hypot(this.vx, this.vz);
         this.state = speed > 0.25 ? 'move' : 'idle';
         break;
@@ -392,6 +445,10 @@ export class PlayerController {
       case 'attack_recovery': {
         this.vx *= Math.exp(-16 * dt);
         this.vz *= Math.exp(-16 * dt);
+        if (lockedOn && enemyPos) {
+          const targetAngle = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+          this.rotation = lerpAngle(this.rotation, targetAngle, 12 * dt);
+        }
         if (this.stateTimer >= this.stateDuration) {
           this.currentAttack = null;
           this.comboResetTimer = CONFIG.player.comboChainWindow;
@@ -418,7 +475,6 @@ export class PlayerController {
 
   private handleParryPress(now: number, enemyPos: Vec2 | null, events: PlayerEvents): void {
     const cfg = CONFIG.player.parry;
-
     this.parryPressTimestamps = this.parryPressTimestamps.filter((t) => now - t <= cfg.mashWindow);
     this.parryPressTimestamps.push(now);
 
@@ -448,6 +504,7 @@ export class PlayerController {
     spec: AttackSpec,
     input: PlayerInputFrame,
     enemyPos: Vec2 | null,
+    lockedOn: boolean,
     events: PlayerEvents,
   ): void {
     this.currentAttack = spec;
@@ -457,7 +514,7 @@ export class PlayerController {
     const moveLen = Math.hypot(input.moveX, input.moveZ);
     if (enemyPos) {
       const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
-      if (dist <= CONFIG.player.softTargetRange || spec.name === 'COUNTER') {
+      if (lockedOn || dist <= CONFIG.player.softTargetRange || spec.name === 'COUNTER') {
         this.rotation = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
       } else if (moveLen > 0.15) {
         this.rotation = Math.atan2(input.moveX, input.moveZ);
@@ -488,7 +545,7 @@ export class PlayerController {
     }
   }
 
-  public getVisualState(): EntityVisualState {
+  public getVisualState(lockedOn: boolean): EntityVisualState {
     return {
       x: this.x,
       z: this.z,
@@ -503,6 +560,8 @@ export class PlayerController {
       isCounterVulnerable: false,
       isParryLockedOut: this.mashLockoutTimer > 0,
       isInvulnerable: this.isInvulnerable(),
+      isLockedOn: lockedOn,
+      isHyperArmored: false,
       spawnScale: 1,
     };
   }

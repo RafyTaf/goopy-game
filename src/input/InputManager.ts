@@ -1,11 +1,15 @@
 import type { PlayerInputFrame } from '../combat/PlayerController';
 
+export interface InputCallbacks {
+  onFirstGesture?: () => void;
+  onCanvasTap?: (clientX: number, clientY: number, isTouch: boolean) => void;
+}
+
 export class InputManager {
   private keys = new Set<string>();
   private mouseLeftDown = false;
   private mouseRightDown = false;
 
-  // Touch state
   private joyX = 0;
   private joyZ = 0;
   private joyPointerId: number | null = null;
@@ -16,30 +20,30 @@ export class InputManager {
   private touchAttackHeld = false;
   private touchParryHeld = false;
 
-  // Edge-triggered queues (consumed once per frame)
   private attackPressedQueue = false;
   private attackReleasedQueue = false;
   private parryPressedQueue = false;
   private dodgePressedQueue = false;
   private restartPressedQueue = false;
+  private lockToggleQueue = false;
 
   private prevAttackHeld = false;
-  private onFirstGesture?: () => void;
+  private callbacks: InputCallbacks;
   private gestureFired = false;
 
   private joyKnobEl: HTMLElement | null = null;
 
-  constructor(canvas: HTMLCanvasElement, onFirstGesture?: () => void) {
-    this.onFirstGesture = onFirstGesture;
+  constructor(canvas: HTMLCanvasElement, callbacks: InputCallbacks = {}) {
+    this.callbacks = callbacks;
     this.bindKeyboard();
-    this.bindMouse(canvas);
+    this.bindPointerAndMouse(canvas);
     this.bindTouchUI();
   }
 
   private fireGesture(): void {
     if (!this.gestureFired) {
       this.gestureFired = true;
-      this.onFirstGesture?.();
+      this.callbacks.onFirstGesture?.();
     }
   }
 
@@ -47,7 +51,7 @@ export class InputManager {
     window.addEventListener('keydown', (e) => {
       this.fireGesture();
       const code = e.code;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
+      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
         e.preventDefault();
       }
       if (e.repeat) return;
@@ -61,6 +65,8 @@ export class InputManager {
         this.dodgePressedQueue = true;
       } else if (code === 'KeyR') {
         this.restartPressedQueue = true;
+      } else if (code === 'KeyQ' || code === 'Tab') {
+        this.lockToggleQueue = true;
       }
     });
 
@@ -83,21 +89,40 @@ export class InputManager {
     });
   }
 
-  private bindMouse(canvas: HTMLCanvasElement): void {
+  private bindPointerAndMouse(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    canvas.addEventListener('mousedown', (e) => {
-      this.fireGesture();
-      if (e.button === 0) {
-        this.mouseLeftDown = true;
-        this.attackPressedQueue = true;
-      } else if (e.button === 2) {
-        this.mouseRightDown = true;
-        this.parryPressedQueue = true;
-      }
-    });
+    // Unified low-latency pointerdown on canvas:
+    // - Touch tap on canvas: raycast lock-on (tap enemy to lock, tap again or ground to release)
+    // - Mouse left click: punch + if clicking directly on enemy, also locks on!
+    // - Mouse right click: parry/block
+    // - Mouse middle click: toggle lock-on
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.fireGesture();
+        if (e.pointerType === 'touch') {
+          e.preventDefault();
+          this.callbacks.onCanvasTap?.(e.clientX, e.clientY, true);
+          return;
+        }
+        if (e.button === 0) {
+          this.mouseLeftDown = true;
+          this.attackPressedQueue = true;
+          this.callbacks.onCanvasTap?.(e.clientX, e.clientY, false);
+        } else if (e.button === 2) {
+          this.mouseRightDown = true;
+          this.parryPressedQueue = true;
+        } else if (e.button === 1) {
+          e.preventDefault();
+          this.lockToggleQueue = true;
+        }
+      },
+      { passive: false },
+    );
 
-    window.addEventListener('mouseup', (e) => {
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') return;
       if (e.button === 0) {
         if (this.mouseLeftDown) this.attackReleasedQueue = true;
         this.mouseLeftDown = false;
@@ -116,6 +141,7 @@ export class InputManager {
         'pointerdown',
         (e) => {
           e.preventDefault();
+          e.stopPropagation();
           this.fireGesture();
           if (this.joyPointerId !== null) return;
           this.joyPointerId = e.pointerId;
@@ -152,17 +178,14 @@ export class InputManager {
       joyBase.addEventListener('pointercancel', endJoy);
     }
 
-    const bindBtn = (
-      id: string,
-      onDown: () => void,
-      onUp: () => void,
-    ) => {
+    const bindBtn = (id: string, onDown: () => void, onUp: () => void) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener(
         'pointerdown',
         (e) => {
           e.preventDefault();
+          e.stopPropagation();
           this.fireGesture();
           el.classList.add('active');
           onDown();
@@ -239,6 +262,12 @@ export class InputManager {
     const r = this.restartPressedQueue;
     this.restartPressedQueue = false;
     return r;
+  }
+
+  public consumeLockToggle(): boolean {
+    const l = this.lockToggleQueue;
+    this.lockToggleQueue = false;
+    return l;
   }
 
   public sampleFrame(): PlayerInputFrame {

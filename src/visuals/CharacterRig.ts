@@ -391,6 +391,9 @@ export class EnemyBrawlerRig implements CharacterVisual {
   private telegraphRingMat: THREE.MeshBasicMaterial;
   private counterHalo: THREE.Mesh;
   private counterHaloMat: THREE.MeshBasicMaterial;
+  private enemyGuardArc: THREE.Mesh;
+  private enemyGuardArcMat: THREE.MeshBasicMaterial;
+  private lockReticle: THREE.Group;
 
   private hitFlashTimer = 0;
   private animTime = 0;
@@ -503,6 +506,45 @@ export class EnemyBrawlerRig implements CharacterVisual {
     this.counterHalo.position.y = 0.06;
     this.root.add(this.counterHalo);
 
+    // Enemy active block shield arc
+    const eArcGeo = new THREE.RingGeometry(0.68, 0.96, 20, 1, -Math.PI * 0.36, Math.PI * 0.72);
+    this.enemyGuardArcMat = new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.enemyGuardArc = new THREE.Mesh(eArcGeo, this.enemyGuardArcMat);
+    this.enemyGuardArc.rotation.x = -Math.PI / 2;
+    this.enemyGuardArc.rotation.z = -Math.PI / 2;
+    this.enemyGuardArc.position.set(0, 1.15, 0.42);
+    this.root.add(this.enemyGuardArc);
+
+    // Lock-on reticle (rotating diamond + ground ring)
+    this.lockReticle = new THREE.Group();
+    const lockRingGeo = new THREE.RingGeometry(0.92, 1.06, 28);
+    const lockRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const lockGroundRing = new THREE.Mesh(lockRingGeo, lockRingMat);
+    lockGroundRing.rotation.x = -Math.PI / 2;
+    lockGroundRing.position.y = 0.07;
+    this.lockReticle.add(lockGroundRing);
+
+    const diamondGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const diamondMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const diamond = new THREE.Mesh(diamondGeo, diamondMat);
+    diamond.position.y = 2.48;
+    diamond.name = 'lock-diamond';
+    this.lockReticle.add(diamond);
+    this.lockReticle.visible = false;
+    this.root.add(this.lockReticle);
+
     scene.add(this.root);
   }
 
@@ -535,6 +577,17 @@ export class EnemyBrawlerRig implements CharacterVisual {
     this.leftFist.scale.setScalar(1);
     this.rightFist.scale.setScalar(1);
     this.telegraphRingMat.opacity = 0;
+    this.enemyGuardArcMat.opacity = 0;
+
+    // Lock-on reticle visibility & subtle animation
+    this.lockReticle.visible = state.isLockedOn && state.state !== 'dead';
+    if (this.lockReticle.visible) {
+      const diamond = this.lockReticle.getObjectByName('lock-diamond');
+      if (diamond) {
+        diamond.rotation.y = this.animTime * 3.2;
+        diamond.position.y = 2.48 + Math.sin(this.animTime * 6) * 0.09;
+      }
+    }
 
     // Counter vulnerable halo
     if (state.isCounterVulnerable && state.state !== 'dead') {
@@ -553,6 +606,20 @@ export class EnemyBrawlerRig implements CharacterVisual {
         this.bodyPivot.position.y = 1.05 + bob;
         this.leftArmPivot.position.y = 0.16 + bob;
         this.rightArmPivot.position.y = 0.16 - bob;
+        break;
+      }
+
+      case 'block': {
+        // Raised oversized gauntlets in tight guard stance!
+        this.bodyPivot.position.y = 0.98;
+        this.bodyPivot.scale.set(1.05, 0.95, 1.05);
+        this.leftArmPivot.position.set(0.34, 0.24, 0.44);
+        this.leftArmPivot.rotation.set(-0.2, -0.55, 0);
+        this.rightArmPivot.position.set(-0.34, 0.24, 0.44);
+        this.rightArmPivot.rotation.set(-0.2, 0.55, 0);
+        this.leftFistMat.emissive.setHex(0x4c1d95);
+        this.rightFistMat.emissive.setHex(0x4c1d95);
+        this.enemyGuardArcMat.opacity = 0.62;
         break;
       }
 

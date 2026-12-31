@@ -1,9 +1,17 @@
 import { CONFIG, type HandSide } from '../config';
-import type { AttackSpec, CombatState, EntityVisualState, Vec2 } from './types';
+import type { CombatState, EntityVisualState, Vec2 } from './types';
 import { lerpAngle, resolveArenaCollision } from './physics';
 
 type Pattern = (typeof CONFIG.enemy.patterns)[number];
 type PatternStep = Pattern['steps'][number];
+
+export type EnemyHitOutcome =
+  | 'killed'
+  | 'guard_break'
+  | 'hit'
+  | 'poise_through'
+  | 'blocked'
+  | 'block_counter';
 
 export interface EnemyEvents {
   onWindupStart?: (step: PatternStep, isFirstSwing: boolean, pos: Vec2) => void;
@@ -13,13 +21,13 @@ export interface EnemyEvents {
 
 export class EnemyAI {
   public x = 0;
-  public z = -4.5;
+  public z = -4.2;
   public vx = 0;
   public vz = 0;
   public rotation = 0;
 
   public hp: number = CONFIG.enemy.maxHp;
-  public posture = 0;
+  public guard = 0; // 0 -> maxGuard (guard breaks at 100!)
   public state: CombatState = 'idle';
 
   private stateTimer = 0;
@@ -30,10 +38,14 @@ export class EnemyAI {
   public currentStep: PatternStep | null = null;
   public hitDealtThisSwing = false;
 
+  // Anti-spam tracking
+  private consecutiveHitsTaken = 0;
+  private blockedHitsCount = 0;
+
   private strafeDir = 1;
   private strafeSwitchTimer = 1.4;
   private attackCooldown = 0.8;
-  private postureRegenDelayTimer = 0;
+  private guardRegenDelayTimer = 0;
 
   public isCounterVulnerable = false;
   private respawnTimer = 0;
@@ -42,8 +54,8 @@ export class EnemyAI {
   private kbVz = 0;
 
   public spawn(aroundPlayer: Vec2): void {
-    const angle = Math.atan2(-aroundPlayer.x, -aroundPlayer.z) + (Math.random() - 0.5) * 1.1;
-    const dist = 7.5;
+    const angle = Math.atan2(-aroundPlayer.x, -aroundPlayer.z) + (Math.random() - 0.5) * 1.0;
+    const dist = 6.8;
     this.x = Math.max(-10, Math.min(10, aroundPlayer.x + Math.sin(angle) * dist));
     this.z = Math.max(-10, Math.min(10, aroundPlayer.z + Math.cos(angle) * dist));
     resolveArenaCollision(this, CONFIG.enemy.radius);
@@ -55,7 +67,7 @@ export class EnemyAI {
     this.rotation = Math.atan2(aroundPlayer.x - this.x, aroundPlayer.z - this.z);
 
     this.hp = CONFIG.enemy.maxHp;
-    this.posture = 0;
+    this.guard = 0;
     this.state = 'idle';
     this.stateTimer = 0;
     this.stateDuration = 0.001;
@@ -63,8 +75,10 @@ export class EnemyAI {
     this.currentStep = null;
     this.stepIndex = 0;
     this.hitDealtThisSwing = false;
+    this.consecutiveHitsTaken = 0;
+    this.blockedHitsCount = 0;
     this.isCounterVulnerable = false;
-    this.attackCooldown = 0.75;
+    this.attackCooldown = 0.7;
     this.strafeDir = Math.random() < 0.5 ? -1 : 1;
     this.strafeSwitchTimer = 1.2 + Math.random() * 1.2;
     this.spawnAnimTimer = 0.35;
@@ -78,89 +92,169 @@ export class EnemyAI {
     return this.state === 'dead' && this.respawnTimer <= 0;
   }
 
-  public getCurrentAttackSpec(): AttackSpec | null {
-    if (!this.currentStep) return null;
-    return {
-      name: this.activePattern?.name ?? 'STRIKE',
-      hand: this.currentStep.hand,
-      windup: this.currentStep.windup,
-      active: this.currentStep.active,
-      recovery: this.currentStep.recovery,
-      damage: this.currentStep.damage,
-      range: this.currentStep.range,
-      arcRad: this.currentStep.arcRad,
-      lungeSpeed: this.currentStep.lungeSpeed,
-      knockback: this.currentStep.knockback,
-      unblockable: this.currentStep.unblockable,
-    };
+  public hasHyperArmor(): boolean {
+    return this.state === 'attack_windup' || this.state === 'attack_active';
   }
 
+  /**
+   * Resolves a player punch hitting the enemy with GoT-style poise, blocking, and guard break!
+   */
   public takeHit(
     damage: number,
-    postureDamage: number,
+    guardDamage: number,
     knockbackDir: Vec2,
     knockbackStrength: number,
-    isHeavyOrCounter: boolean,
+    strength: 'light' | 'finisher' | 'heavy' | 'counter',
     events: EnemyEvents,
-  ): boolean {
-    if (this.state === 'dead') return false;
+  ): EnemyHitOutcome {
+    if (this.state === 'dead') return 'hit';
 
+    this.guardRegenDelayTimer = CONFIG.enemy.guardRegenDelay;
+    const isHeavyOrCounter = strength === 'heavy' || strength === 'counter';
+
+    // 1. Enemy is actively BLOCKING!
+    if (this.state === 'block' && strength !== 'counter') {
+      const gDmg = isHeavyOrCounter
+        ? CONFIG.enemy.blockedHeavyGuardDamage
+        : CONFIG.enemy.blockedLightGuardDamage;
+      this.guard = Math.min(CONFIG.enemy.maxGuard, this.guard + gDmg);
+      this.kbVx = knockbackDir.x * 2.4;
+      this.kbVz = knockbackDir.z * 2.4;
+
+      // Guard Break!
+      if (this.guard >= CONFIG.enemy.maxGuard) {
+        this.guard = 0;
+        this.blockedHitsCount = 0;
+        this.consecutiveHitsTaken = 0;
+        this.isCounterVulnerable = true;
+        this.enterState('stagger', CONFIG.enemy.guardBreakStaggerDuration);
+        return 'guard_break';
+      }
+
+      // If player keeps mashing light hits into enemy guard, enemy shoves back & immediately counter-attacks!
+      if (!isHeavyOrCounter) {
+        this.blockedHitsCount++;
+        if (this.blockedHitsCount >= CONFIG.enemy.blockedHitsBeforeCounter) {
+          this.blockedHitsCount = 0;
+          this.consecutiveHitsTaken = 0;
+          this.startCounterPattern(events);
+          return 'block_counter';
+        }
+      }
+      return 'blocked';
+    }
+
+    // 2. Enemy has POISE / HYPER ARMOR during attack wind-up & active swing!
+    // Light punches do NOT cancel their attack (you must Parry, Dodge, or break poise with Heavy/Guard Break!)
+    if (this.hasHyperArmor()) {
+      const isUnblockable = this.currentStep?.unblockable ?? false;
+      const canBreakPoise = strength === 'counter' || (strength === 'heavy' && !isUnblockable);
+
+      if (!canBreakPoise) {
+        // Takes reduced chip damage & builds guard meter, but powers straight through!
+        this.hp = Math.max(0, this.hp - Math.round(damage * CONFIG.enemy.hyperArmorDamageScale));
+        this.guard = Math.min(CONFIG.enemy.maxGuard, this.guard + guardDamage * 0.7);
+
+        if (this.hp <= 0) {
+          this.kill(knockbackDir, knockbackStrength, events);
+          return 'killed';
+        }
+        if (this.guard >= CONFIG.enemy.maxGuard) {
+          this.triggerGuardBreak(knockbackDir);
+          return 'guard_break';
+        }
+        return 'poise_through';
+      }
+    }
+
+    // 3. Clean unblocked hit!
     this.hp = Math.max(0, this.hp - damage);
-    this.posture = Math.min(CONFIG.enemy.maxPosture, this.posture + postureDamage);
-    this.postureRegenDelayTimer = CONFIG.enemy.postureRegenDelay;
+    this.guard = Math.min(CONFIG.enemy.maxGuard, this.guard + guardDamage);
     this.kbVx = knockbackDir.x * knockbackStrength;
     this.kbVz = knockbackDir.z * knockbackStrength;
     this.isCounterVulnerable = false;
 
     if (this.hp <= 0) {
-      this.activePattern = null;
-      this.currentStep = null;
-      this.enterState('dead', CONFIG.enemy.respawnDelay);
-      this.respawnTimer = CONFIG.enemy.respawnDelay;
-      events.onDeath?.({ x: this.x, z: this.z });
-      return true;
+      this.kill(knockbackDir, knockbackStrength, events);
+      return 'killed';
     }
 
-    if (this.posture >= CONFIG.enemy.maxPosture) {
-      this.posture = 0;
-      this.activePattern = null;
-      this.currentStep = null;
-      this.isCounterVulnerable = true;
-      this.enterState('stagger', CONFIG.enemy.postureBreakStaggerDuration);
-      return false;
+    if (this.guard >= CONFIG.enemy.maxGuard) {
+      this.triggerGuardBreak(knockbackDir);
+      return 'guard_break';
     }
 
-    if (isHeavyOrCounter || this.state !== 'attack_active') {
-      if (!this.currentStep?.unblockable || isHeavyOrCounter) {
-        this.activePattern = null;
-        this.currentStep = null;
-        this.enterState('hitstun', CONFIG.enemy.hitStunDuration);
+    // Interrupt neutral/recovery/broken-poise state
+    this.activePattern = null;
+    this.currentStep = null;
+
+    // Anti-stunlock: after eating N consecutive light hits, enemy snaps up its GUARD!
+    if (strength === 'light' || strength === 'finisher') {
+      this.consecutiveHitsTaken++;
+      if (this.consecutiveHitsTaken >= CONFIG.enemy.hitsBeforeAutoBlock) {
+        this.consecutiveHitsTaken = 0;
+        this.blockedHitsCount = 0;
+        this.enterState('block', CONFIG.enemy.blockDuration);
+        return 'hit';
       }
+    } else {
+      this.consecutiveHitsTaken = 0;
     }
 
-    return false;
+    this.enterState('hitstun', CONFIG.enemy.hitStunDuration);
+    return 'hit';
+  }
+
+  private kill(knockbackDir: Vec2, knockbackStrength: number, events: EnemyEvents): void {
+    this.activePattern = null;
+    this.currentStep = null;
+    this.kbVx = knockbackDir.x * knockbackStrength;
+    this.kbVz = knockbackDir.z * knockbackStrength;
+    this.enterState('dead', CONFIG.enemy.respawnDelay);
+    this.respawnTimer = CONFIG.enemy.respawnDelay;
+    events.onDeath?.({ x: this.x, z: this.z });
+  }
+
+  private triggerGuardBreak(knockbackDir: Vec2): void {
+    this.guard = 0;
+    this.activePattern = null;
+    this.currentStep = null;
+    this.consecutiveHitsTaken = 0;
+    this.blockedHitsCount = 0;
+    this.isCounterVulnerable = true;
+    this.kbVx = knockbackDir.x * 6.0;
+    this.kbVz = knockbackDir.z * 6.0;
+    this.enterState('stagger', CONFIG.enemy.guardBreakStaggerDuration);
   }
 
   public onParried(isPerfect: boolean, pushDir: Vec2): void {
     this.activePattern = null;
     this.currentStep = null;
     this.hitDealtThisSwing = true;
-    this.postureRegenDelayTimer = CONFIG.enemy.postureRegenDelay;
+    this.consecutiveHitsTaken = 0;
+    this.blockedHitsCount = 0;
+    this.guardRegenDelayTimer = CONFIG.enemy.guardRegenDelay;
 
     if (isPerfect) {
-      this.posture = Math.min(CONFIG.enemy.maxPosture, this.posture + 55);
+      this.guard = Math.min(CONFIG.enemy.maxGuard, this.guard + 60);
       this.isCounterVulnerable = true;
       this.kbVx = pushDir.x * 5.2;
       this.kbVz = pushDir.z * 5.2;
       this.rotation += 0.65;
       this.enterState('stagger', CONFIG.enemy.perfectParryStaggerDuration);
     } else {
-      this.posture = Math.min(CONFIG.enemy.maxPosture, this.posture + 32);
-      this.isCounterVulnerable = false;
+      this.guard = Math.min(CONFIG.enemy.maxGuard, this.guard + 34);
+      this.isCounterVulnerable = this.guard >= CONFIG.enemy.maxGuard;
+      if (this.isCounterVulnerable) this.guard = 0;
       this.kbVx = pushDir.x * 4.2;
       this.kbVz = pushDir.z * 4.2;
       this.rotation += 0.42;
-      this.enterState('stagger', CONFIG.enemy.parryStaggerDuration);
+      this.enterState(
+        'stagger',
+        this.isCounterVulnerable
+          ? CONFIG.enemy.guardBreakStaggerDuration
+          : CONFIG.enemy.parryStaggerDuration,
+      );
     }
   }
 
@@ -174,10 +268,10 @@ export class EnemyAI {
     if (this.spawnAnimTimer > 0) this.spawnAnimTimer = Math.max(0, this.spawnAnimTimer - dt);
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
 
-    if (this.postureRegenDelayTimer > 0) {
-      this.postureRegenDelayTimer -= dt;
+    if (this.guardRegenDelayTimer > 0) {
+      this.guardRegenDelayTimer -= dt;
     } else if (this.state !== 'stagger' && this.state !== 'dead') {
-      this.posture = Math.max(0, this.posture - CONFIG.enemy.postureRegenPerSec * dt);
+      this.guard = Math.max(0, this.guard - CONFIG.enemy.guardRegenPerSec * dt);
     }
 
     this.kbVx *= Math.exp(-10 * dt);
@@ -248,6 +342,21 @@ export class EnemyAI {
         break;
       }
 
+      case 'block': {
+        this.rotation = lerpAngle(this.rotation, angleToPlayer, 14 * dt);
+        this.vx *= Math.exp(-12 * dt);
+        this.vz *= Math.exp(-12 * dt);
+        if (this.stateTimer >= this.stateDuration) {
+          this.blockedHitsCount = 0;
+          if (dist <= CONFIG.enemy.attackTriggerRange && playerAlive) {
+            this.startRandomPattern(events);
+          } else {
+            this.state = 'idle';
+          }
+        }
+        break;
+      }
+
       case 'attack_windup': {
         const step = this.currentStep!;
         const progress = this.stateTimer / step.windup;
@@ -307,7 +416,7 @@ export class EnemyAI {
         this.vz *= Math.exp(-10 * dt);
         if (this.stateTimer >= this.stateDuration) {
           this.isCounterVulnerable = false;
-          this.attackCooldown = 0.45;
+          this.attackCooldown = 0.4;
           this.state = 'idle';
         }
         break;
@@ -334,11 +443,23 @@ export class EnemyAI {
     this.stepIndex = 0;
     this.currentStep = chosen.steps[0];
     this.hitDealtThisSwing = false;
+    this.consecutiveHitsTaken = 0;
     this.enterState('attack_windup', this.currentStep.windup);
     events.onWindupStart?.(this.currentStep, true, { x: this.x, z: this.z });
   }
 
-  public getVisualState(): EntityVisualState {
+  private startCounterPattern(events: EnemyEvents): void {
+    // Immediate punish swing when player mashes into enemy's guard!
+    const chosen = CONFIG.enemy.patterns[0];
+    this.activePattern = chosen;
+    this.stepIndex = 0;
+    this.currentStep = chosen.steps[0];
+    this.hitDealtThisSwing = false;
+    this.enterState('attack_windup', this.currentStep.windup * 0.85);
+    events.onWindupStart?.(this.currentStep, true, { x: this.x, z: this.z });
+  }
+
+  public getVisualState(lockedOn: boolean): EntityVisualState {
     const spawnScale = this.spawnAnimTimer > 0 ? 1 - this.spawnAnimTimer / 0.35 : 1;
     return {
       x: this.x,
@@ -354,6 +475,8 @@ export class EnemyAI {
       isCounterVulnerable: this.isCounterVulnerable,
       isParryLockedOut: false,
       isInvulnerable: false,
+      isLockedOn: lockedOn,
+      isHyperArmored: this.hasHyperArmor(),
       spawnScale,
     };
   }

@@ -20,13 +20,15 @@ export interface EntityVisualState {
   vx: number;
   vz: number;
   state: CombatState;
-  stateProgress: number; // 0..1 within current state
+  stateProgress: number;
   attackHand: HandSide;
   attackName: string;
   isUnblockable: boolean;
   isCounterVulnerable: boolean;
   isParryLockedOut: boolean;
   isInvulnerable: boolean;
+  isLockedOn: boolean;
+  isHyperArmored: boolean;
   spawnScale: number;
 }
 
@@ -42,7 +44,8 @@ export interface AttackSpec {
   active: number;
   recovery: number;
   damage: number;
-  postureDamage?: number;
+  guardDamage?: number;
+  staminaCost?: number;
   range: number;
   arcRad: number;
   lungeSpeed: number;

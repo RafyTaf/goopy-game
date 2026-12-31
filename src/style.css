@@ -82,15 +82,25 @@ html, body {
   background: linear-gradient(90deg, #dc2626, #f87171);
 }
 
-#player-guard-fill {
-  background: linear-gradient(90deg, #0284c7, #38bdf8);
+#player-stamina-fill {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}
+
+#player-stamina-fill.exhausted {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+  animation: pulse-exhausted 0.35s infinite alternate;
+}
+
+@keyframes pulse-exhausted {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
 }
 
 #enemy-hp-fill {
   background: linear-gradient(90deg, #7c3aed, #a78bfa);
 }
 
-#enemy-posture-fill {
+#enemy-guard-fill {
   background: linear-gradient(90deg, #d97706, #fde047);
 }
 
@@ -112,6 +122,16 @@ html, body {
 .stat-item span {
   color: #fde047;
   margin-left: 3px;
+}
+
+#lock-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #0f172a;
+  background: #38bdf8;
+  padding: 2px 7px;
+  border-radius: 999px;
 }
 
 #btn-mute {
