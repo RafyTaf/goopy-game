@@ -1,0 +1,509 @@
+import { CONFIG } from '../config';
+import type { AttackSpec, CombatState, EntityVisualState, Vec2 } from './types';
+import { lerpAngle, resolveArenaCollision } from './physics';
+
+export interface PlayerInputFrame {
+  moveX: number;
+  moveZ: number;
+  attackJustPressed: boolean;
+  attackHeld: boolean;
+  attackJustReleased: boolean;
+  parryJustPressed: boolean;
+  parryHeld: boolean;
+  dodgeJustPressed: boolean;
+}
+
+export interface PlayerEvents {
+  onSwing?: (attack: AttackSpec, pos: Vec2, rot: number) => void;
+  onDodge?: (pos: Vec2, rot: number) => void;
+  onParrySlap?: (pos: Vec2, rot: number) => void;
+  onMashLockout?: () => void;
+}
+
+export class PlayerController {
+  public x = 0;
+  public z = 4.5;
+  public vx = 0;
+  public vz = 0;
+  public rotation = Math.PI;
+
+  public hp: number = CONFIG.player.maxHp;
+  public guard: number = CONFIG.player.maxGuard;
+  public state: CombatState = 'idle';
+
+  private stateTimer = 0;
+  private stateDuration = 0.001;
+
+  public currentAttack: AttackSpec | null = null;
+  public hitDealtThisSwing = false;
+  private comboIndex = 0;
+  private comboResetTimer = 0;
+  private attackBufferTimer = 0;
+  private attackHoldTime = 0;
+  private heavyTriggeredOnHold = false;
+  private pendingAttackOnRelease = false;
+
+  private dodgeCooldown = 0;
+  private dodgeDirX = 0;
+  private dodgeDirZ = -1;
+
+  private parryPressGameTime = -999;
+  private parryPressTimestamps: number[] = [];
+  private lastWhiffTime = -999;
+  private mashLockoutTimer = 0;
+  private guardRegenDelayTimer = 0;
+  private parryActiveConsumed = false;
+
+  private kbVx = 0;
+  private kbVz = 0;
+
+  public reset(): void {
+    this.x = 0;
+    this.z = 4.5;
+    this.vx = 0;
+    this.vz = 0;
+    this.rotation = Math.PI;
+    this.hp = CONFIG.player.maxHp;
+    this.guard = CONFIG.player.maxGuard;
+    this.state = 'idle';
+    this.stateTimer = 0;
+    this.stateDuration = 0.001;
+    this.currentAttack = null;
+    this.hitDealtThisSwing = false;
+    this.comboIndex = 0;
+    this.comboResetTimer = 0;
+    this.attackBufferTimer = 0;
+    this.attackHoldTime = 0;
+    this.heavyTriggeredOnHold = false;
+    this.pendingAttackOnRelease = false;
+    this.dodgeCooldown = 0;
+    this.parryPressGameTime = -999;
+    this.parryPressTimestamps = [];
+    this.lastWhiffTime = -999;
+    this.mashLockoutTimer = 0;
+    this.guardRegenDelayTimer = 0;
+    this.parryActiveConsumed = false;
+    this.kbVx = 0;
+    this.kbVz = 0;
+  }
+
+  public isDead(): boolean {
+    return this.state === 'dead';
+  }
+
+  public isInvulnerable(): boolean {
+    return this.state === 'dodge' && this.stateTimer < CONFIG.player.dodge.iFrameDuration;
+  }
+
+  public isParryLockedOut(): boolean {
+    return this.mashLockoutTimer > 0;
+  }
+
+  /**
+   * Evaluates defensive outcome when an enemy strike hits the player at now.
+   * Returns 'perfect_parry' | 'parry' | 'block' | 'hit' | 'dodged'
+   */
+  public evaluateIncomingHit(
+    now: number,
+    unblockable: boolean,
+  ): 'perfect_parry' | 'parry' | 'block' | 'hit' | 'dodged' {
+    if (this.state === 'dead') return 'dodged';
+    if (this.isInvulnerable()) return 'dodged';
+    if (unblockable) return 'hit';
+
+    const timeSinceTap = now - this.parryPressGameTime;
+    const canParry = !this.parryActiveConsumed && this.mashLockoutTimer <= 0;
+
+    if (canParry && timeSinceTap >= 0 && timeSinceTap <= CONFIG.player.parry.perfectWindow) {
+      this.parryActiveConsumed = true;
+      return 'perfect_parry';
+    }
+    if (canParry && timeSinceTap >= 0 && timeSinceTap <= CONFIG.player.parry.normalWindow) {
+      this.parryActiveConsumed = true;
+      return 'parry';
+    }
+    if (this.state === 'block' || this.state === 'parry_active') {
+      return 'block';
+    }
+    return 'hit';
+  }
+
+  public onSuccessfulParry(isPerfect: boolean): void {
+    this.parryPressTimestamps = [];
+    this.mashLockoutTimer = 0;
+    this.state = 'parry_active';
+    this.stateTimer = 0;
+    this.stateDuration = isPerfect ? 0.16 : 0.20;
+    this.guard = Math.min(CONFIG.player.maxGuard, this.guard + (isPerfect ? 35 : 18));
+  }
+
+  public onBlockHit(knockbackDir: Vec2): boolean {
+    this.guard = Math.max(0, this.guard - CONFIG.player.parry.blockGuardCost);
+    this.guardRegenDelayTimer = CONFIG.player.guardRegenDelay;
+    this.kbVx = knockbackDir.x * 4.5;
+    this.kbVz = knockbackDir.z * 4.5;
+
+    if (this.guard <= 0) {
+      this.enterState('stagger', CONFIG.player.guardBreakStagger);
+      this.currentAttack = null;
+      return true;
+    }
+    return false;
+  }
+
+  public takeDamage(amount: number, knockbackDir: Vec2, knockbackStrength: number): void {
+    if (this.state === 'dead') return;
+    this.hp = Math.max(0, this.hp - amount);
+    this.currentAttack = null;
+    this.kbVx = knockbackDir.x * knockbackStrength;
+    this.kbVz = knockbackDir.z * knockbackStrength;
+
+    if (this.hp <= 0) {
+      this.enterState('dead', 1.0);
+    } else {
+      this.enterState('hitstun', 0.24);
+    }
+  }
+
+  private enterState(next: CombatState, duration: number): void {
+    this.state = next;
+    this.stateTimer = 0;
+    this.stateDuration = Math.max(0.001, duration);
+  }
+
+  private isAttacking(): boolean {
+    return (
+      this.state === 'attack_windup' ||
+      this.state === 'attack_active' ||
+      this.state === 'attack_recovery'
+    );
+  }
+
+  private canCancelOrAct(): boolean {
+    return (
+      this.state === 'idle' ||
+      this.state === 'move' ||
+      this.state === 'block' ||
+      this.state === 'parry_active' ||
+      this.isAttacking()
+    );
+  }
+
+  public update(
+    dt: number,
+    now: number,
+    input: PlayerInputFrame,
+    enemyPos: Vec2 | null,
+    enemyCounterVulnerable: boolean,
+    events: PlayerEvents,
+  ): void {
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    if (this.mashLockoutTimer > 0) this.mashLockoutTimer = Math.max(0, this.mashLockoutTimer - dt);
+    if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - dt);
+    if (this.comboResetTimer > 0) {
+      this.comboResetTimer -= dt;
+      if (this.comboResetTimer <= 0) this.comboIndex = 0;
+    }
+
+    if (this.guardRegenDelayTimer > 0) {
+      this.guardRegenDelayTimer -= dt;
+    } else if (this.state !== 'block' && this.state !== 'dead') {
+      this.guard = Math.min(CONFIG.player.maxGuard, this.guard + CONFIG.player.guardRegenPerSec * dt);
+    }
+
+    this.kbVx *= Math.exp(-12 * dt);
+    this.kbVz *= Math.exp(-12 * dt);
+
+    if (this.state === 'dead') {
+      this.stateTimer += dt;
+      this.x += this.kbVx * dt;
+      this.z += this.kbVz * dt;
+      resolveArenaCollision(this, CONFIG.player.radius);
+      return;
+    }
+
+    let wantHeavy = false;
+    let wantLight = false;
+
+    if (input.attackJustPressed) {
+      this.attackHoldTime = 0;
+      this.heavyTriggeredOnHold = false;
+      this.pendingAttackOnRelease = true;
+
+      if (enemyCounterVulnerable && enemyPos) {
+        const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
+        if (dist <= CONFIG.player.counterAttack.range + 1.4) {
+          this.pendingAttackOnRelease = false;
+          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, events);
+        }
+      } else if (!this.isAttacking() && this.state !== 'dodge' && this.state !== 'hitstun' && this.state !== 'stagger') {
+        wantLight = true;
+        this.pendingAttackOnRelease = false;
+      } else {
+        this.attackBufferTimer = CONFIG.player.attackBufferTime;
+      }
+    }
+
+    if (input.attackHeld) {
+      this.attackHoldTime += dt;
+      if (!this.heavyTriggeredOnHold && this.attackHoldTime >= CONFIG.player.heavyHoldThreshold) {
+        this.heavyTriggeredOnHold = true;
+        wantHeavy = true;
+      }
+    }
+
+    if (input.attackJustReleased) {
+      if (this.pendingAttackOnRelease && !this.heavyTriggeredOnHold) {
+        wantLight = true;
+      }
+      this.pendingAttackOnRelease = false;
+      this.attackHoldTime = 0;
+    }
+
+    // PRIORITY 1: DODGE (cancels any attack phase immediately)
+    if (input.dodgeJustPressed && this.dodgeCooldown <= 0 && this.canCancelOrAct()) {
+      this.currentAttack = null;
+      this.dodgeCooldown = CONFIG.player.dodge.cooldown;
+      const moveLen = Math.hypot(input.moveX, input.moveZ);
+      if (moveLen > 0.15) {
+        this.dodgeDirX = input.moveX / moveLen;
+        this.dodgeDirZ = input.moveZ / moveLen;
+      } else {
+        this.dodgeDirX = Math.sin(this.rotation);
+        this.dodgeDirZ = Math.cos(this.rotation);
+      }
+      this.rotation = Math.atan2(this.dodgeDirX, this.dodgeDirZ);
+      this.enterState('dodge', CONFIG.player.dodge.duration);
+      events.onDodge?.({ x: this.x, z: this.z }, this.rotation);
+    }
+
+    // PRIORITY 2: PARRY / BLOCK (cancels any attack phase immediately)
+    if (input.parryJustPressed && this.canCancelOrAct() && this.state !== 'dodge') {
+      this.currentAttack = null;
+      this.handleParryPress(now, enemyPos, events);
+    } else if (input.parryHeld && (this.state === 'idle' || this.state === 'move')) {
+      this.enterState('block', 1.0);
+    }
+
+    // PRIORITY 3: ATTACKS
+    const canStartAttack =
+      this.state === 'idle' ||
+      this.state === 'move' ||
+      this.state === 'block' ||
+      (this.state === 'parry_active' && this.stateTimer >= 0.12) ||
+      (this.state === 'attack_recovery' && this.stateTimer >= this.stateDuration * 0.45);
+
+    if (canStartAttack) {
+      if (wantHeavy) {
+        this.comboIndex = 0;
+        this.attackBufferTimer = 0;
+        this.startAttack(CONFIG.player.heavyAttack, input, enemyPos, events);
+      } else if (wantLight || this.attackBufferTimer > 0) {
+        this.attackBufferTimer = 0;
+        if (
+          enemyCounterVulnerable &&
+          enemyPos &&
+          Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z) <= CONFIG.player.counterAttack.range + 1.4
+        ) {
+          this.startAttack(CONFIG.player.counterAttack, input, enemyPos, events);
+        } else {
+          const spec = CONFIG.player.lightCombo[this.comboIndex % CONFIG.player.lightCombo.length];
+          this.comboIndex = (this.comboIndex + 1) % CONFIG.player.lightCombo.length;
+          this.startAttack(spec, input, enemyPos, events);
+        }
+      }
+    }
+
+    this.stateTimer += dt;
+
+    switch (this.state) {
+      case 'idle':
+      case 'move': {
+        this.stepMovement(dt, input, CONFIG.player.moveSpeed);
+        const speed = Math.hypot(this.vx, this.vz);
+        this.state = speed > 0.25 ? 'move' : 'idle';
+        break;
+      }
+
+      case 'block': {
+        if (!input.parryHeld) {
+          this.state = 'idle';
+        } else {
+          this.stepMovement(dt, input, CONFIG.player.blockMoveSpeed, enemyPos);
+        }
+        break;
+      }
+
+      case 'parry_active': {
+        this.vx *= Math.exp(-14 * dt);
+        this.vz *= Math.exp(-14 * dt);
+        if (enemyPos) {
+          const targetAngle = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+          this.rotation = lerpAngle(this.rotation, targetAngle, 18 * dt);
+        }
+        if (this.stateTimer >= this.stateDuration) {
+          if (!this.parryActiveConsumed) {
+            this.lastWhiffTime = now;
+          }
+          if (input.parryHeld) {
+            this.enterState('block', 1.0);
+          } else {
+            this.state = 'idle';
+          }
+        }
+        break;
+      }
+
+      case 'dodge': {
+        const progress = Math.min(1, this.stateTimer / this.stateDuration);
+        const ease = 1 - progress * 0.45;
+        this.vx = this.dodgeDirX * CONFIG.player.dodge.speed * ease;
+        this.vz = this.dodgeDirZ * CONFIG.player.dodge.speed * ease;
+        if (this.stateTimer >= this.stateDuration) {
+          this.state = 'idle';
+        }
+        break;
+      }
+
+      case 'attack_windup': {
+        const atk = this.currentAttack!;
+        const fwdX = Math.sin(this.rotation);
+        const fwdZ = Math.cos(this.rotation);
+        this.vx = fwdX * atk.lungeSpeed * 0.45;
+        this.vz = fwdZ * atk.lungeSpeed * 0.45;
+        if (this.stateTimer >= atk.windup) {
+          this.enterState('attack_active', atk.active);
+        }
+        break;
+      }
+
+      case 'attack_active': {
+        const atk = this.currentAttack!;
+        const fwdX = Math.sin(this.rotation);
+        const fwdZ = Math.cos(this.rotation);
+        this.vx = fwdX * atk.lungeSpeed;
+        this.vz = fwdZ * atk.lungeSpeed;
+        if (this.stateTimer >= atk.active) {
+          this.enterState('attack_recovery', atk.recovery);
+        }
+        break;
+      }
+
+      case 'attack_recovery': {
+        this.vx *= Math.exp(-16 * dt);
+        this.vz *= Math.exp(-16 * dt);
+        if (this.stateTimer >= this.stateDuration) {
+          this.currentAttack = null;
+          this.comboResetTimer = CONFIG.player.comboChainWindow;
+          this.state = 'idle';
+        }
+        break;
+      }
+
+      case 'hitstun':
+      case 'stagger': {
+        this.vx *= Math.exp(-10 * dt);
+        this.vz *= Math.exp(-10 * dt);
+        if (this.stateTimer >= this.stateDuration) {
+          this.state = 'idle';
+        }
+        break;
+      }
+    }
+
+    this.x += (this.vx + this.kbVx) * dt;
+    this.z += (this.vz + this.kbVz) * dt;
+    resolveArenaCollision(this, CONFIG.player.radius);
+  }
+
+  private handleParryPress(now: number, enemyPos: Vec2 | null, events: PlayerEvents): void {
+    const cfg = CONFIG.player.parry;
+
+    this.parryPressTimestamps = this.parryPressTimestamps.filter((t) => now - t <= cfg.mashWindow);
+    this.parryPressTimestamps.push(now);
+
+    const tooSoonAfterWhiff = now - this.lastWhiffTime < cfg.whiffPenaltyWindow;
+    const tooManyPresses = this.parryPressTimestamps.length >= cfg.mashMaxPresses;
+
+    if (this.mashLockoutTimer > 0 || tooSoonAfterWhiff || tooManyPresses) {
+      this.mashLockoutTimer = cfg.mashLockoutDuration;
+      this.parryPressGameTime = -999;
+      this.parryActiveConsumed = true;
+      this.enterState('block', 1.0);
+      events.onMashLockout?.();
+      return;
+    }
+
+    this.parryPressGameTime = now;
+    this.parryActiveConsumed = false;
+    this.enterState('parry_active', cfg.activePoseDuration);
+
+    if (enemyPos) {
+      this.rotation = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+    }
+    events.onParrySlap?.({ x: this.x, z: this.z }, this.rotation);
+  }
+
+  private startAttack(
+    spec: AttackSpec,
+    input: PlayerInputFrame,
+    enemyPos: Vec2 | null,
+    events: PlayerEvents,
+  ): void {
+    this.currentAttack = spec;
+    this.hitDealtThisSwing = false;
+    this.comboResetTimer = CONFIG.player.comboChainWindow;
+
+    const moveLen = Math.hypot(input.moveX, input.moveZ);
+    if (enemyPos) {
+      const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
+      if (dist <= CONFIG.player.softTargetRange || spec.name === 'COUNTER') {
+        this.rotation = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+      } else if (moveLen > 0.15) {
+        this.rotation = Math.atan2(input.moveX, input.moveZ);
+      }
+    } else if (moveLen > 0.15) {
+      this.rotation = Math.atan2(input.moveX, input.moveZ);
+    }
+
+    this.enterState('attack_windup', spec.windup);
+    events.onSwing?.(spec, { x: this.x, z: this.z }, this.rotation);
+  }
+
+  private stepMovement(dt: number, input: PlayerInputFrame, maxSpeed: number, faceTarget: Vec2 | null = null): void {
+    const len = Math.hypot(input.moveX, input.moveZ);
+    const desiredVx = len > 0.08 ? (input.moveX / Math.max(1, len)) * maxSpeed : 0;
+    const desiredVz = len > 0.08 ? (input.moveZ / Math.max(1, len)) * maxSpeed : 0;
+
+    const blend = 1 - Math.exp(-CONFIG.player.acceleration * dt);
+    this.vx += (desiredVx - this.vx) * blend;
+    this.vz += (desiredVz - this.vz) * blend;
+
+    if (faceTarget) {
+      const targetAngle = Math.atan2(faceTarget.x - this.x, faceTarget.z - this.z);
+      this.rotation = lerpAngle(this.rotation, targetAngle, CONFIG.player.turnSpeed * dt);
+    } else if (len > 0.15) {
+      const targetAngle = Math.atan2(input.moveX, input.moveZ);
+      this.rotation = lerpAngle(this.rotation, targetAngle, CONFIG.player.turnSpeed * dt);
+    }
+  }
+
+  public getVisualState(): EntityVisualState {
+    return {
+      x: this.x,
+      z: this.z,
+      rotation: this.rotation,
+      vx: this.vx,
+      vz: this.vz,
+      state: this.state,
+      stateProgress: Math.min(1, this.stateTimer / this.stateDuration),
+      attackHand: this.currentAttack?.hand ?? 'right',
+      attackName: this.currentAttack?.name ?? '',
+      isUnblockable: false,
+      isCounterVulnerable: false,
+      isParryLockedOut: this.mashLockoutTimer > 0,
+      isInvulnerable: this.isInvulnerable(),
+      spawnScale: 1,
+    };
+  }
+}
