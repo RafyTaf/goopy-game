@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
 Build, rig, export (.blend + .glb), and render Goopy in headless Blender 4.2+.
+Matched 1:1 to /workspace/goopy-game/art/goopy/reference.jpg in silhouette, proportions,
+colors, and bold ink line art while keeping crisp stylized 3D form.
 
 Coordinate convention:
 - Blender scene: Z-up, character faces -Y, +X is character's left, -X is character's right.
@@ -88,8 +90,8 @@ def make_outline_mat():
 
     ink = nt.nodes.new("ShaderNodeBsdfPrincipled")
     ink.location = (-50, -140)
-    ink.inputs["Base Color"].default_value = (0.010, 0.010, 0.014, 1.0)
-    ink.inputs["Roughness"].default_value = 0.95
+    ink.inputs["Base Color"].default_value = (0.002, 0.002, 0.003, 1.0)
+    ink.inputs["Roughness"].default_value = 0.98
     ink.inputs["Specular IOR Level"].default_value = 0.0
 
     mix = nt.nodes.new("ShaderNodeMixShader")
@@ -125,31 +127,35 @@ def create_mesh_obj(name, bm, mat=None, collection=None):
     return obj
 
 
+# -----------------------------------------------------------------------------
+# 1:1 Reference-Matched Geometry Builders
+# -----------------------------------------------------------------------------
+
 def build_body(mat, col):
+    """Near-perfect red sphere matching reference: center Z=0.514, r=0.357 (z=0.158..0.870)."""
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=20, radius=1.0)
     for v in bm.verts:
-        v.co.x *= 0.335
-        v.co.y *= 0.312
-        v.co.z = v.co.z * 0.312 + 0.465
+        v.co.x *= 0.358
+        v.co.y *= 0.346
+        v.co.z = v.co.z * 0.356 + 0.514
     return create_mesh_obj("Goopy_Body", bm, mat, col)
 
 
 def build_hat_dome(mat, col):
     """
-    Smooth watertight bowler dome with closed-ring vertices (zero back shading seam!)
-    and per-loop cylindrical UV mapping so "Goopy" sits cleanly on front (-Y).
+    Seamless hemispherical bowler dome matched to reference:
+    z = 0.716..1.000 (h = 0.284), half_w = 0.366.
     """
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
 
     segs = 40
     rings = 16
-    rx, ry = 0.342, 0.324
-    z_base = 0.728
-    h = 0.272
+    rx, ry = 0.366, 0.352
+    z_base = 0.716
+    h = 0.284
 
-    # Closed ring vertices (no duplicate seam vertices -> perfectly smooth normals across back!)
     grid = []
     for r in range(rings):
         t = r / rings
@@ -159,7 +165,7 @@ def build_hat_dome(mat, col):
         row = []
         for i in range(segs):
             u = i / segs
-            theta = (u - 0.5) * 2.0 * math.pi  # -pi at i=0 (+Y back), 0 at i=segs/2 (-Y front)
+            theta = (u - 0.5) * 2.0 * math.pi
             x = rx * rad_scale * math.sin(theta)
             y = -ry * rad_scale * math.cos(theta)
             row.append(bm.verts.new((x, y, z)))
@@ -167,19 +173,17 @@ def build_hat_dome(mat, col):
 
     apex = bm.verts.new((0.0, 0.0, z_base + h))
 
-    # Quad rings
     for r in range(rings - 1):
         row0, t0 = grid[r]
         row1, t1 = grid[r + 1]
         for i in range(segs):
             ni = (i + 1) % segs
             u0 = i / segs
-            u1 = (i + 1) / segs  # loop UV reaches 1.0 cleanly at seam without duplicating verts!
+            u1 = (i + 1) / segs
             f = bm.faces.new((row0[i], row0[ni], row1[ni], row1[i]))
             for loop, uv in zip(f.loops, [(u0, t0), (u1, t0), (u1, t1), (u0, t1)]):
                 loop[uv_layer].uv = uv
 
-    # Top fan to apex
     top_row, t_last = grid[-1]
     for i in range(segs):
         ni = (i + 1) % segs
@@ -189,7 +193,6 @@ def build_hat_dome(mat, col):
         for loop, uv in zip(f.loops, [(u0, t_last), (u1, t_last), ((u0 + u1) * 0.5, 1.0)]):
             loop[uv_layer].uv = uv
 
-    # Bottom cap
     bot_row, _ = grid[0]
     bottom_center = bm.verts.new((0.0, 0.0, z_base))
     for i in range(segs):
@@ -203,17 +206,18 @@ def build_hat_dome(mat, col):
 
 
 def build_hat_brim(mat, col):
+    """Very thin, wide, flat dark brim extending well past the dome (half_w = 0.458 at z = 0.716)."""
     bm = bmesh.new()
     segs = 44
-    rx, ry = 0.435, 0.405
-    z_mid = 0.728
-    half_t = 0.0085
+    rx, ry = 0.458, 0.435
+    z_mid = 0.716
+    half_t = 0.0052
 
     profile = [
         (0.0, -half_t),
-        (0.95, -half_t),
+        (0.96, -half_t),
         (1.00, 0.0),
-        (0.95, half_t),
+        (0.96, half_t),
         (0.0, half_t),
     ]
     rings = []
@@ -244,28 +248,30 @@ def build_hat_brim(mat, col):
 
 
 def build_hat_button(mat, col):
-    """Glossy dark navy round/oval knob sitting cleanly ON THE FRONT of the brim/body."""
+    """Glossy dark navy knob sitting at front center of brim overlapping top of red body."""
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=14, radius=1.0)
     for v in bm.verts:
-        v.co.x *= 0.068
-        v.co.y = v.co.y * 0.044 - 0.398
-        v.co.z = v.co.z * 0.062 + 0.714
+        v.co.x *= 0.080
+        v.co.y = v.co.y * 0.048 - 0.436
+        v.co.z = v.co.z * 0.070 + 0.712
     return create_mesh_obj("Goopy_Hat_Button", bm, mat, col)
 
 
 def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
     """
-    True spherical concentric eyeballs & 3D half-closed eyelids (eye_sy = 1.0) recessed nicely
-    into the front of the body so:
-      1) Side profile stays sleek and Pixar-like (no frog-eye bulge),
-      2) Rotating eyelid.L / eyelid.R on local X NEVER pokes the eyeball through!
+    Large round eyes matched 1:1 to reference:
+    - Nearly touching in the middle (cx = +/-0.156, r = 0.144 -> gap ~0.024)
+    - Upper-middle of body (cz = 0.440)
+    - Opaque matte off-white sclera + solid red half-circle pupils at bottom edge
+    - Heavy darker-red eyelids covering top ~55% with bold black lid line & eye border
+    - True spherical concentric shells so blinking/squinting NEVER pokes eyeball through!
     """
     eye_specs = [
-        ("L", +0.132, -0.210, 0.445, +math.radians(14.0)),
-        ("R", -0.132, -0.210, 0.445, -math.radians(14.0)),
+        ("L", +0.154, -0.228, 0.442, +math.radians(17.0)),
+        ("R", -0.154, -0.228, 0.442, -math.radians(17.0)),
     ]
-    eye_r = 0.116
+    eye_r = 0.142
 
     bm_eyes = bmesh.new()
     uv_layer = bm_eyes.loops.layers.uv.new("UVMap")
@@ -281,7 +287,7 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
         xform = trans_m @ rot_m
 
         tmp = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp, u_segments=26, v_segments=18, radius=eye_r)
+        bmesh.ops.create_uvsphere(tmp, u_segments=28, v_segments=18, radius=eye_r)
         local_coords = {v.index: v.co.copy() for v in tmp.verts}
         tmp.verts.ensure_lookup_table()
 
@@ -293,19 +299,18 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
             nf = bm_eyes.faces.new([vert_map[v.index] for v in f.verts])
             for loop, orig_v in zip(nf.loops, f.verts):
                 lc = local_coords[orig_v.index]
-                # Planar front projection
-                u = 0.5 + (lc.x / (2.0 * eye_r * 0.94))
-                v_coord = 0.5 + (lc.z / (2.0 * eye_r * 0.94))
+                # Planar front projection mapped to visible front circle of eyeball
+                u = 0.5 + (lc.x / (2.0 * eye_r * 0.90))
+                v_coord = 0.5 + (lc.z / (2.0 * eye_r * 0.90))
                 loop[uv_layer].uv = (max(0.01, min(0.99, u)), max(0.01, min(0.99, v_coord)))
         tmp.free()
 
-        # Subtle dark cartoon socket rim around the visible front perimeter of each eye
-        ring_segs = 32
+        # Bold crisp black circular eye border ring around visible front perimeter
+        ring_segs = 36
         tube_segs = 8
-        tube_r = 0.0048
-        # Circle at front-ish plane where eyeball exits body sphere (y_local ≈ -0.050)
-        y_plane = -0.048
-        rim_r = math.sqrt(max(0.001, eye_r * eye_r - y_plane * y_plane)) + 0.002
+        tube_r = 0.0065
+        y_plane = -0.056
+        rim_r = math.sqrt(max(0.001, eye_r * eye_r - y_plane * y_plane)) + 0.003
         ring_verts = []
         for i in range(ring_segs):
             a = (i / ring_segs) * 2.0 * math.pi
@@ -331,13 +336,13 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
                     ring_verts[i][nj],
                 ))
 
-        # Concentric 3D spherical eyelid shell (strictly outside eye_r for zero poke-through on rotation!)
+        # Concentric 3D spherical heavy half-closed eyelid covering top ~55% of eye
         bm_lid = bmesh.new()
-        lid_r_in = eye_r * 1.030
-        lid_r_out = eye_r * 1.095
+        lid_r_in = eye_r * 1.028
+        lid_r_out = eye_r * 1.088
         u_segs = 28
         v_segs = 10
-        max_theta = math.radians(92.0)
+        max_theta = math.radians(96.0)
 
         outer_grid = []
         inner_grid = []
@@ -346,7 +351,8 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
             row_o, row_i = [], []
             for ui in range(u_segs):
                 phi = (ui / u_segs) * 2.0 * math.pi
-                arch = -math.radians(7.0) * math.cos(phi + math.pi * 0.5) * (frac ** 2)
+                # Gentle upward arch in front center matching the drawing's curved sleepy lid line!
+                arch = -math.radians(10.0) * math.cos(phi + math.pi * 0.5) * (frac ** 2)
                 theta = max(0.02, frac * max_theta + arch)
                 sx = math.sin(theta) * math.cos(phi)
                 sy = math.sin(theta) * math.sin(phi)
@@ -375,14 +381,14 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
             bm_lid.faces.new((top_o, outer_grid[0][ui], outer_grid[0][nui]))
             bm_lid.faces.new((top_i, inner_grid[0][nui], inner_grid[0][ui]))
 
-        # Crisp dark eyelid crease tube along front lower lid edge
-        crease_segs = 18
+        # Bold black eyelid crease tube along front lower lid edge
+        crease_segs = 20
         crease_tube = 6
-        crease_r = 0.0052
+        crease_r = 0.0072
         crease_rings = []
         for ci in range(crease_segs + 1):
             phi = math.pi + (ci / crease_segs) * math.pi
-            arch = -math.radians(7.0) * math.cos(phi + math.pi * 0.5)
+            arch = -math.radians(10.0) * math.cos(phi + math.pi * 0.5)
             theta = max_theta + arch
             sx = math.sin(theta) * math.cos(phi)
             sy = math.sin(theta) * math.sin(phi)
@@ -429,7 +435,6 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
 
 
 def add_tube_along_points(bm, points, radii, segs=12, cap_ends=True):
-    """Smooth parallel-transport tube along 3D polyline (zero twist/pinch at corners!)."""
     rings = []
     n = len(points)
     prev_t = None
@@ -442,14 +447,13 @@ def add_tube_along_points(bm, points, radii, segs=12, cap_ends=True):
         else:
             t_in = (points[i] - points[i - 1]).normalized()
             t_out = (points[i + 1] - points[i]).normalized()
-            tangent = (t_in + t_out)
+            tangent = t_in + t_out
             tangent = tangent.normalized() if tangent.length > 1e-5 else t_in
 
         if prev_n is None:
             ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((1, 0, 0))
             norm = tangent.cross(ref).normalized()
         else:
-            # Parallel transport previous normal to avoid twist/pinching!
             q = prev_t.rotation_difference(tangent)
             norm = (q @ prev_n).normalized()
         binorm = tangent.cross(norm).normalized()
@@ -483,40 +487,42 @@ def add_tube_along_points(bm, points, radii, segs=12, cap_ends=True):
 
 
 def build_face_details(line_mat, col):
+    """Tiny vertical curved nose line & small chill smirk right below the eyes."""
     bm = bmesh.new()
 
+    # Sphere surface at X=0, Z=0.315 -> dz = -0.199, y ≈ -0.346 * sqrt(1 - (0.199/0.356)^2) = -0.287
     nose_pts = [
-        Vector((0.0, -0.296, 0.362)),
-        Vector((-0.002, -0.301, 0.350)),
-        Vector((0.003, -0.299, 0.337)),
+        Vector((-0.002, -0.304, 0.342)),
+        Vector((-0.003, -0.301, 0.328)),
+        Vector((0.002, -0.296, 0.316)),
     ]
     add_tube_along_points(bm, nose_pts, [0.0038, 0.0044, 0.0036], segs=8)
 
     mouth_pts = [
-        Vector((-0.020, -0.285, 0.304)),
-        Vector((-0.006, -0.288, 0.300)),
-        Vector((0.009, -0.288, 0.301)),
-        Vector((0.024, -0.284, 0.308)),
+        Vector((-0.017, -0.279, 0.284)),
+        Vector((-0.005, -0.281, 0.280)),
+        Vector((0.008, -0.281, 0.281)),
+        Vector((0.020, -0.278, 0.287)),
     ]
-    add_tube_along_points(bm, mouth_pts, [0.0036, 0.0046, 0.0046, 0.0038], segs=8)
+    add_tube_along_points(bm, mouth_pts, [0.0036, 0.0048, 0.0048, 0.0038], segs=8)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return create_mesh_obj("Goopy_Face_Details", bm, line_mat, col)
 
 
-def build_arms_and_fists(dark_mat, col):
+def build_arms_and_fists(black_mat, col):
     """
-    Smooth-elbowed stick arms using quadratic Bezier fillet at the elbow (zero pinching!)
-    and compact rounded cartoon fists with subtle thumb bump.
+    Very thin solid-black stick arms angled out and down like the drawing,
+    ending in small compact black fists (punch-ready rig with stretch).
     """
     bm = bmesh.new()
     arm_joints = {}
 
     for side, s in (("L", +1.0), ("R", -1.0)):
-        p_shoulder = Vector((s * 0.298, -0.010, 0.320))
-        p_elbow = Vector((s * 0.392, -0.005, 0.222))
-        p_wrist = Vector((s * 0.348, -0.042, 0.165))
-        p_fist = Vector((s * 0.332, -0.056, 0.150))
+        p_shoulder = Vector((s * 0.308, -0.010, 0.318))
+        p_elbow = Vector((s * 0.368, -0.008, 0.172))
+        p_wrist = Vector((s * 0.328, -0.026, 0.132))
+        p_fist = Vector((s * 0.318, -0.034, 0.124))
         arm_joints[side] = {
             "shoulder": p_shoulder,
             "elbow": p_elbow,
@@ -524,9 +530,8 @@ def build_arms_and_fists(dark_mat, col):
             "fist": p_fist,
         }
 
-        # Smooth rounded elbow fillet (quadratic Bezier from b0 -> p_elbow -> b1)
-        b0 = p_elbow.lerp(p_shoulder, 0.22)
-        b1 = p_elbow.lerp(p_wrist, 0.28)
+        b0 = p_elbow.lerp(p_shoulder, 0.18)
+        b1 = p_elbow.lerp(p_wrist, 0.24)
         elbow_arc = []
         for k in range(5):
             t = k / 4.0
@@ -542,19 +547,19 @@ def build_arms_and_fists(dark_mat, col):
             b1.lerp(p_wrist, 0.75),
             p_wrist,
         ]
-        radii = [0.0135] * len(pts)
+        radii = [0.0085] * len(pts)
         add_tube_along_points(bm, pts, radii, segs=12, cap_ends=True)
 
-        # Compact rounded cartoon fist
+        # Small compact rounded fist (faithful to the drawing's small black nubs, readable as fists)
         tmp = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp, u_segments=16, v_segments=12, radius=1.0)
+        bmesh.ops.create_uvsphere(tmp, u_segments=14, v_segments=10, radius=1.0)
         fist_dir = (p_fist - p_wrist).normalized()
         rot_q = Vector((0, 0, -1)).rotation_difference(fist_dir)
         rot_m = rot_q.to_matrix().to_4x4()
         for v in tmp.verts:
-            v.co.x *= 0.028
-            v.co.y *= 0.030
-            v.co.z *= 0.032
+            v.co.x *= 0.019
+            v.co.y *= 0.021
+            v.co.z *= 0.022
             v.co = p_fist + (rot_m @ v.co)
         vmap = {v.index: bm.verts.new(v.co) for v in tmp.verts}
         for f in tmp.faces:
@@ -563,38 +568,44 @@ def build_arms_and_fists(dark_mat, col):
 
         # Subtle thumb nub
         tmp_t = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp_t, u_segments=10, v_segments=8, radius=0.014)
-        thumb_pos = p_fist + Vector((-s * 0.014, -0.016, 0.010))
+        bmesh.ops.create_uvsphere(tmp_t, u_segments=10, v_segments=8, radius=0.010)
+        thumb_pos = p_fist + Vector((-s * 0.010, -0.011, 0.007))
         for v in tmp_t.verts:
-            v.co = thumb_pos + Vector((v.co.x * 1.0, v.co.y * 1.15, v.co.z * 0.9))
+            v.co = thumb_pos + Vector((v.co.x, v.co.y * 1.1, v.co.z * 0.9))
         vmap_t = {v.index: bm.verts.new(v.co) for v in tmp_t.verts}
         for f in tmp_t.faces:
             bm.faces.new([vmap_t[v.index] for v in f.verts])
         tmp_t.free()
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return create_mesh_obj("Goopy_Arms", bm, dark_mat, col), arm_joints
+    return create_mesh_obj("Goopy_Arms", bm, black_mat, col), arm_joints
 
 
-def build_legs_and_feet(dark_mat, shoe_mat, col):
+def build_legs_and_feet(black_mat, shoe_mat, col):
+    """
+    1:1 matched chunky solid-BLACK tapered trapezoid legs widening downward, set close together
+    under the body, plus angular dark-red wedge shoes with crisp triangular front silhouette!
+    """
     bm_legs = bmesh.new()
     bm_feet = bmesh.new()
     leg_joints = {}
 
     for side, s in (("L", +1.0), ("R", -1.0)):
+        # Reference: top (z=0.175) x=[0.106..0.215] (cx=0.160, rx=0.055),
+        #            bot (z=0.070) x=[0.056..0.270] (cx=0.163, rx=0.107) — bold outward & inward flare!
         ring_specs = [
-            (0.205, s * 0.132, 0.005, 0.070, 0.062),
-            (0.165, s * 0.139, 0.004, 0.075, 0.066),
-            (0.125, s * 0.148, 0.002, 0.082, 0.070),
-            (0.088, s * 0.158, 0.000, 0.090, 0.075),
-            (0.056, s * 0.168, -0.002, 0.098, 0.080),
-            (0.044, s * 0.166, -0.002, 0.090, 0.074),
+            (0.210, s * 0.155, 0.004, 0.052, 0.058),
+            (0.172, s * 0.160, 0.003, 0.060, 0.064),
+            (0.136, s * 0.162, 0.001, 0.074, 0.071),
+            (0.102, s * 0.163, 0.000, 0.090, 0.078),
+            (0.070, s * 0.164, -0.002, 0.106, 0.085),
+            (0.054, s * 0.160, -0.002, 0.096, 0.078),
         ]
         leg_joints[side] = {
-            "thigh": Vector((s * 0.138, 0.004, 0.195)),
-            "knee": Vector((s * 0.148, 0.002, 0.115)),
-            "ankle": Vector((s * 0.162, -0.002, 0.052)),
-            "toe": Vector((s * 0.190, -0.112, 0.015)),
+            "thigh": Vector((s * 0.158, 0.003, 0.195)),
+            "knee": Vector((s * 0.162, 0.001, 0.125)),
+            "ankle": Vector((s * 0.162, -0.002, 0.068)),
+            "toe": Vector((s * 0.120, -0.100, 0.014)),
         }
 
         segs = 20
@@ -604,8 +615,9 @@ def build_legs_and_feet(dark_mat, shoe_mat, col):
             for i in range(segs):
                 a = (i / segs) * 2.0 * math.pi
                 ca, sa = math.cos(a), math.sin(a)
-                sx = math.copysign(abs(ca) ** 0.85, ca)
-                sy = math.copysign(abs(sa) ** 0.85, sa)
+                # Slightly squarish superellipse cross-section for crisp angular cartoon trapezoid edges
+                sx = math.copysign(abs(ca) ** 0.72, ca)
+                sy = math.copysign(abs(sa) ** 0.72, sa)
                 ring.append(bm_legs.verts.new((cx + rx * sx, cy + ry * sy, z)))
             rings.append(ring)
 
@@ -622,65 +634,91 @@ def build_legs_and_feet(dark_mat, shoe_mat, col):
             bm_legs.faces.new((rings[0][i], rings[0][ni], c_top))
             bm_legs.faces.new((rings[-1][ni], rings[-1][i], c_bot))
 
-        shoe_yaw = s * math.radians(-16.0)
-        shoe_center = Vector((s * 0.166, -0.022, 0.0))
-        rot_m = Matrix.Rotation(shoe_yaw, 4, "Z")
+        # Angular red wedge shoe matched to reference:
+        # From front view, it forms a bold right-angled/sloped dark-red triangle under the black cuff:
+        # outer corner high at (s*0.258, z=0.068) sloping straight down to inner tip (s*0.035, z=0.000)
+        # while resting flat on Z=0.000!
+        # Let's build a clean 3D angular wedge boot with flat sole on Z=0.000:
+        # Footprint: wide back-outer heel, sharp forward-inner wedge tip!
+        def make_wedge_ring(z_vals, xy_pts):
+            return [bm_feet.verts.new((s * px, py, pz)) for (px, py), pz in zip(xy_pts, z_vals)]
 
-        def shoe_ring(z, scale_x, scale_y, y_shift=0.0):
-            pts_2d = [
-                (0.0, -0.118),
-                (0.062, -0.092),
-                (0.084, -0.032),
-                (0.072, 0.048),
-                (0.038, 0.080),
-                (0.0, 0.086),
-                (-0.038, 0.080),
-                (-0.072, 0.048),
-                (-0.084, -0.032),
-                (-0.062, -0.092),
-            ]
-            verts = []
-            for px, py in pts_2d:
-                p = Vector((px * scale_x, py * scale_y + y_shift, z))
-                verts.append(bm_feet.verts.new(shoe_center + (rot_m @ p)))
-            return verts
+        # 8-point crisp angular wedge shoe footprint (mirror-symmetric via s = +/-1)
+        # Index 0: inner-front sharp point (x=0.036, y=-0.095)
+        # Index 1: outer-front slope corner (x=0.140, y=-0.105)
+        # Index 2: outer mid (x=0.255, y=-0.030)
+        # Index 3: outer heel (x=0.245, y=0.065)
+        # Index 4: back heel (x=0.155, y=0.088)
+        # Index 5: inner heel (x=0.075, y=0.065)
+        # Index 6: inner mid (x=0.055, y=-0.015)
+        base_xy = [
+            (0.036, -0.095),
+            (0.145, -0.108),
+            (0.258, -0.032),
+            (0.246, 0.062),
+            (0.155, 0.086),
+            (0.076, 0.062),
+            (0.052, -0.018),
+        ]
+        mid_xy = [
+            (0.046, -0.084),
+            (0.148, -0.095),
+            (0.252, -0.028),
+            (0.240, 0.056),
+            (0.155, 0.078),
+            (0.080, 0.056),
+            (0.060, -0.014),
+        ]
+        top_xy = [
+            (0.075, -0.052),
+            (0.150, -0.062),
+            (0.236, -0.016),
+            (0.224, 0.045),
+            (0.155, 0.064),
+            (0.092, 0.045),
+            (0.080, -0.008),
+        ]
 
-        r_sole_bot = shoe_ring(0.000, 1.00, 1.00, 0.0)
-        r_sole_top = shoe_ring(0.010, 1.02, 1.02, 0.0)
-        r_upper_mid = shoe_ring(0.034, 0.96, 0.92, 0.008)
-        r_collar = shoe_ring(0.056, 0.78, 0.72, 0.022)
+        r_bot = make_wedge_ring([0.000] * 7, base_xy)
+        # Sole rim (thin crisp black sole Z=0.009)
+        r_sole = make_wedge_ring([0.009] * 7, base_xy)
+        # Mid wedge: inner-front tip stays low (0.018) while outer side rises steeply (0.046) -> iconic triangle!
+        r_mid = make_wedge_ring([0.016, 0.026, 0.044, 0.046, 0.044, 0.038, 0.024], mid_xy)
+        # Collar meets bottom of black leg cleanly at Z=0.068
+        r_top = make_wedge_ring([0.068] * 7, top_xy)
 
-        for idx in (0, 1, 9):
-            r_upper_mid[idx].co.z = 0.018 if idx == 0 else 0.024
-            r_collar[idx].co.z = 0.034 if idx == 0 else 0.042
+        n_pts = 7
+        # Maintain consistent CCW winding regardless of s = +1 or -1
+        def add_quad(v0, v1, v2, v3, mat_idx):
+            f = bm_feet.faces.new((v0, v1, v2, v3) if s > 0 else (v1, v0, v3, v2))
+            f.material_index = mat_idx
 
-        n_pts = len(r_sole_bot)
         for i in range(n_pts):
             ni = (i + 1) % n_pts
-            f = bm_feet.faces.new((r_sole_bot[i], r_sole_bot[ni], r_sole_top[ni], r_sole_top[i]))
-            f.material_index = 1
-        for r0, r1 in ((r_sole_top, r_upper_mid), (r_upper_mid, r_collar)):
-            for i in range(n_pts):
-                ni = (i + 1) % n_pts
-                f = bm_feet.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
-                f.material_index = 0
+            add_quad(r_bot[i], r_bot[ni], r_sole[ni], r_sole[i], 1)
+            add_quad(r_sole[i], r_sole[ni], r_mid[ni], r_mid[i], 0)
+            add_quad(r_mid[i], r_mid[ni], r_top[ni], r_top[i], 0)
 
-        c_sb = bm_feet.verts.new(shoe_center + (rot_m @ Vector((0.0, -0.01, 0.0))))
-        c_ct = bm_feet.verts.new(shoe_center + (rot_m @ Vector((0.0, 0.02, 0.057))))
+        c_bot_f = bm_feet.verts.new((s * 0.145, -0.005, 0.000))
+        c_top_f = bm_feet.verts.new((s * 0.155, 0.000, 0.068))
         for i in range(n_pts):
             ni = (i + 1) % n_pts
-            f1 = bm_feet.faces.new((r_sole_bot[ni], r_sole_bot[i], c_sb))
-            f1.material_index = 1
-            f2 = bm_feet.faces.new((r_collar[i], r_collar[ni], c_ct))
-            f2.material_index = 0
+            fb = bm_feet.faces.new((r_bot[ni], r_bot[i], c_bot_f) if s > 0 else (r_bot[i], r_bot[ni], c_bot_f))
+            fb.material_index = 1
+            ft = bm_feet.faces.new((r_top[i], r_top[ni], c_top_f) if s > 0 else (r_top[ni], r_top[i], c_top_f))
+            ft.material_index = 0
 
     bmesh.ops.recalc_face_normals(bm_legs, faces=bm_legs.faces)
     bmesh.ops.recalc_face_normals(bm_feet, faces=bm_feet.faces)
-    legs_obj = create_mesh_obj("Goopy_Legs", bm_legs, dark_mat, col)
+    legs_obj = create_mesh_obj("Goopy_Legs", bm_legs, black_mat, col)
     feet_obj = create_mesh_obj("Goopy_Feet", bm_feet, shoe_mat, col)
-    feet_obj.data.materials.append(dark_mat)
+    feet_obj.data.materials.append(black_mat)
     return legs_obj, feet_obj, leg_joints
 
+
+# -----------------------------------------------------------------------------
+# Rigging & Weight Painting (compatible bone names & sockets!)
+# -----------------------------------------------------------------------------
 
 def build_rig(arm_joints, leg_joints, eye_centers, col):
     arm_data = bpy.data.armatures.new("Goopy_Rig")
@@ -703,8 +741,8 @@ def build_rig(arm_joints, leg_joints, eye_centers, col):
 
     add_bone("root", (0, 0, 0.0), (0, 0, 0.14), deform=False)
     add_bone("hips", (0, 0, 0.20), (0, 0, 0.30), parent="root")
-    add_bone("body", (0, 0, 0.465), (0, 0, 0.72), parent="hips")
-    add_bone("hat", (0, 0, 0.728), (0, 0, 0.96), parent="body")
+    add_bone("body", (0, 0, 0.514), (0, 0, 0.72), parent="hips")
+    add_bone("hat", (0, 0, 0.716), (0, 0, 0.96), parent="body")
 
     for side in ("L", "R"):
         c = eye_centers[side]
@@ -712,11 +750,11 @@ def build_rig(arm_joints, leg_joints, eye_centers, col):
 
     for side, s in (("L", +1.0), ("R", -1.0)):
         aj = arm_joints[side]
-        p_sh_root = Vector((s * 0.24, -0.010, 0.320))
+        p_sh_root = Vector((s * 0.25, -0.010, 0.318))
         add_bone(f"shoulder.{side}", p_sh_root, aj["shoulder"], parent="body")
         add_bone(f"upper_arm.{side}", aj["shoulder"], aj["elbow"], parent=f"shoulder.{side}", use_connect=True)
         add_bone(f"lower_arm.{side}", aj["elbow"], aj["wrist"], parent=f"upper_arm.{side}", use_connect=True)
-        add_bone(f"hand.{side}", aj["wrist"], aj["fist"] + (aj["fist"] - aj["wrist"]).normalized() * 0.03, parent=f"lower_arm.{side}", use_connect=True)
+        add_bone(f"hand.{side}", aj["wrist"], aj["fist"] + (aj["fist"] - aj["wrist"]).normalized() * 0.025, parent=f"lower_arm.{side}", use_connect=True)
         add_bone(f"hand_socket.{side}", aj["fist"], aj["fist"] + Vector((0, -0.05, 0)), parent=f"hand.{side}", deform=False)
 
     for side in ("L", "R"):
@@ -773,8 +811,8 @@ def weight_arms(arms_obj, arm_obj, arm_joints):
 
         d_fist = (p - fi).length
 
-        if d_fist < 0.044 and l_t > 0.72:
-            w_hand = smoothstep(0.75, 0.96, l_t)
+        if d_fist < 0.032 and l_t > 0.70:
+            w_hand = smoothstep(0.72, 0.95, l_t)
             w_lower = 1.0 - w_hand
             if w_hand > 1e-4:
                 vgs[f"hand.{side}"].add([v.index], w_hand, "REPLACE")
@@ -787,8 +825,8 @@ def weight_arms(arms_obj, arm_obj, arm_joints):
             else:
                 w_up = 0.5 * (1.0 - smoothstep(-0.02, 0.26, l_t))
                 w_low = 1.0 - w_up
-            if l_t > 0.82:
-                w_h = smoothstep(0.82, 1.02, l_t)
+            if l_t > 0.80:
+                w_h = smoothstep(0.80, 1.02, l_t)
                 w_low *= (1.0 - w_h)
                 w_up *= (1.0 - w_h)
                 vgs[f"hand.{side}"].add([v.index], w_h, "REPLACE")
@@ -810,8 +848,8 @@ def weight_legs_and_feet(legs_obj, feet_obj, arm_obj, leg_joints):
     for v in legs_obj.data.vertices:
         side = "L" if v.co.x >= 0 else "R"
         z = v.co.z
-        w_thigh = smoothstep(0.095, 0.140, z)
-        w_foot = 1.0 - smoothstep(0.044, 0.068, z)
+        w_thigh = smoothstep(0.105, 0.148, z)
+        w_foot = 1.0 - smoothstep(0.056, 0.080, z)
         w_shin = max(0.0, 1.0 - w_thigh - w_foot)
         total = w_thigh + w_shin + w_foot
         if total > 0:
@@ -835,7 +873,7 @@ def weight_legs_and_feet(legs_obj, feet_obj, arm_obj, leg_joints):
 
 
 def build_toggleable_outline(source_objs, outline_mat, arm_obj, col):
-    """Separate toggleable inverted-hull ink outline object (Goopy_Outline) sharing rig weights."""
+    """Bold cartoon inverted-hull ink outline (Goopy_Outline, ON by default, toggleable in Three.js)."""
     joined_parts = []
     for src, thickness in source_objs:
         dup = src.copy()
@@ -904,16 +942,16 @@ def setup_studio(render_col):
     nt = world.node_tree
     bg = nt.nodes.get("Background")
     if bg:
-        bg.inputs["Color"].default_value = (0.82, 0.85, 0.90, 1.0)
+        bg.inputs["Color"].default_value = (0.86, 0.88, 0.92, 1.0)
         bg.inputs["Strength"].default_value = 1.15
 
     bm = bmesh.new()
     bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=10.0)
     floor_mat = make_principled_mat(
         "Mat_Studio_Floor",
-        color=(0.86, 0.88, 0.92, 1.0),
-        roughness=0.80,
-        specular_ior=0.18,
+        color=(0.89, 0.91, 0.94, 1.0),
+        roughness=0.84,
+        specular_ior=0.14,
     )
     floor = create_mesh_obj("Studio_Floor", bm, floor_mat, render_col)
     floor.location = (0, 0, -0.001)
@@ -930,11 +968,10 @@ def setup_studio(render_col):
         lobj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
         return lobj
 
-    # Soft Pixar studio 4-point lighting (key, fill, low bounce to lift red ball shadows, crisp rim)
-    add_area_light("Key_Light", (-1.8, -2.5, 2.3), (0, 0, 0.50), energy=185, size=1.8, color=(1.0, 0.98, 0.95))
-    add_area_light("Fill_Light", (2.3, -2.0, 1.1), (0, 0, 0.45), energy=115, size=2.6, color=(0.92, 0.96, 1.0))
-    add_area_light("Bounce_Light", (0.0, -2.2, 0.25), (0, 0, 0.35), energy=75, size=3.0, color=(1.0, 0.98, 0.96))
-    add_area_light("Rim_Light", (1.2, 2.3, 2.0), (0, 0, 0.55), energy=200, size=1.3, color=(0.96, 0.98, 1.0))
+    add_area_light("Key_Light", (-1.8, -2.5, 2.3), (0, 0, 0.50), energy=175, size=1.9, color=(1.0, 0.98, 0.96))
+    add_area_light("Fill_Light", (2.3, -2.0, 1.1), (0, 0, 0.48), energy=115, size=2.8, color=(0.94, 0.97, 1.0))
+    add_area_light("Bounce_Light", (0.0, -2.2, 0.25), (0, 0, 0.35), energy=80, size=3.0, color=(1.0, 0.98, 0.96))
+    add_area_light("Rim_Light", (1.2, 2.3, 2.0), (0, 0, 0.55), energy=190, size=1.4, color=(0.96, 0.98, 1.0))
 
     cam_data = bpy.data.cameras.new("Studio_Camera")
     cam_obj = bpy.data.objects.new("Studio_Camera", cam_data)
@@ -954,12 +991,6 @@ def render_view(cam_obj, loc, target, out_path, lens=65.0):
 
 
 def apply_punch_test_pose(arm_obj):
-    """
-    Dynamic bare-handed punch pose using world-space vector aiming:
-    - Right arm (-X, viewer's left) raised high & punching boldly forward-outward with cartoon stretch!
-    - Left arm (+X, viewer's right) raised up in a clear boxing guard!
-    - Eyelids squinted slightly, hat tilted playfully back, legs in combat stance.
-    """
     bpy.context.view_layer.objects.active = arm_obj
     bpy.ops.object.mode_set(mode="POSE")
     pb = arm_obj.pose.bones
@@ -975,11 +1006,9 @@ def apply_punch_test_pose(arm_obj):
         cur_dir = (b.tail - b.head).normalized()
         tgt = Vector(target_dir_world).normalized()
         q_world = cur_dir.rotation_difference(tgt)
-        # Apply delta rotation in bone's pose matrix
         rot_m = q_world.to_matrix().to_4x4()
         head_pos = b.matrix.translation.copy()
-        new_m = Matrix.Translation(head_pos) @ rot_m @ Matrix.Translation(-head_pos) @ b.matrix
-        b.matrix = new_m
+        b.matrix = Matrix.Translation(head_pos) @ rot_m @ Matrix.Translation(-head_pos) @ b.matrix
         if stretch != 1.0:
             b.scale = Vector((1.0, stretch, 1.0))
         bpy.context.view_layer.update()
@@ -987,25 +1016,23 @@ def apply_punch_test_pose(arm_obj):
     pb["hips"].location = Vector((0.0, 0.0, -0.020))
     set_rot("hips", (4, 0, -14))
 
-    pb["body"].scale = Vector((1.05, 1.04, 0.94))
+    pb["body"].scale = Vector((1.04, 1.04, 0.94))
     set_rot("body", (6, 0, 18))
-    set_rot("hat", (-11, 6, -8))
+    set_rot("hat", (-10, 6, -8))
 
-    # Sleepy-determined combat squint
     set_rot("eyelid.L", (14, 0, 0))
     set_rot("eyelid.R", (14, 0, 0))
 
-    # Right arm (-X, viewer's left): BIG PUNCH forward (-Y) & slightly up (+Z) with stretch!
-    aim_bone_world("upper_arm.R", (-0.55, -0.80, 0.25), stretch=1.22)
-    aim_bone_world("lower_arm.R", (-0.30, -0.92, 0.22), stretch=1.26)
-    pb["hand.R"].scale = Vector((1.30, 1.30, 1.30))
+    # Right arm (-X): extended punch forward-outward with cartoon stretch!
+    aim_bone_world("upper_arm.R", (-0.55, -0.80, 0.25), stretch=1.25)
+    aim_bone_world("lower_arm.R", (-0.30, -0.92, 0.22), stretch=1.30)
+    pb["hand.R"].scale = Vector((1.40, 1.40, 1.40))
 
-    # Left arm (+X, viewer's right): raised UP & outward in a clear guard/wind-up pose!
-    aim_bone_world("upper_arm.L", (0.85, -0.25, 0.45), stretch=1.08)
-    aim_bone_world("lower_arm.L", (0.45, -0.55, 0.70), stretch=1.08)
-    pb["hand.L"].scale = Vector((1.15, 1.15, 1.15))
+    # Left arm (+X): raised guard pose!
+    aim_bone_world("upper_arm.L", (0.85, -0.25, 0.45), stretch=1.10)
+    aim_bone_world("lower_arm.L", (0.45, -0.55, 0.70), stretch=1.10)
+    pb["hand.L"].scale = Vector((1.25, 1.25, 1.25))
 
-    # Combat stance legs
     set_rot("thigh.R", (-18, 0, 8))
     set_rot("shin.R", (16, 0, 0))
     set_rot("foot.R", (4, 0, 0))
@@ -1055,76 +1082,76 @@ def main():
     render_col = bpy.data.collections.new("Studio_Setup")
     bpy.context.scene.collection.children.link(render_col)
 
-    # Tuned stylized Pixar/Fortnite PBR materials (calibrated for AgX + Three.js PBR)
+    # 1:1 calibrated stylized PBR materials
     mat_body = make_principled_mat(
         "Mat_Goopy_Body",
-        color=(0.76, 0.008, 0.003, 1.0),  # vibrant #E00A00 red
-        roughness=0.34,
-        coat_weight=0.16,
-        coat_roughness=0.26,
-        subsurface_weight=0.06,
-        subsurface_scale=0.012,
+        color=(0.86, 0.001, 0.0005, 1.0),  # vibrant #E60700 pure red
+        roughness=0.40,
+        coat_weight=0.10,
+        coat_roughness=0.28,
+        specular_ior=0.35,
+        subsurface_weight=0.04,
+        subsurface_scale=0.010,
     )
     mat_eyelid = make_principled_mat(
         "Mat_Goopy_Eyelid",
-        color=(0.26, 0.002, 0.001, 1.0),  # rich darker crimson #B50A0A (clearly darker than body!)
-        roughness=0.46,
+        color=(0.22, 0.0005, 0.0005, 1.0),  # heavy darker crimson #C00D09
+        roughness=0.56,
         coat_weight=0.0,
-        specular_ior=0.22,
-        subsurface_weight=0.0,
+        specular_ior=0.16,
     )
     mat_hat = make_principled_mat(
         "Mat_Goopy_Hat",
         color=(1, 1, 1, 1),
-        roughness=0.25,
-        coat_weight=0.55,
-        coat_roughness=0.10,
-        specular_ior=0.55,
+        roughness=0.32,
+        coat_weight=0.40,
+        coat_roughness=0.14,
+        specular_ior=0.45,
         image_path=os.path.join(TEX_DIR, "hat_albedo.png"),
     )
     mat_brim = make_principled_mat(
         "Mat_Goopy_Hat_Brim",
-        color=(0.032, 0.044, 0.075, 1.0),  # crisp dark slate brim
-        roughness=0.28,
-        coat_weight=0.40,
-        coat_roughness=0.14,
+        color=(0.003, 0.003, 0.005, 1.0),  # crisp thin black brim line matching drawing
+        roughness=0.72,
+        coat_weight=0.0,
+        specular_ior=0.10,
     )
     mat_button = make_principled_mat(
         "Mat_Goopy_Button",
-        color=(0.015, 0.025, 0.065, 1.0),  # glossy dark navy #232C47
-        roughness=0.10,
-        coat_weight=0.95,
-        coat_roughness=0.05,
-        specular_ior=0.65,
+        color=(0.016, 0.026, 0.068, 1.0),  # glossy dark navy #222D49
+        roughness=0.12,
+        coat_weight=0.90,
+        coat_roughness=0.06,
+        specular_ior=0.60,
     )
     mat_eye = make_principled_mat(
         "Mat_Goopy_Eye",
         color=(1, 1, 1, 1),
-        roughness=0.18,
-        coat_weight=0.28,
-        coat_roughness=0.08,
-        specular_ior=0.40,
+        roughness=0.78,  # opaque matte off-white sclera (zero glassy washout!)
+        coat_weight=0.0,
+        specular_ior=0.10,
         image_path=os.path.join(TEX_DIR, "eye_albedo.png"),
     )
-    mat_dark = make_principled_mat(
-        "Mat_Goopy_Dark",
-        color=(0.007, 0.008, 0.011, 1.0),  # deep matte-satin cartoon black
-        roughness=0.60,
-        coat_weight=0.04,
-        specular_ior=0.25,
+    mat_black = make_principled_mat(
+        "Mat_Goopy_Black",
+        color=(0.002, 0.002, 0.003, 1.0),  # true solid cartoon black (legs, arms, fists — NOT grey!)
+        roughness=0.86,
+        coat_weight=0.0,
+        specular_ior=0.06,
     )
     mat_line = make_principled_mat(
         "Mat_Goopy_Black_Line",
-        color=(0.007, 0.007, 0.010, 1.0),
-        roughness=0.50,
-        specular_ior=0.20,
+        color=(0.002, 0.002, 0.003, 1.0),
+        roughness=0.88,
+        specular_ior=0.05,
     )
     mat_shoe = make_principled_mat(
         "Mat_Goopy_Shoe",
-        color=(0.48, 0.006, 0.004, 1.0),  # rich darker wedge red
-        roughness=0.30,
-        coat_weight=0.24,
-        coat_roughness=0.20,
+        color=(0.32, 0.001, 0.0005, 1.0),  # darker angular wedge red #C00D09
+        roughness=0.44,
+        coat_weight=0.10,
+        coat_roughness=0.25,
+        specular_ior=0.28,
     )
     mat_outline = make_outline_mat()
 
@@ -1134,8 +1161,8 @@ def main():
     hat_btn_obj = build_hat_button(mat_button, char_col)
     eyes_obj, eye_rims_obj, lid_objs, eye_centers = build_eyes_and_lids(mat_eye, mat_eyelid, mat_line, char_col)
     face_obj = build_face_details(mat_line, char_col)
-    arms_obj, arm_joints = build_arms_and_fists(mat_dark, char_col)
-    legs_obj, feet_obj, leg_joints = build_legs_and_feet(mat_dark, mat_shoe, char_col)
+    arms_obj, arm_joints = build_arms_and_fists(mat_black, char_col)
+    legs_obj, feet_obj, leg_joints = build_legs_and_feet(mat_black, mat_shoe, char_col)
 
     arm_obj = build_rig(arm_joints, leg_joints, eye_centers, char_col)
 
@@ -1151,12 +1178,13 @@ def main():
     weight_arms(arms_obj, arm_obj, arm_joints)
     weight_legs_and_feet(legs_obj, feet_obj, arm_obj, leg_joints)
 
+    # Bold cartoon ink outlines ON by default (toggleable separate mesh Goopy_Outline)
     outline_obj = build_toggleable_outline(
         [
-            (body_obj, 0.0065),
-            (hat_dome_obj, 0.0055),
-            (hat_btn_obj, 0.0040),
-            (feet_obj, 0.0040),
+            (body_obj, 0.0115),
+            (hat_dome_obj, 0.0095),
+            (hat_btn_obj, 0.0075),
+            (feet_obj, 0.0068),
         ],
         mat_outline,
         arm_obj,
@@ -1174,8 +1202,8 @@ def main():
     for k, v in breakdown.items():
         print(f"  {k}: {v}")
     print(f"  CORE TOTAL: {core_tris}")
-    print(f"  Goopy_Outline (toggleable): {outline_tris}")
-    print(f"  GRAND TOTAL (with outline): {core_tris + outline_tris}")
+    print(f"  Goopy_Outline (ON by default, toggleable): {outline_tris}")
+    print(f"  GRAND TOTAL: {core_tris + outline_tris}")
 
     cam_obj = setup_studio(render_col)
     blend_path = os.path.join(BASE_DIR, "goopy.blend")
@@ -1202,23 +1230,24 @@ def main():
     print(f"Exported {glb_path}")
 
     target_mid = (0.0, 0.0, 0.50)
-    render_view(cam_obj, (0.0, -2.55, 0.50), target_mid, os.path.join(RENDER_DIR, "front.png"), lens=85.0)
-    render_view(cam_obj, (-1.65, -1.95, 0.72), target_mid, os.path.join(RENDER_DIR, "three_quarter.png"), lens=70.0)
-    render_view(cam_obj, (-2.55, 0.0, 0.50), target_mid, os.path.join(RENDER_DIR, "side.png"), lens=85.0)
-    render_view(cam_obj, (0.0, 2.55, 0.50), target_mid, os.path.join(RENDER_DIR, "back.png"), lens=85.0)
+    render_view(cam_obj, (0.0, -2.75, 0.50), target_mid, os.path.join(RENDER_DIR, "front.png"), lens=95.0)
+    render_view(cam_obj, (-1.65, -2.05, 0.72), target_mid, os.path.join(RENDER_DIR, "three_quarter.png"), lens=72.0)
+    render_view(cam_obj, (-2.65, 0.0, 0.50), target_mid, os.path.join(RENDER_DIR, "side.png"), lens=90.0)
+    render_view(cam_obj, (0.0, 2.65, 0.50), target_mid, os.path.join(RENDER_DIR, "back.png"), lens=90.0)
 
-    dist = 2.45
-    elev = math.radians(50.0)
+    # New planned game camera: closer & lower (~38 deg pitch)
+    dist = 2.05
+    elev = math.radians(38.0)
     render_view(
         cam_obj,
-        (0.0, -dist * math.cos(elev), 0.45 + dist * math.sin(elev)),
-        (0.0, 0.0, 0.45),
+        (0.0, -dist * math.cos(elev), 0.46 + dist * math.sin(elev)),
+        (0.0, 0.0, 0.46),
         os.path.join(RENDER_DIR, "top_down.png"),
-        lens=55.0,
+        lens=58.0,
     )
 
     apply_punch_test_pose(arm_obj)
-    render_view(cam_obj, (-1.65, -2.05, 0.70), target_mid, os.path.join(RENDER_DIR, "rig_pose.png"), lens=65.0)
+    render_view(cam_obj, (-1.65, -2.05, 0.70), target_mid, os.path.join(RENDER_DIR, "rig_pose.png"), lens=68.0)
 
     reset_pose(arm_obj)
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
