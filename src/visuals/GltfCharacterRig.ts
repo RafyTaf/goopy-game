@@ -481,18 +481,43 @@ export class GltfCharacterVisual implements CharacterVisual {
       return;
     }
 
+    if (state.state === 'hop_back') {
+      const hopClip = this.actions.has('Hop_Back') ? 'Hop_Back' : 'Walk';
+      this.playClip(hopClip, {
+        loop: false,
+        fade: 0.04,
+        clamp: true,
+        forceRestart: this.prevState !== 'hop_back',
+      });
+      return;
+    }
+
     if (state.state === 'block') {
       this.playClip('Block', { loop: true, fade: 0.07 });
       return;
     }
 
     if (state.state === 'attack_windup') {
-      if (state.isUnblockable) {
+      const newStep =
+        this.prevState !== 'attack_windup' ||
+        state.attackName !== this.prevAttackName ||
+        state.stateProgress < this.prevStateProgress;
+
+      if (state.windupClip && this.actions.has(state.windupClip)) {
+        const fastFollowup = (state.attackStepIndex ?? 0) > 0 && !state.isFeint;
+        this.playClip(state.windupClip, {
+          loop: false,
+          fade: 0.05,
+          clamp: true,
+          timeScale: fastFollowup ? 1.45 : 1.0,
+          forceRestart: newStep,
+        });
+      } else if (state.isUnblockable) {
         this.playClip('Unblockable_Windup', {
           loop: false,
           fade: 0.06,
           clamp: true,
-          forceRestart: this.prevState !== 'attack_windup',
+          forceRestart: newStep,
         });
       } else {
         const clip = state.attackHand === 'left' ? 'Windup_Slow_L' : 'Windup_Slow_R';
@@ -502,19 +527,27 @@ export class GltfCharacterVisual implements CharacterVisual {
           fade: 0.06,
           clamp: true,
           timeScale: fastFollowup ? 2.0 : 1.05,
-          forceRestart: this.prevState !== 'attack_windup',
+          forceRestart: newStep,
         });
       }
       return;
     }
 
     if (state.state === 'attack_active' || state.state === 'attack_recovery') {
-      if (state.isUnblockable) {
+      const enteredStrike = this.prevState === 'attack_windup';
+      if (state.strikeClip && this.actions.has(state.strikeClip)) {
+        this.playClip(state.strikeClip, {
+          loop: false,
+          fade: 0.03,
+          clamp: true,
+          forceRestart: enteredStrike,
+        });
+      } else if (state.isUnblockable) {
         this.playClip('Unblockable_Smash', {
           loop: false,
           fade: 0.04,
           clamp: true,
-          forceRestart: this.prevState === 'attack_windup',
+          forceRestart: enteredStrike,
         });
       } else {
         const fastFollowup = (state.attackStepIndex ?? 0) > 0;
@@ -525,7 +558,7 @@ export class GltfCharacterVisual implements CharacterVisual {
           loop: false,
           fade: 0.04,
           clamp: true,
-          forceRestart: this.prevState === 'attack_windup',
+          forceRestart: enteredStrike,
         });
       }
       return;

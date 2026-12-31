@@ -1,4 +1,4 @@
-import type { HandSide } from '../config';
+import type { EnemyTypeId, HandSide } from '../config';
 
 export type CombatState =
   | 'idle'
@@ -6,6 +6,7 @@ export type CombatState =
   | 'attack_windup'
   | 'attack_active'
   | 'attack_recovery'
+  | 'hop_back'
   | 'block'
   | 'parry_active'
   | 'dodge'
@@ -32,6 +33,10 @@ export interface EntityVisualState {
   attackHand: HandSide;
   attackName: string;
   attackStepIndex?: number;
+  windupClip?: string;
+  strikeClip?: string;
+  isFeint?: boolean;
+  enemyType?: EnemyTypeId;
   isUnblockable: boolean;
   isCounterVulnerable: boolean;
   isParryLockedOut: boolean;

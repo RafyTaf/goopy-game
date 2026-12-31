@@ -53,4 +53,10 @@ document.addEventListener(
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const game = new Game(canvas);
+(window as unknown as { __goopyGame?: Game }).__goopyGame = game;
+const params = new URLSearchParams(window.location.search);
+const startWave = Number(params.get('wave'));
+if (Number.isInteger(startWave) && startWave >= 2 && startWave <= 20) {
+  game.spawnWave(startWave, false);
+}
 game.start();

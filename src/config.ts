@@ -1,3 +1,553 @@
+export type HandSide = 'left' | 'right';
+export type EnemyTypeId = 'brute' | 'heavy' | 'trickster';
+
+export interface EnemyAttackStep {
+  readonly hand: HandSide;
+  readonly windup: number;
+  readonly active: number;
+  readonly recovery: number;
+  readonly damage: number;
+  readonly range: number;
+  readonly arcRad: number;
+  readonly lungeSpeed: number;
+  readonly knockback: number;
+  readonly unblockable: boolean;
+  readonly isFeint?: boolean;
+  readonly windupClip?: string;
+  readonly strikeClip?: string;
+}
+
+export interface EnemyPattern {
+  readonly name: string;
+  readonly weight: number;
+  readonly steps: readonly EnemyAttackStep[];
+}
+
+export interface EnemyArchetypeConfig {
+  readonly id: EnemyTypeId;
+  readonly displayName: string;
+  readonly modelPath: string;
+  readonly modelScale: number;
+  readonly radius: number;
+  readonly maxHp: number;
+  readonly maxGuard: number;
+  readonly guardRegenPerSec: number;
+  readonly guardRegenDelay: number;
+
+  readonly hitsBeforeAutoBlock: number;
+  readonly blockedHitsBeforeCounter: number;
+  readonly blockDuration: number;
+  readonly hyperArmorDamageScale: number;
+  readonly blockedLightGuardDamage: number;
+  readonly blockedHeavyGuardDamage: number;
+
+  /** If true, light punches never interrupt even in neutral/recovery (only heavy, counter, or guard break interrupts). */
+  readonly poiseAlwaysOnLight: boolean;
+  /** If true, has hyper armor during attack wind-up and active frames. */
+  readonly windupHyperArmor: boolean;
+  /** Multiplier applied to incoming knockback velocity (lower = harder to ring out, higher = easier to ring out). */
+  readonly knockbackScale: number;
+  /** Guard damage dealt to this enemy on normal parry / perfect parry. */
+  readonly parryGuardDamage: number;
+  readonly perfectParryGuardDamage: number;
+
+  /** Optional acrobatic hop-back after finishing an attack pattern. */
+  readonly hopBackAfterAttack?: boolean;
+  readonly hopBackDuration?: number;
+  readonly hopBackSpeed?: number;
+
+  readonly moveSpeed: number;
+  readonly strafeSpeed: number;
+  readonly acceleration: number;
+  readonly turnSpeed: number;
+  readonly preferredRange: number;
+  readonly attackTriggerRange: number;
+
+  readonly hitStunDuration: number;
+  readonly parryStaggerDuration: number;
+  readonly perfectParryStaggerDuration: number;
+  readonly guardBreakStaggerDuration: number;
+
+  readonly respawnDelay: number;
+  readonly attackCooldownMin: number;
+  readonly attackCooldownMax: number;
+
+  readonly patterns: readonly EnemyPattern[];
+}
+
+const ENEMY_ARCHETYPES: Record<EnemyTypeId, EnemyArchetypeConfig> = {
+  brute: {
+    id: 'brute',
+    displayName: 'BRUTE GOOP',
+    modelPath: 'models/enemy.glb',
+    modelScale: 1.38,
+    radius: 0.72,
+    maxHp: 100,
+    maxGuard: 100,
+    guardRegenPerSec: 11,
+    guardRegenDelay: 2.0,
+
+    hitsBeforeAutoBlock: 2,
+    blockedHitsBeforeCounter: 2,
+    blockDuration: 0.9,
+    hyperArmorDamageScale: 0.65,
+    blockedLightGuardDamage: 14,
+    blockedHeavyGuardDamage: 50,
+
+    poiseAlwaysOnLight: false,
+    windupHyperArmor: true,
+    knockbackScale: 1.0,
+    parryGuardDamage: 34,
+    perfectParryGuardDamage: 60,
+
+    moveSpeed: 4.5,
+    strafeSpeed: 2.9,
+    acceleration: 28,
+    turnSpeed: 11,
+    preferredRange: 2.55,
+    attackTriggerRange: 3.15,
+
+    hitStunDuration: 0.20,
+    parryStaggerDuration: 0.85,
+    perfectParryStaggerDuration: 1.65,
+    guardBreakStaggerDuration: 1.65,
+
+    respawnDelay: 1.65,
+    attackCooldownMin: 0.62,
+    attackCooldownMax: 1.1,
+
+    patterns: [
+      {
+        name: 'ONE_TWO',
+        weight: 0.42,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.50,
+            active: 0.11,
+            recovery: 0.14,
+            damage: 18,
+            range: 2.85,
+            arcRad: Math.PI * 0.72,
+            lungeSpeed: 6.8,
+            knockback: 4.5,
+            unblockable: false,
+          },
+          {
+            hand: 'left',
+            windup: 0.24,
+            active: 0.11,
+            recovery: 0.46,
+            damage: 20,
+            range: 2.95,
+            arcRad: Math.PI * 0.78,
+            lungeSpeed: 7.5,
+            knockback: 6.2,
+            unblockable: false,
+          },
+        ],
+      },
+      {
+        name: 'TRIPLE_FLURRY',
+        weight: 0.34,
+        steps: [
+          {
+            hand: 'left',
+            windup: 0.54,
+            active: 0.10,
+            recovery: 0.12,
+            damage: 16,
+            range: 2.85,
+            arcRad: Math.PI * 0.72,
+            lungeSpeed: 6.5,
+            knockback: 3.8,
+            unblockable: false,
+          },
+          {
+            hand: 'right',
+            windup: 0.23,
+            active: 0.10,
+            recovery: 0.12,
+            damage: 18,
+            range: 2.9,
+            arcRad: Math.PI * 0.76,
+            lungeSpeed: 7.2,
+            knockback: 4.2,
+            unblockable: false,
+          },
+          {
+            hand: 'left',
+            windup: 0.26,
+            active: 0.12,
+            recovery: 0.55,
+            damage: 24,
+            range: 3.05,
+            arcRad: Math.PI * 0.85,
+            lungeSpeed: 8.6,
+            knockback: 7.8,
+            unblockable: false,
+          },
+        ],
+      },
+      {
+        name: 'UNBLOCKABLE_SMASH',
+        weight: 0.24,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.62,
+            active: 0.13,
+            recovery: 0.62,
+            damage: 34,
+            range: 3.3,
+            arcRad: Math.PI * 0.88,
+            lungeSpeed: 10.5,
+            knockback: 11.0,
+            unblockable: true,
+          },
+        ],
+      },
+    ],
+  },
+
+  heavy: {
+    id: 'heavy',
+    displayName: 'TITAN GOOP',
+    modelPath: 'models/enemy_heavy.glb',
+    modelScale: 1.50,
+    radius: 0.94,
+    maxHp: 190,
+    maxGuard: 130,
+    guardRegenPerSec: 8,
+    guardRegenDelay: 2.4,
+
+    hitsBeforeAutoBlock: 4,
+    blockedHitsBeforeCounter: 2,
+    blockDuration: 1.05,
+    hyperArmorDamageScale: 0.60,
+    blockedLightGuardDamage: 10,
+    blockedHeavyGuardDamage: 46,
+
+    poiseAlwaysOnLight: true,
+    windupHyperArmor: true,
+    knockbackScale: 0.42,
+    parryGuardDamage: 42,
+    perfectParryGuardDamage: 82, // Big guard damage on perfect parries!
+
+    moveSpeed: 3.1,
+    strafeSpeed: 1.95,
+    acceleration: 20,
+    turnSpeed: 7.5,
+    preferredRange: 3.2,
+    attackTriggerRange: 3.9,
+
+    hitStunDuration: 0.18,
+    parryStaggerDuration: 0.95,
+    perfectParryStaggerDuration: 1.85,
+    guardBreakStaggerDuration: 1.85,
+
+    respawnDelay: 1.8,
+    attackCooldownMin: 1.15,
+    attackCooldownMax: 1.75,
+
+    patterns: [
+      {
+        name: 'OVERHEAD_SLAM',
+        weight: 0.28,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.72,
+            active: 0.14,
+            recovery: 0.70,
+            damage: 34,
+            range: 3.75,
+            arcRad: Math.PI * 0.78,
+            lungeSpeed: 5.5,
+            knockback: 11.5,
+            unblockable: false,
+            windupClip: 'Overhead_Windup',
+            strikeClip: 'Overhead_Slam',
+          },
+        ],
+      },
+      {
+        name: 'SWEEP_BACKHAND',
+        weight: 0.28,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.56,
+            active: 0.15,
+            recovery: 0.20,
+            damage: 24,
+            range: 4.0,
+            arcRad: Math.PI * 1.18,
+            lungeSpeed: 5.2,
+            knockback: 9.0,
+            unblockable: false,
+            windupClip: 'Sweep_Windup_R',
+            strikeClip: 'Sweep_Strike_R',
+          },
+          {
+            hand: 'left',
+            windup: 0.40,
+            active: 0.14,
+            recovery: 0.64,
+            damage: 26,
+            range: 4.0,
+            arcRad: Math.PI * 1.18,
+            lungeSpeed: 5.8,
+            knockback: 10.0,
+            unblockable: false,
+            windupClip: 'Sweep_Windup_L',
+            strikeClip: 'Sweep_Strike_L',
+          },
+        ],
+      },
+      {
+        name: 'DELAYED_CRUSHER',
+        weight: 0.22,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.92, // Holds at peak wind-up to bait early parries!
+            active: 0.13,
+            recovery: 0.66,
+            damage: 32,
+            range: 3.65,
+            arcRad: Math.PI * 0.86,
+            lungeSpeed: 9.0,
+            knockback: 10.5,
+            unblockable: false,
+            windupClip: 'Delayed_Windup',
+            strikeClip: 'Delayed_Strike',
+          },
+        ],
+      },
+      {
+        name: 'UNBLOCKABLE_GROUND_POUND',
+        weight: 0.22,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.80,
+            active: 0.16,
+            recovery: 0.80,
+            damage: 40,
+            range: 4.15,
+            arcRad: Math.PI * 1.45,
+            lungeSpeed: 6.2,
+            knockback: 13.0,
+            unblockable: true,
+            windupClip: 'Unblockable_Windup',
+            strikeClip: 'Unblockable_Pound',
+          },
+        ],
+      },
+    ],
+  },
+
+  trickster: {
+    id: 'trickster',
+    displayName: 'ZIP GOOP',
+    modelPath: 'models/enemy_trickster.glb',
+    modelScale: 1.08,
+    radius: 0.56,
+    maxHp: 65,
+    maxGuard: 60,
+    guardRegenPerSec: 12,
+    guardRegenDelay: 1.8,
+
+    hitsBeforeAutoBlock: 3,
+    blockedHitsBeforeCounter: 3,
+    blockDuration: 0.65,
+    hyperArmorDamageScale: 0.85,
+    blockedLightGuardDamage: 20,
+    blockedHeavyGuardDamage: 60,
+
+    poiseAlwaysOnLight: false,
+    windupHyperArmor: false, // Low poise: catch him early to interrupt!
+    knockbackScale: 1.35, // Easy to ring out!
+    parryGuardDamage: 34,
+    perfectParryGuardDamage: 60,
+
+    hopBackAfterAttack: true,
+    hopBackDuration: 0.36,
+    hopBackSpeed: 9.0,
+
+    moveSpeed: 6.4,
+    strafeSpeed: 5.2,
+    acceleration: 38,
+    turnSpeed: 16,
+    preferredRange: 3.05,
+    attackTriggerRange: 4.4, // Can dash-lunge from range!
+
+    hitStunDuration: 0.24,
+    parryStaggerDuration: 0.90,
+    perfectParryStaggerDuration: 1.65,
+    guardBreakStaggerDuration: 1.65,
+
+    respawnDelay: 1.5,
+    attackCooldownMin: 0.52,
+    attackCooldownMax: 0.92,
+
+    patterns: [
+      {
+        name: 'RAPID_FLURRY',
+        weight: 0.36,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.42,
+            active: 0.09,
+            recovery: 0.09,
+            damage: 10,
+            range: 2.55,
+            arcRad: Math.PI * 0.72,
+            lungeSpeed: 9.5,
+            knockback: 2.8,
+            unblockable: false,
+            windupClip: 'Flurry_Windup_R',
+            strikeClip: 'Flurry_Strike_R',
+          },
+          {
+            hand: 'left',
+            windup: 0.22,
+            active: 0.09,
+            recovery: 0.09,
+            damage: 10,
+            range: 2.55,
+            arcRad: Math.PI * 0.72,
+            lungeSpeed: 8.2,
+            knockback: 2.8,
+            unblockable: false,
+            windupClip: 'Flurry_Windup_L',
+            strikeClip: 'Flurry_Strike_L',
+          },
+          {
+            hand: 'right',
+            windup: 0.20,
+            active: 0.09,
+            recovery: 0.09,
+            damage: 10,
+            range: 2.6,
+            arcRad: Math.PI * 0.74,
+            lungeSpeed: 8.2,
+            knockback: 3.0,
+            unblockable: false,
+            windupClip: 'Flurry_Windup_R',
+            strikeClip: 'Flurry_Strike_R',
+          },
+          {
+            hand: 'left',
+            windup: 0.24,
+            active: 0.10,
+            recovery: 0.34,
+            damage: 15,
+            range: 2.75,
+            arcRad: Math.PI * 0.80,
+            lungeSpeed: 9.8,
+            knockback: 5.5,
+            unblockable: false,
+            windupClip: 'Flurry_Windup_L',
+            strikeClip: 'Flurry_Strike_L',
+          },
+        ],
+      },
+      {
+        name: 'DASH_LUNGE',
+        weight: 0.28,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.48,
+            active: 0.12,
+            recovery: 0.42,
+            damage: 20,
+            range: 3.25,
+            arcRad: Math.PI * 0.70,
+            lungeSpeed: 16.5,
+            knockback: 6.5,
+            unblockable: false,
+            windupClip: 'Dash_Windup',
+            strikeClip: 'Dash_Lunge',
+          },
+        ],
+      },
+      {
+        name: 'FEINT_STRIKE',
+        weight: 0.24,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.32,
+            active: 0.06,
+            recovery: 0.08,
+            damage: 0,
+            range: 2.6,
+            arcRad: Math.PI * 0.65,
+            lungeSpeed: 4.5,
+            knockback: 0,
+            unblockable: false,
+            isFeint: true,
+            windupClip: 'Feint_Fake',
+            strikeClip: 'Feint_Fake',
+          },
+          {
+            hand: 'left',
+            windup: 0.26,
+            active: 0.10,
+            recovery: 0.40,
+            damage: 22,
+            range: 2.85,
+            arcRad: Math.PI * 0.80,
+            lungeSpeed: 11.2,
+            knockback: 6.0,
+            unblockable: false,
+            windupClip: 'Flurry_Windup_L',
+            strikeClip: 'Feint_Strike',
+          },
+        ],
+      },
+      {
+        name: 'UNBLOCKABLE_DIVE',
+        weight: 0.12,
+        steps: [
+          {
+            hand: 'right',
+            windup: 0.56,
+            active: 0.12,
+            recovery: 0.48,
+            damage: 24,
+            range: 3.15,
+            arcRad: Math.PI * 0.76,
+            lungeSpeed: 14.5,
+            knockback: 8.5,
+            unblockable: true,
+            windupClip: 'Unblockable_Windup',
+            strikeClip: 'Unblockable_Dive',
+          },
+        ],
+      },
+    ],
+  },
+};
+
+export function getWaveComposition(waveNum: number): EnemyTypeId[] {
+  if (waveNum <= 1) return ['brute'];
+  if (waveNum === 2) return ['brute', 'trickster'];
+  if (waveNum === 3) return ['brute', 'trickster', 'heavy'];
+  if (waveNum === 4) return ['heavy', 'trickster', 'trickster', 'brute'];
+  if (waveNum === 5) return ['heavy', 'heavy', 'trickster', 'trickster', 'brute'];
+  const mixes: EnemyTypeId[][] = [
+    ['heavy', 'heavy', 'trickster', 'trickster', 'brute'],
+    ['heavy', 'trickster', 'trickster', 'brute', 'brute'],
+    ['heavy', 'heavy', 'trickster', 'brute', 'brute'],
+  ];
+  return mixes[(waveNum - 5) % mixes.length];
+}
+
 // ============================================================================
 // GOOPY GAME — COMBAT v2 CONFIG
 // All tunable timing windows, stamina costs, poise/anti-spam rules, damage,
@@ -226,130 +776,6 @@ export const CONFIG = {
     },
   },
 
-  enemy: {
-    radius: 0.72,
-    maxHp: 100,
-    maxGuard: 100, // Guard/Stagger meter — breaks at 100!
-    guardRegenPerSec: 11,
-    guardRegenDelay: 2.0,
-
-    // Anti-spam & Poise rules (inspired by Ghost of Tsushima)
-    hitsBeforeAutoBlock: 2, // raises guard after eating 2 consecutive light hits
-    blockedHitsBeforeCounter: 2, // shoves & counter-swings if player keeps mashing into guard
-    blockDuration: 0.9,
-    hyperArmorDamageScale: 0.65, // light hits during enemy windup/swing deal chip & DO NOT interrupt!
-    blockedLightGuardDamage: 14,
-    blockedHeavyGuardDamage: 50,
-
-    moveSpeed: 4.5,
-    strafeSpeed: 2.9,
-    acceleration: 28,
-    turnSpeed: 11,
-    preferredRange: 2.55,
-    attackTriggerRange: 3.15,
-
-    hitStunDuration: 0.20,
-    parryStaggerDuration: 0.85,
-    perfectParryStaggerDuration: 1.65,
-    guardBreakStaggerDuration: 1.65,
-
-    respawnDelay: 1.65,
-    attackCooldownMin: 0.62,
-    attackCooldownMax: 1.1,
-
-    patterns: [
-      {
-        name: 'ONE_TWO',
-        weight: 0.42,
-        steps: [
-          {
-            hand: 'right' as const,
-            windup: 0.50,
-            active: 0.11,
-            recovery: 0.14,
-            damage: 18,
-            range: 2.85,
-            arcRad: Math.PI * 0.72,
-            lungeSpeed: 6.8,
-            knockback: 4.5,
-            unblockable: false,
-          },
-          {
-            hand: 'left' as const,
-            windup: 0.24,
-            active: 0.11,
-            recovery: 0.46,
-            damage: 20,
-            range: 2.95,
-            arcRad: Math.PI * 0.78,
-            lungeSpeed: 7.5,
-            knockback: 6.2,
-            unblockable: false,
-          },
-        ],
-      },
-      {
-        name: 'TRIPLE_FLURRY',
-        weight: 0.34,
-        steps: [
-          {
-            hand: 'left' as const,
-            windup: 0.54,
-            active: 0.10,
-            recovery: 0.12,
-            damage: 16,
-            range: 2.85,
-            arcRad: Math.PI * 0.72,
-            lungeSpeed: 6.5,
-            knockback: 3.8,
-            unblockable: false,
-          },
-          {
-            hand: 'right' as const,
-            windup: 0.23,
-            active: 0.10,
-            recovery: 0.12,
-            damage: 18,
-            range: 2.9,
-            arcRad: Math.PI * 0.76,
-            lungeSpeed: 7.2,
-            knockback: 4.2,
-            unblockable: false,
-          },
-          {
-            hand: 'left' as const,
-            windup: 0.26,
-            active: 0.12,
-            recovery: 0.55,
-            damage: 24,
-            range: 3.05,
-            arcRad: Math.PI * 0.85,
-            lungeSpeed: 8.6,
-            knockback: 7.8,
-            unblockable: false,
-          },
-        ],
-      },
-      {
-        name: 'UNBLOCKABLE_SMASH',
-        weight: 0.24,
-        steps: [
-          {
-            hand: 'right' as const,
-            windup: 0.62,
-            active: 0.13,
-            recovery: 0.62,
-            damage: 34,
-            range: 3.3,
-            arcRad: Math.PI * 0.88,
-            lungeSpeed: 10.5,
-            knockback: 11.0,
-            unblockable: true,
-          },
-        ],
-      },
-    ],
-  },
+  enemy: ENEMY_ARCHETYPES.brute,
+  enemies: ENEMY_ARCHETYPES,
 } as const;
-
-export type HandSide = 'left' | 'right';

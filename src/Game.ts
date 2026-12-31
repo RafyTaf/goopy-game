@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG } from './config';
+import { CONFIG, getWaveComposition } from './config';
 import { CombatAudio } from './audio';
 import { InputManager } from './input/InputManager';
 import { PlayerController } from './combat/PlayerController';
@@ -190,18 +190,20 @@ export class Game {
   public spawnWave(waveNum: number, announce = true): void {
     this.clearEnemies();
     this.wave = waveNum;
-    const count = Math.min(waveNum, CONFIG.waves.maxEnemiesPerWave);
+    const composition = getWaveComposition(waveNum);
+    const count = composition.length;
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
     const baseAngle = Math.atan2(-this.player.x, -this.player.z);
 
     for (let i = 0; i < count; i++) {
+      const typeId = composition[i];
       const angle = baseAngle + (i * Math.PI * 2) / count + (Math.random() - 0.5) * 0.25;
-      const ai = new EnemyAI();
+      const ai = new EnemyAI(typeId);
       ai.spawn({ x: this.player.x, z: this.player.z }, angle);
       const rig = new GltfCharacterVisual(this.scene, {
-        url: base + 'models/enemy.glb',
+        url: base + ai.spec.modelPath,
         role: 'enemy',
-        modelScale: 1.38,
+        modelScale: ai.spec.modelScale,
         fallback: new EnemyBrawlerRig(this.scene),
       });
       this.enemies.push({ id: this.nextEnemyId++, ai, rig });
@@ -541,16 +543,16 @@ export class Game {
     const livingNow = this.getLivingEnemies();
     if (!this.player.isDead()) {
       for (const slot of livingNow) {
-        resolveEntitySeparation(this.player, CONFIG.player.radius, slot.ai, CONFIG.enemy.radius);
+        resolveEntitySeparation(this.player, CONFIG.player.radius, slot.ai, slot.ai.spec.radius);
       }
     }
     for (let i = 0; i < livingNow.length; i++) {
       for (let j = i + 1; j < livingNow.length; j++) {
         resolveEntitySeparation(
           livingNow[i].ai,
-          CONFIG.enemy.radius * 1.12,
+          livingNow[i].ai.spec.radius * 1.12,
           livingNow[j].ai,
-          CONFIG.enemy.radius * 1.12,
+          livingNow[j].ai.spec.radius * 1.12,
         );
       }
     }
@@ -605,14 +607,14 @@ export class Game {
 
         if (
           candidate &&
-          isHitInArc(this.player, candidate.ai, CONFIG.enemy.radius, atk.range, atk.arcRad)
+          isHitInArc(this.player, candidate.ai, candidate.ai.spec.radius, atk.range, atk.arcRad)
         ) {
           targetSlot = candidate;
         }
       } else {
         // Normal punches & heavies hit ONLY one target in the fist's arc (prefer locked target, else closest)
         const inArc = livingNow.filter((e) =>
-          isHitInArc(this.player, e.ai, CONFIG.enemy.radius, atk.range, atk.arcRad),
+          isHitInArc(this.player, e.ai, e.ai.spec.radius, atk.range, atk.arcRad),
         );
         if (inArc.length > 0) {
           const lockedInArc =
@@ -711,7 +713,7 @@ export class Game {
     // 6. Hit resolution: Enemies -> Player
     if (!this.player.isDead()) {
       for (const slot of livingNow) {
-        if (slot.ai.state !== 'attack_active' || !slot.ai.currentStep || slot.ai.hitDealtThisSwing) continue;
+        if (slot.ai.state !== 'attack_active' || !slot.ai.currentStep || slot.ai.hitDealtThisSwing || slot.ai.currentStep.isFeint || slot.ai.currentStep.damage <= 0) continue;
         const step = slot.ai.currentStep;
         if (!isHitInArc(slot.ai, this.player, CONFIG.player.radius, step.range, step.arcRad)) continue;
 
@@ -851,7 +853,7 @@ export class Game {
         if (
           !slot.ai.isDead() &&
           !slot.ai.isCounterVulnerable &&
-          slot.ai.guard >= CONFIG.enemy.maxGuard * 0.7
+          slot.ai.guard >= slot.ai.spec.maxGuard * 0.7
         ) {
           this.effects.spawnSparks(slot.ai.x, 1.15, slot.ai.z, 0xfde047, 4, 2.2, 5.2, 0.55);
         }
@@ -987,14 +989,15 @@ export class Game {
 
     const living = this.getLivingEnemies();
     const focus = this.getPrimaryTarget();
-    const enemyHpPct = focus ? (focus.ai.hp / CONFIG.enemy.maxHp) * 100 : 0;
-    const enemyGuardPct = focus ? (focus.ai.guard / CONFIG.enemy.maxGuard) * 100 : 0;
+    const enemyHpPct = focus ? (focus.ai.hp / focus.ai.spec.maxHp) * 100 : 0;
+    const enemyGuardPct = focus ? (focus.ai.guard / focus.ai.spec.maxGuard) * 100 : 0;
     this.enemyHpBar.style.width = enemyHpPct + '%';
     this.enemyGuardBar.style.width = enemyGuardPct + '%';
+    const focusName = focus ? focus.ai.spec.displayName : 'ENEMY';
     this.enemyBarLabel.textContent =
       living.length > 1
-        ? 'BRUTE GOOP (' + living.length + ' LEFT)'
-        : 'BRUTE GOOP · HP / GUARD';
+        ? focusName + ' (' + living.length + ' LEFT)'
+        : focusName + ' · HP / GUARD';
 
     this.statWaveEl.textContent = String(this.wave);
     this.statKillsEl.textContent = String(this.kills);
