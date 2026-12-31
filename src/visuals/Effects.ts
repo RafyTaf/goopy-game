@@ -51,8 +51,9 @@ export class EffectsManager {
   private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
   private starGeo = createStarGeo();
   private dustGeo = new THREE.SphereGeometry(0.24, 10, 8);
-  private ringGeo = new THREE.RingGeometry(0.68, 1.0, 28);
-  private inkRingGeo = new THREE.RingGeometry(0.62, 1.07, 28);
+  private ringGeo = new THREE.RingGeometry(0.78, 1.0, 28);
+  private inkRingGeo = new THREE.RingGeometry(0.73, 1.05, 28);
+  private flashGeo = new THREE.SphereGeometry(0.32, 12, 10);
   private streakGeo = new THREE.RingGeometry(0.95, 1.62, 20, 1, -Math.PI * 0.44, Math.PI * 0.88);
   private trailGeo = new THREE.PlaneGeometry(1, 1);
 
@@ -240,27 +241,43 @@ export class EffectsManager {
     }
   }
 
+  public spawnContactFlash(x: number, y: number, z: number, color: number, scale = 1.0, duration = 0.10): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.flashGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(scale);
+    this.scene.add(mesh);
+    this.streaks.push({ mesh, life: duration, maxLife: duration });
+  }
+
   public spawnPerfectParryBurst(x: number, z: number): void {
-    this.spawnSparks(x, 1.1, z, 0xfde047, 26, 7.0, 17.5, 1.55);
-    this.spawnSparks(x, 1.1, z, 0xffffff, 16, 5.5, 13.0, 1.3);
-    this.spawnImpactRing(x, 0.12, z, 0xfacc15, 0.45, 4.2, 0.38, false);
-    this.spawnImpactRing(x, 1.1, z, 0xffffff, 0.3, 2.9, 0.25, false);
-    this.spawnDustPuff(x, z, 8, 0.45);
+    // Tight, crisp GoT-style contact flash + sharp fast-fading sparks + thin quick ring
+    this.spawnContactFlash(x, 1.05, z, 0xfffbeb, 1.05, 0.10);
+    this.spawnSparks(x, 1.05, z, 0xfde047, 7, 4.5, 9.5, 0.72);
+    this.spawnSparks(x, 1.05, z, 0xffffff, 5, 3.8, 7.8, 0.65);
+    this.spawnImpactRing(x, 1.02, z, 0xfde047, 0.24, 1.48, 0.19, false);
   }
 
   public spawnParryBurst(x: number, z: number): void {
-    this.spawnSparks(x, 1.05, z, 0x38bdf8, 16, 4.8, 11.5, 1.2);
-    this.spawnSparks(x, 1.05, z, 0xffffff, 8, 3.5, 8.5, 0.95);
-    this.spawnImpactRing(x, 0.12, z, 0x38bdf8, 0.35, 2.5, 0.24, false);
+    // Even subtler crisp deflect flash so Perfect Parry feels special
+    this.spawnContactFlash(x, 1.02, z, 0xe0f2fe, 0.72, 0.08);
+    this.spawnSparks(x, 1.02, z, 0x38bdf8, 5, 3.2, 6.8, 0.58);
+    this.spawnImpactRing(x, 1.0, z, 0x38bdf8, 0.20, 1.05, 0.15, false);
   }
 
   public spawnPunchImpact(x: number, z: number, strength: 'light' | 'finisher' | 'heavy' | 'counter'): void {
     if (strength === 'counter') {
-      this.spawnSparks(x, 1.1, z, 0xfde047, 28, 7.5, 18.0, 1.55);
-      this.spawnSparks(x, 1.1, z, 0xfb923c, 14, 5.5, 13.5, 1.3);
-      this.spawnImpactRing(x, 0.12, z, 0xf97316, 0.5, 4.3, 0.36, false);
-      this.spawnImpactRing(x, 1.1, z, 0xffffff, 0.3, 2.6, 0.24, false);
-      this.spawnDustPuff(x, z, 9, 0.5);
+      // One clean, decisive high-impact finisher strike on the parried target
+      this.spawnContactFlash(x, 1.08, z, 0xfffbeb, 1.25, 0.11);
+      this.spawnSparks(x, 1.08, z, 0xfde047, 11, 5.2, 12.0, 0.92);
+      this.spawnSparks(x, 1.08, z, 0xfb923c, 6, 4.0, 9.2, 0.82);
+      this.spawnImpactRing(x, 0.12, z, 0xf59e0b, 0.30, 2.05, 0.24, false);
+      this.spawnDustPuff(x, z, 4, 0.32);
     } else if (strength === 'heavy') {
       this.spawnSparks(x, 1.05, z, 0xfb923c, 18, 5.2, 13.0, 1.3);
       this.spawnSparks(x, 1.05, z, 0xfde047, 10, 4.0, 9.5, 1.05);

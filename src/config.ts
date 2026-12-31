@@ -23,7 +23,7 @@ export const CONFIG = {
     followDamping: 8.5,
     lockOnMidpointBias: 0.42, // how much camera shifts toward enemy when locked on
     lockOnDistanceScale: 0.28, // gently pulls back when locked fighters spread apart
-    perfectParryZoom: 1.85,
+    perfectParryZoom: 1.12,
     shakeDecay: 14.0,
   },
 
@@ -50,22 +50,22 @@ export const CONFIG = {
     hitStopHeavy: 0.085,
     hitStopBlock: 0.034,
     hitStopEnemyBlock: 0.032,
-    hitStopParry: 0.064,
-    hitStopPerfectParry: 0.105,
-    hitStopCounter: 0.115,
+    hitStopParry: 0.045,
+    hitStopPerfectParry: 0.075,
+    hitStopCounter: 0.095,
     hitStopPlayerHit: 0.065,
 
-    perfectParrySlowMoScale: 0.18,
-    perfectParrySlowMoDuration: 0.44,
+    perfectParrySlowMoScale: 0.34,
+    perfectParrySlowMoDuration: 0.30,
     counterWindowDuration: 1.45,
 
     shakeLight: 0.14,
     shakeComboFinisher: 0.25,
     shakeHeavy: 0.36,
     shakeBlock: 0.16,
-    shakeParry: 0.28,
-    shakePerfectParry: 0.52,
-    shakeCounter: 0.58,
+    shakeParry: 0.08,
+    shakePerfectParry: 0.11,
+    shakeCounter: 0.34,
     shakePlayerHit: 0.42,
   },
 

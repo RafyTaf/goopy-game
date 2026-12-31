@@ -191,22 +191,21 @@ export class CombatAudio {
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
 
-    // 1. Resonant shimmering ring (clear reward sound!)
+    // 1. Crisp metallic GoT-style "ting" (tight harmonic bell partials, clean decay)
     const partials = [
-      { freq: 1180, gain: 0.22, dur: 0.52 },
-      { freq: 1775, gain: 0.17, dur: 0.48 },
-      { freq: 2660, gain: 0.12, dur: 0.40 },
-      { freq: 3540, gain: 0.07, dur: 0.30 },
+      { freq: 1680, gain: 0.20, dur: 0.30 },
+      { freq: 2525, gain: 0.14, dur: 0.26 },
+      { freq: 3780, gain: 0.09, dur: 0.20 },
     ];
     for (const p of partials) {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(p.freq, now);
-      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.992, now + p.dur);
+      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.996, now + p.dur);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(p.gain, now + 0.008);
+      g.gain.linearRampToValueAtTime(p.gain, now + 0.004);
       g.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
 
       osc.connect(g).connect(ctx.destination);
@@ -214,33 +213,30 @@ export class CombatAudio {
       osc.stop(now + p.dur + 0.02);
     }
 
-    // 2. Deep slow-mo bass drop
+    // 2. Soft, tight bass thump underneath
     const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(140, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 0.34);
-
-    const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.45, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-
-    sub.connect(subGain).connect(ctx.destination);
+    sub.frequency.setValueAtTime(115, now);
+    sub.frequency.exponentialRampToValueAtTime(48, now + 0.17);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.22, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    sub.connect(sg).connect(ctx.destination);
     sub.start(now);
-    sub.stop(now + 0.38);
+    sub.stop(now + 0.19);
 
-    // 3. Bright crisp pop transient
+    // 3. Tiny crisp contact click
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 3200;
-    bp.Q.value = 1.4;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2800;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.35, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    src.connect(bp).connect(ng).connect(ctx.destination);
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    src.connect(hp).connect(ng).connect(ctx.destination);
     src.start(now);
-    src.stop(now + 0.065);
+    src.stop(now + 0.032);
   }
 
   public playUnblockableWarning(): void {

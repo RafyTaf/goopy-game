@@ -29,6 +29,7 @@ export class Game {
   private enemies: EnemySlot[] = [];
   private nextEnemyId = 1;
   private lockedEnemyId: number | null = null;
+  private parriedEnemyId: number | null = null;
 
   private wave = 1;
   private betweenWaveTimer = 0;
@@ -45,6 +46,7 @@ export class Game {
   private gameTime = 0;
   private hitStopTimer = 0;
   private slowMoTimer = 0;
+  private slowMoDuration = 0.3;
   private slowMoScale = 1;
 
   private camTarget = new THREE.Vector3(0, 0, 0);
@@ -166,6 +168,7 @@ export class Game {
     }
     this.enemies = [];
     this.lockedEnemyId = null;
+    this.parriedEnemyId = null;
   }
 
   public spawnWave(waveNum: number, announce = true): void {
@@ -342,8 +345,15 @@ export class Game {
 
     let timeScale = 1.0;
     if (this.slowMoTimer > 0) {
-      this.slowMoTimer -= rawDt;
-      timeScale = this.slowMoScale;
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+      const fracLeft = this.slowMoTimer / Math.max(0.001, this.slowMoDuration);
+      // Hold crisp slow-mo for first 60%, then smoothly ease back to 1.0 over final 40%
+      if (fracLeft > 0.4) {
+        timeScale = this.slowMoScale;
+      } else {
+        const ease = 1 - fracLeft / 0.4;
+        timeScale = this.slowMoScale + (1.0 - this.slowMoScale) * ease;
+      }
       if (this.slowMoTimer <= 0) {
         this.slowMoScale = 1.0;
       }
@@ -355,9 +365,16 @@ export class Game {
     const frame = this.input.sampleFrame();
     const living = this.getLivingEnemies();
     const lockedSlot = this.getLockedEnemy();
-    const primaryTarget = this.getPrimaryTarget();
+    const parriedSlot =
+      this.parriedEnemyId !== null
+        ? living.find((e) => e.id === this.parriedEnemyId && e.ai.isCounterVulnerable) ?? null
+        : null;
+    if (this.parriedEnemyId !== null && !parriedSlot) {
+      this.parriedEnemyId = null;
+    }
+    const primaryTarget = parriedSlot ?? this.getPrimaryTarget();
     const targetPos = primaryTarget ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z } : null;
-    const anyCounterVuln = living.some((e) => e.ai.isCounterVulnerable);
+    const anyCounterVuln = parriedSlot !== null || living.some((e) => e.ai.isCounterVulnerable);
 
     // 1. Update Player
     this.player.update(
@@ -498,7 +515,7 @@ export class Game {
       }
     }
 
-    // 5. Hit resolution: Player -> All Enemies in punch arc
+    // 5. Hit resolution: Player -> Strict Single Target (Counter ONLY hits the parried enemy!)
     if (
       this.player.state === 'attack_active' &&
       this.player.currentAttack &&
@@ -506,11 +523,58 @@ export class Game {
       livingNow.length > 0
     ) {
       const atk = this.player.currentAttack;
-      let hitAny = false;
+      let targetSlot: EnemySlot | null = null;
 
-      for (const slot of livingNow) {
-        if (!isHitInArc(this.player, slot.ai, CONFIG.enemy.radius, atk.range, atk.arcRad)) continue;
-        hitAny = true;
+      if (atk.name === 'COUNTER') {
+        // Strictly target ONLY the enemy that was parried / guard-broken!
+        const strictParried =
+          this.parriedEnemyId !== null
+            ? livingNow.find((e) => e.id === this.parriedEnemyId && e.ai.isCounterVulnerable) ?? null
+            : null;
+        const candidate =
+          strictParried ??
+          livingNow
+            .filter((e) => e.ai.isCounterVulnerable)
+            .sort(
+              (a, b) =>
+                Math.hypot(a.ai.x - this.player.x, a.ai.z - this.player.z) -
+                Math.hypot(b.ai.x - this.player.x, b.ai.z - this.player.z),
+            )[0] ??
+          null;
+
+        if (
+          candidate &&
+          isHitInArc(this.player, candidate.ai, CONFIG.enemy.radius, atk.range, atk.arcRad)
+        ) {
+          targetSlot = candidate;
+        }
+      } else {
+        // Normal punches & heavies hit ONLY one target in the fist's arc (prefer locked target, else closest)
+        const inArc = livingNow.filter((e) =>
+          isHitInArc(this.player, e.ai, CONFIG.enemy.radius, atk.range, atk.arcRad),
+        );
+        if (inArc.length > 0) {
+          const lockedInArc =
+            this.lockedEnemyId !== null ? inArc.find((e) => e.id === this.lockedEnemyId) : undefined;
+          if (lockedInArc) {
+            targetSlot = lockedInArc;
+          } else {
+            inArc.sort(
+              (a, b) =>
+                Math.hypot(a.ai.x - this.player.x, a.ai.z - this.player.z) -
+                Math.hypot(b.ai.x - this.player.x, b.ai.z - this.player.z),
+            );
+            targetSlot = inArc[0];
+          }
+        }
+      }
+
+      if (targetSlot) {
+        const slot = targetSlot;
+        this.player.hitDealtThisSwing = true;
+        if (atk.name === 'COUNTER' && this.parriedEnemyId === slot.id) {
+          this.parriedEnemyId = null;
+        }
 
         const dx = slot.ai.x - this.player.x;
         const dz = slot.ai.z - this.player.z;
@@ -554,6 +618,7 @@ export class Game {
           this.triggerHitStop(CONFIG.feel.hitStopLight * 0.7, CONFIG.feel.shakeLight);
           this.showCallout('ARMOR!', '#fb923c');
         } else if (outcome === 'guard_break') {
+          this.parriedEnemyId = slot.id;
           slot.rig.triggerHitFlash();
           this.audio.playPunchHit('heavy');
           this.audio.playParry();
@@ -580,9 +645,6 @@ export class Game {
         }
       }
 
-      if (hitAny) {
-        this.player.hitDealtThisSwing = true;
-      }
     }
 
     // 6. Hit resolution: Enemies -> Player
@@ -609,6 +671,7 @@ export class Game {
 
           if (outcome === 'perfect_parry') {
             this.perfectParries++;
+            this.parriedEnemyId = slot.id;
             this.player.onSuccessfulParry(true);
             slot.ai.onParried(true, toEnemy);
             this.playerRig.triggerEvent?.('perfect_parry');
@@ -617,12 +680,14 @@ export class Game {
             this.effects.spawnPerfectParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopPerfectParry, CONFIG.feel.shakePerfectParry);
             this.slowMoScale = CONFIG.feel.perfectParrySlowMoScale;
+            this.slowMoDuration = CONFIG.feel.perfectParrySlowMoDuration;
             this.slowMoTimer = CONFIG.feel.perfectParrySlowMoDuration;
             this.zoomBoost = CONFIG.camera.perfectParryZoom;
-            this.showCallout('PERFECT PARRY!', '#fde047', true);
+            this.showCallout('PERFECT', '#fde047', false);
           } else if (outcome === 'parry') {
             this.player.onSuccessfulParry(false);
             slot.ai.onParried(false, toEnemy);
+            if (slot.ai.isCounterVulnerable) this.parriedEnemyId = slot.id;
             this.playerRig.triggerEvent?.('parry');
             slot.rig.triggerEvent?.('parried');
             this.audio.playParry();
