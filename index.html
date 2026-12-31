@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Goopy Game — Combat Prototype</title>
+    <script type="module" crossorigin src="./assets/index-DxXi6uJc.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-rramyh6S.css">
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="bar-group">
+        <div class="bar-label">YOU · HP / STAMINA</div>
+        <div class="bar-track"><div id="player-hp-fill" class="bar-fill" style="width: 100%"></div></div>
+        <div class="bar-track thin"><div id="player-stamina-fill" class="bar-fill" style="width: 100%"></div></div>
+      </div>
+
+      <div id="stats-pill">
+        <div class="stat-item">KO<span id="stat-kills">0</span></div>
+        <div class="stat-item">PERFECT<span id="stat-perfect">0</span></div>
+        <div id="lock-badge" class="hidden">LOCKED</div>
+        <button id="btn-mute" aria-label="Toggle Sound">🔊</button>
+      </div>
+
+      <div class="bar-group right">
+        <div class="bar-label">ENEMY · HP / GUARD</div>
+        <div class="bar-track"><div id="enemy-hp-fill" class="bar-fill" style="width: 100%"></div></div>
+        <div class="bar-track thin"><div id="enemy-guard-fill" class="bar-fill" style="width: 0%"></div></div>
+      </div>
+    </div>
+
+    <div id="callout"></div>
+    <div id="counter-prompt" class="hidden">COUNTER READY — PUNCH!</div>
+
+    <div id="controls-hint">
+      <b>WASD</b> Move · <b>LMB / J</b> Punch (Hold: Heavy) · <b>RMB / K / Space</b> Parry (Hold: Block) · <b>Shift / L</b> Dodge · <b>Q / Tab / Click Enemy</b> Lock-On · <b>R</b> Restart
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div id="touch-controls">
+      <div id="joy-base">
+        <div id="joy-knob"></div>
+      </div>
+      <div id="action-pad">
+        <button id="btn-dodge" class="touch-btn">DODGE</button>
+        <button id="btn-parry" class="touch-btn">PARRY<small>HOLD BLOCK</small></button>
+        <button id="btn-attack" class="touch-btn">PUNCH<small>HOLD HEAVY</small></button>
+      </div>
+    </div>
+
+    <!-- Quick Restart Overlay -->
+    <div id="death-overlay" class="hidden">
+      <h1>KNOCKED OUT</h1>
+      <button id="btn-restart">FIGHT AGAIN</button>
+    </div>
+
+  </body>
+</html>
