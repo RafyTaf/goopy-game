@@ -8,8 +8,8 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Goopy Game</title>
-    <script type="module" crossorigin src="./assets/index-DLnbT0ag.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BNf0saWp.css">
+    <script type="module" crossorigin src="./assets/index-BVUD2fQG.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DhJU8jvu.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -23,6 +23,7 @@
       </div>
 
       <div id="stats-pill">
+        <div class="stat-item">WAVE<span id="stat-wave">1</span></div>
         <div class="stat-item">KO<span id="stat-kills">0</span></div>
         <div class="stat-item">PERFECT<span id="stat-perfect">0</span></div>
         <div id="lock-badge" class="hidden">LOCKED</div>
@@ -30,7 +31,7 @@
       </div>
 
       <div class="bar-group right">
-        <div class="bar-label">BRUTE GOOP · HP / GUARD</div>
+        <div id="enemy-bar-label" class="bar-label">BRUTE GOOP · HP / GUARD</div>
         <div class="bar-track"><div id="enemy-hp-fill" class="bar-fill" style="width: 100%"></div></div>
         <div class="bar-track thin"><div id="enemy-guard-fill" class="bar-fill" style="width: 0%"></div></div>
       </div>
