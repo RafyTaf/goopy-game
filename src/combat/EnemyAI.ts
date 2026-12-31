@@ -471,6 +471,7 @@ export class EnemyAI {
       stateProgress: Math.min(1, this.stateTimer / this.stateDuration),
       attackHand: (this.currentStep?.hand ?? 'right') as HandSide,
       attackName: this.activePattern?.name ?? '',
+      attackStepIndex: this.stepIndex,
       isUnblockable: this.currentStep?.unblockable ?? false,
       isCounterVulnerable: this.isCounterVulnerable,
       isParryLockedOut: false,

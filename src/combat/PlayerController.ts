@@ -562,6 +562,7 @@ export class PlayerController {
       isInvulnerable: this.isInvulnerable(),
       isLockedOn: lockedOn,
       isHyperArmored: false,
+      isExhausted: this.isExhausted(),
       spawnScale: 1,
     };
   }

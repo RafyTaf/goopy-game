@@ -1,0 +1,595 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { HandSide } from '../config';
+import type { CombatState, EntityVisualState, VisualEvent } from '../combat/types';
+import type { CharacterVisual } from './CharacterRig';
+
+export interface GltfCharacterOptions {
+  url: string;
+  role: 'player' | 'enemy';
+  modelScale: number;
+  fallback: CharacterVisual;
+}
+
+export class GltfCharacterVisual implements CharacterVisual {
+  public readonly root = new THREE.Group();
+
+  private scene: THREE.Scene;
+  private role: 'player' | 'enemy';
+  private modelScale: number;
+  private fallback: CharacterVisual;
+  private loaded = false;
+
+  private modelGroup = new THREE.Group();
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions = new Map<string, THREE.AnimationAction>();
+  private currentClip = '';
+  private currentAction: THREE.AnimationAction | null = null;
+
+  private bodyMaterials: THREE.MeshStandardMaterial[] = [];
+  private leftSocket: THREE.Object3D | null = null;
+  private rightSocket: THREE.Object3D | null = null;
+
+  private shadowBlob: THREE.Mesh;
+  private lockRingGroup = new THREE.Group();
+  private staggerStarsGroup = new THREE.Group();
+  private unblockableRing: THREE.Mesh;
+  private guardArc: THREE.Mesh;
+  private guardArcMat: THREE.MeshBasicMaterial;
+
+  private hitFlashTimer = 0;
+  private animTime = 0;
+  private oneShotTimer = 0;
+  private prevState: CombatState = 'idle';
+  private blockHoldDelay = 0;
+
+  constructor(scene: THREE.Scene, opts: GltfCharacterOptions) {
+    this.scene = scene;
+    this.role = opts.role;
+    this.modelScale = opts.modelScale;
+    this.fallback = opts.fallback;
+
+    const shadowGeo = new THREE.CircleGeometry(opts.role === 'enemy' ? 0.86 : 0.72, 24);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    this.shadowBlob = new THREE.Mesh(shadowGeo, shadowMat);
+    this.shadowBlob.rotation.x = -Math.PI / 2;
+    this.shadowBlob.position.y = 0.018;
+    this.root.add(this.shadowBlob);
+
+    const lockOuter = new THREE.Mesh(
+      new THREE.RingGeometry(0.96, 1.18, 32),
+      new THREE.MeshBasicMaterial({ color: 0x11151c, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    lockOuter.rotation.x = -Math.PI / 2;
+    const lockInner = new THREE.Mesh(
+      new THREE.RingGeometry(1.01, 1.13, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    lockInner.rotation.x = -Math.PI / 2;
+    lockInner.position.y = 0.005;
+    this.lockRingGroup.add(lockOuter, lockInner);
+
+    const tickGeo = new THREE.BoxGeometry(0.18, 0.03, 0.32);
+    const tickMat = new THREE.MeshBasicMaterial({ color: 0xef233c });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const tick = new THREE.Mesh(tickGeo, tickMat);
+      tick.position.set(Math.cos(a) * 1.16, 0.02, Math.sin(a) * 1.16);
+      tick.rotation.y = -a + Math.PI / 2;
+      this.lockRingGroup.add(tick);
+    }
+    this.lockRingGroup.position.y = 0.03;
+    this.lockRingGroup.visible = false;
+    this.root.add(this.lockRingGroup);
+
+    this.unblockableRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.25, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      }),
+    );
+    this.unblockableRing.rotation.x = -Math.PI / 2;
+    this.unblockableRing.position.y = 0.035;
+    this.unblockableRing.visible = false;
+    this.root.add(this.unblockableRing);
+
+    const starShape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 0.22 : 0.095;
+      const a = (i * Math.PI) / 5 - Math.PI / 2;
+      if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    starShape.closePath();
+    const starGeo = new THREE.ShapeGeometry(starShape);
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide });
+    const starInkMat = new THREE.MeshBasicMaterial({ color: 0x11151c, side: THREE.DoubleSide });
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      const sg = new THREE.Group();
+      sg.position.set(Math.cos(a) * 0.62, 0, Math.sin(a) * 0.62);
+      const ink = new THREE.Mesh(starGeo, starInkMat);
+      ink.scale.setScalar(1.25);
+      const front = new THREE.Mesh(starGeo, starMat);
+      front.position.z = 0.01;
+      sg.add(ink, front);
+      this.staggerStarsGroup.add(sg);
+    }
+    this.staggerStarsGroup.position.y = opts.role === 'enemy' ? 2.15 : 1.65;
+    this.staggerStarsGroup.visible = false;
+    this.root.add(this.staggerStarsGroup);
+
+    this.guardArcMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.guardArc = new THREE.Mesh(
+      new THREE.RingGeometry(0.68, 0.92, 22, 1, -Math.PI * 0.36, Math.PI * 0.72),
+      this.guardArcMat,
+    );
+    this.guardArc.position.set(0, 0.92, 0.45);
+    this.guardArc.rotation.x = -Math.PI / 2;
+    this.guardArc.visible = false;
+    this.root.add(this.guardArc);
+
+    this.root.add(this.modelGroup);
+    this.scene.add(this.root);
+
+    this.loadModel(opts.url);
+  }
+
+  public isLoaded(): boolean {
+    return this.loaded;
+  }
+
+  public getClipNames(): string[] {
+    return Array.from(this.actions.keys());
+  }
+
+  private loadModel(url: string): void {
+    const loader = new GLTFLoader();
+    loader.load(
+      url,
+      (gltf) => {
+        const model = gltf.scene;
+        model.scale.setScalar(this.modelScale);
+
+        model.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            const isOutline = m.name.toLowerCase().includes('outline');
+            m.castShadow = !isOutline;
+            m.receiveShadow = !isOutline;
+
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) {
+              if (!isOutline && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                const sm = mat as THREE.MeshStandardMaterial;
+                sm.emissive = sm.emissive || new THREE.Color(0x000000);
+                this.bodyMaterials.push(sm);
+              }
+            }
+          }
+          if (obj.name === 'hand_socket.L' || obj.name === 'hand_socketL') this.leftSocket = obj;
+          if (obj.name === 'hand_socket.R' || obj.name === 'hand_socketR') this.rightSocket = obj;
+        });
+
+        this.modelGroup.add(model);
+        this.mixer = new THREE.AnimationMixer(model);
+
+        for (const clip of gltf.animations) {
+          const action = this.mixer.clipAction(clip);
+          this.actions.set(clip.name, action);
+        }
+
+        this.fallback.root.visible = false;
+        this.loaded = true;
+        this.playClip('Idle', { loop: true, fade: 0.0 });
+      },
+      undefined,
+      (err) => {
+        console.warn('[GltfCharacterVisual] Failed to load ' + url + ', using fallback rig:', err);
+      },
+    );
+  }
+
+  public triggerHitFlash(): void {
+    this.hitFlashTimer = 0.12;
+    if (!this.loaded) this.fallback.triggerHitFlash();
+  }
+
+  public triggerEvent(event: VisualEvent): void {
+    if (!this.loaded) return;
+    if (this.role === 'player') {
+      if (event === 'perfect_parry') {
+        this.oneShotTimer = 0.38;
+        this.playClip('Perfect_Parry', { loop: false, fade: 0.04, forceRestart: true });
+      } else if (event === 'parry') {
+        this.oneShotTimer = 0.28;
+        this.playClip('Parry', { loop: false, fade: 0.04, forceRestart: true });
+      } else if (event === 'block_hit') {
+        this.oneShotTimer = 0.22;
+        this.playClip('Block_Hit', { loop: false, fade: 0.03, forceRestart: true });
+      } else if (event === 'victory') {
+        this.oneShotTimer = 0.85;
+        this.playClip('Victory', { loop: false, fade: 0.08, forceRestart: true });
+      }
+    } else {
+      if (event === 'deflect_shove') {
+        this.oneShotTimer = 0.32;
+        this.playClip('Deflect_Shove', { loop: false, fade: 0.04, forceRestart: true });
+      } else if (event === 'parried') {
+        this.oneShotTimer = 0.75;
+        this.playClip('Parried', { loop: false, fade: 0.05, forceRestart: true });
+      }
+    }
+  }
+
+  private playClip(
+    name: string,
+    opts: { loop?: boolean; fade?: number; timeScale?: number; clamp?: boolean; forceRestart?: boolean } = {},
+  ): void {
+    const action = this.actions.get(name);
+    if (!action) return;
+
+    const loop = opts.loop ?? true;
+    const fade = opts.fade ?? 0.09;
+    const timeScale = opts.timeScale ?? 1.0;
+
+    if (this.currentClip === name && !opts.forceRestart) {
+      action.timeScale = timeScale;
+      return;
+    }
+
+    action.reset();
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = opts.clamp ?? !loop;
+    action.timeScale = timeScale;
+    action.enabled = true;
+
+    if (this.currentAction && this.currentAction !== action && fade > 0) {
+      action.crossFadeFrom(this.currentAction, fade, false);
+    }
+    action.play();
+
+    this.currentAction = action;
+    this.currentClip = name;
+  }
+
+  private selectPlayerClip(state: EntityVisualState, dt: number): void {
+    if (state.state === 'dead') {
+      this.oneShotTimer = 0;
+      this.playClip('Death', { loop: false, fade: 0.08, clamp: true });
+      return;
+    }
+
+    if (
+      this.oneShotTimer > 0 &&
+      (state.state === 'attack_windup' || state.state === 'attack_active' || state.state === 'dodge')
+    ) {
+      this.oneShotTimer = 0;
+    }
+
+    if (this.oneShotTimer > 0) {
+      this.oneShotTimer -= dt;
+      return;
+    }
+
+    if (state.state === 'stagger') {
+      this.playClip('Stagger', { loop: true, fade: 0.08 });
+      return;
+    }
+
+    if (state.state === 'hitstun') {
+      this.playClip('Hit_React', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'hitstun' });
+      return;
+    }
+
+    if (state.state === 'dodge') {
+      this.playClip('Dodge_Roll', {
+        loop: false,
+        fade: 0.04,
+        timeScale: 1.15,
+        forceRestart: this.prevState !== 'dodge',
+      });
+      return;
+    }
+
+    if (state.state === 'parry_active') {
+      this.playClip('Parry', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'parry_active' });
+      return;
+    }
+
+    if (state.state === 'block') {
+      if (this.prevState !== 'block') {
+        this.blockHoldDelay = 0.14;
+        this.playClip('Block_Start', { loop: false, fade: 0.05, clamp: true });
+      } else {
+        this.blockHoldDelay -= dt;
+        if (this.blockHoldDelay <= 0) {
+          this.playClip('Block_Hold', { loop: true, fade: 0.08 });
+        }
+      }
+      return;
+    }
+
+    const isAttacking =
+      state.state === 'attack_windup' ||
+      state.state === 'attack_active' ||
+      state.state === 'attack_recovery';
+    const wasAttacking =
+      this.prevState === 'attack_windup' ||
+      this.prevState === 'attack_active' ||
+      this.prevState === 'attack_recovery';
+
+    if (isAttacking) {
+      const name = state.attackName;
+      if (name === 'HAYMAKER') {
+        if (state.state === 'attack_windup') {
+          this.playClip('Heavy_Charge', { loop: true, fade: 0.06, timeScale: 1.25 });
+        } else {
+          this.playClip('Heavy_Release', {
+            loop: false,
+            fade: 0.04,
+            timeScale: 1.2,
+            forceRestart: this.prevState === 'attack_windup',
+          });
+        }
+      } else if (name === 'COUNTER') {
+        this.playClip('Counter_Finisher', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+      } else if (name === 'HOOK') {
+        this.playClip('Hook', { loop: false, fade: 0.05, timeScale: 1.05, forceRestart: !wasAttacking });
+      } else if (name === 'CROSS') {
+        this.playClip('Cross', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+      } else {
+        this.playClip('Jab', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+      }
+      return;
+    }
+
+    if (state.state === 'move') {
+      const speed = Math.hypot(state.vx, state.vz);
+      if (state.isLockedOn && speed > 0.35) {
+        const fwdX = Math.sin(state.rotation);
+        const fwdZ = Math.cos(state.rotation);
+        const rightX = Math.cos(state.rotation);
+        const rightZ = -Math.sin(state.rotation);
+        const fwd = state.vx * fwdX + state.vz * fwdZ;
+        const side = state.vx * rightX + state.vz * rightZ;
+        if (Math.abs(side) > Math.abs(fwd) * 0.85) {
+          this.playClip(side > 0 ? 'Strafe_R' : 'Strafe_L', { loop: true, fade: 0.09, timeScale: 1.1 });
+          return;
+        }
+        if (fwd < -0.5) {
+          this.playClip('Strafe_Back', { loop: true, fade: 0.09, timeScale: 1.1 });
+          return;
+        }
+      }
+      if (speed > 5.0) {
+        this.playClip('Run', { loop: true, fade: 0.09, timeScale: 1.15 });
+      } else {
+        this.playClip('Walk', { loop: true, fade: 0.1, timeScale: 1.05 });
+      }
+      return;
+    }
+
+    if (state.isExhausted) {
+      this.playClip('Exhausted', { loop: true, fade: 0.12 });
+    } else {
+      this.playClip('Idle', { loop: true, fade: 0.12 });
+    }
+  }
+
+  private selectEnemyClip(state: EntityVisualState, dt: number): void {
+    if (state.state === 'dead') {
+      this.oneShotTimer = 0;
+      this.playClip('Death', { loop: false, fade: 0.08, clamp: true });
+      return;
+    }
+
+    if (this.oneShotTimer > 0) {
+      this.oneShotTimer -= dt;
+      return;
+    }
+
+    if (state.state === 'stagger') {
+      this.playClip('Stagger', { loop: true, fade: 0.08 });
+      return;
+    }
+
+    if (state.state === 'hitstun') {
+      this.playClip('Hit_React', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'hitstun' });
+      return;
+    }
+
+    if (state.state === 'block') {
+      this.playClip('Block', { loop: true, fade: 0.07 });
+      return;
+    }
+
+    if (state.state === 'attack_windup') {
+      if (state.isUnblockable) {
+        this.playClip('Unblockable_Windup', {
+          loop: false,
+          fade: 0.06,
+          clamp: true,
+          forceRestart: this.prevState !== 'attack_windup',
+        });
+      } else {
+        const clip = state.attackHand === 'left' ? 'Windup_Slow_L' : 'Windup_Slow_R';
+        const fastFollowup = (state.attackStepIndex ?? 0) > 0;
+        this.playClip(clip, {
+          loop: false,
+          fade: 0.06,
+          clamp: true,
+          timeScale: fastFollowup ? 2.0 : 1.05,
+          forceRestart: this.prevState !== 'attack_windup',
+        });
+      }
+      return;
+    }
+
+    if (state.state === 'attack_active' || state.state === 'attack_recovery') {
+      if (state.isUnblockable) {
+        this.playClip('Unblockable_Smash', {
+          loop: false,
+          fade: 0.04,
+          clamp: true,
+          forceRestart: this.prevState === 'attack_windup',
+        });
+      } else {
+        const fastFollowup = (state.attackStepIndex ?? 0) > 0;
+        const clip = fastFollowup
+          ? state.attackHand === 'left' ? 'Swing_Fast_L' : 'Swing_Fast_R'
+          : state.attackHand === 'left' ? 'Swing_L' : 'Swing_R';
+        this.playClip(clip, {
+          loop: false,
+          fade: 0.04,
+          clamp: true,
+          forceRestart: this.prevState === 'attack_windup',
+        });
+      }
+      return;
+    }
+
+    if (state.state === 'move') {
+      const speed = Math.hypot(state.vx, state.vz);
+      if (speed > 0.3) {
+        const fwdX = Math.sin(state.rotation);
+        const fwdZ = Math.cos(state.rotation);
+        const rightX = Math.cos(state.rotation);
+        const rightZ = -Math.sin(state.rotation);
+        const fwd = state.vx * fwdX + state.vz * fwdZ;
+        const side = state.vx * rightX + state.vz * rightZ;
+        if (Math.abs(side) > Math.abs(fwd) * 0.9) {
+          this.playClip(side > 0 ? 'Strafe_R' : 'Strafe_L', { loop: true, fade: 0.1 });
+          return;
+        }
+      }
+      this.playClip('Walk', { loop: true, fade: 0.1 });
+      return;
+    }
+
+    this.playClip('Idle', { loop: true, fade: 0.12 });
+  }
+
+  public update(state: EntityVisualState, dt: number): void {
+    this.animTime += dt;
+
+    if (!this.loaded) {
+      this.fallback.update(state, dt);
+      return;
+    }
+
+    this.root.position.set(state.x, 0, state.z);
+    this.root.rotation.y = state.rotation;
+    this.root.scale.setScalar(Math.max(0.01, state.spawnScale));
+
+    if (this.role === 'player') {
+      this.selectPlayerClip(state, dt);
+    } else {
+      this.selectEnemyClip(state, dt);
+    }
+    this.prevState = state.state;
+
+    if (this.mixer) {
+      this.mixer.update(dt);
+    }
+
+    let sx = 1;
+    let sy = 1;
+    let sz = 1;
+    if (this.hitFlashTimer > 0) {
+      this.hitFlashTimer -= dt;
+      sx = 1.1;
+      sy = 0.9;
+      sz = 1.1;
+    } else if (state.state === 'attack_active') {
+      sx = 0.95;
+      sy = 0.96;
+      sz = 1.1;
+    }
+    this.modelGroup.scale.set(sx, sy, sz);
+
+    const emissiveHex =
+      this.hitFlashTimer > 0 ? 0xffffff :
+      state.isUnblockable && (state.state === 'attack_windup' || state.state === 'attack_active') ? 0xdc2626 :
+      state.isCounterVulnerable ? 0xca8a04 :
+      state.isHyperArmored ? 0xd97706 :
+      0x000000;
+
+    const emissiveIntensity =
+      this.hitFlashTimer > 0 ? 0.85 :
+      state.isUnblockable && (state.state === 'attack_windup' || state.state === 'attack_active')
+        ? 0.35 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
+      state.isCounterVulnerable ? 0.22 + Math.abs(Math.sin(this.animTime * 12)) * 0.22 :
+      state.isHyperArmored ? 0.22 :
+      0.0;
+
+    for (const m of this.bodyMaterials) {
+      m.emissive.setHex(emissiveHex);
+      m.emissiveIntensity = emissiveIntensity;
+    }
+
+    this.lockRingGroup.visible = this.role === 'enemy' && state.isLockedOn && state.state !== 'dead';
+    if (this.lockRingGroup.visible) {
+      this.lockRingGroup.rotation.y += dt * 1.9;
+      const pulse = 1 + Math.sin(this.animTime * 8) * 0.05;
+      this.lockRingGroup.scale.setScalar(pulse);
+    }
+
+    this.unblockableRing.visible =
+      this.role === 'enemy' && state.isUnblockable && state.state === 'attack_windup';
+    if (this.unblockableRing.visible) {
+      const p = 0.85 + Math.abs(Math.sin(this.animTime * 20)) * 0.32;
+      this.unblockableRing.scale.setScalar(p);
+    }
+
+    const showStars =
+      (this.role === 'enemy' && (state.isCounterVulnerable || state.state === 'stagger')) ||
+      (this.role === 'player' && state.state === 'stagger');
+    this.staggerStarsGroup.visible = showStars && state.state !== 'dead';
+    if (this.staggerStarsGroup.visible) {
+      this.staggerStarsGroup.rotation.y += dt * 4.2;
+      for (const child of this.staggerStarsGroup.children) {
+        child.rotation.y = -this.staggerStarsGroup.rotation.y - this.root.rotation.y;
+      }
+    }
+
+    if (state.state === 'block' || state.state === 'parry_active') {
+      this.guardArc.visible = true;
+      this.guardArcMat.color.setHex(
+        state.state === 'parry_active' ? 0x38bdf8 : this.role === 'enemy' ? 0xa855f7 : 0x60a5fa,
+      );
+      this.guardArcMat.opacity = state.state === 'parry_active' ? 0.72 : 0.42;
+    } else {
+      this.guardArc.visible = false;
+    }
+
+    this.shadowBlob.visible = state.state !== 'dead' || state.stateProgress < 0.9;
+  }
+
+  public getFistWorldPos(hand: HandSide, out: THREE.Vector3): THREE.Vector3 {
+    if (!this.loaded) return this.fallback.getFistWorldPos(hand, out);
+    const sock = hand === 'left' ? this.leftSocket : this.rightSocket;
+    if (sock) return sock.getWorldPosition(out);
+    return out.set(this.root.position.x, 1.0, this.root.position.z);
+  }
+
+  public dispose(): void {
+    this.fallback.dispose();
+    this.scene.remove(this.root);
+  }
+}

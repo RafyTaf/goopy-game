@@ -7,6 +7,7 @@ import { EnemyAI } from './combat/EnemyAI';
 import { isHitInArc, resolveEntitySeparation } from './combat/physics';
 import { buildArena } from './visuals/Arena';
 import { EnemyBrawlerRig, PlayerGoopyRig, type CharacterVisual } from './visuals/CharacterRig';
+import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
 
 export class Game {
@@ -75,8 +76,20 @@ export class Game {
 
     buildArena(this.scene);
 
-    this.playerRig = new PlayerGoopyRig(this.scene);
-    this.enemyRig = new EnemyBrawlerRig(this.scene);
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+    this.playerRig = new GltfCharacterVisual(this.scene, {
+      url: base + 'models/goopy.glb',
+      role: 'player',
+      modelScale: 1.42,
+      fallback: new PlayerGoopyRig(this.scene),
+    });
+    this.enemyRig = new GltfCharacterVisual(this.scene, {
+      url: base + 'models/enemy.glb',
+      role: 'enemy',
+      modelScale: 1.38,
+      fallback: new EnemyBrawlerRig(this.scene),
+    });
+    (window as unknown as Record<string, unknown>).__goopyGame = this;
     this.effects = new EffectsManager(this.scene);
 
     this.input = new InputManager(canvas, {
@@ -254,6 +267,7 @@ export class Game {
         onDodge: (pos) => {
           this.audio.playDodge();
           this.effects.spawnImpactRing(pos.x, 0.1, pos.z, 0x94a3b8, 0.3, 1.15, 0.18);
+          this.effects.spawnDustPuff(pos.x, pos.z, 7, 0.35);
         },
         onParrySlap: () => {
           this.audio.playWhoosh(1.45, 0.12);
@@ -293,6 +307,8 @@ export class Game {
         this.audio.playEnemyDeath();
         this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 20, 4, 12, 1.1);
         this.effects.spawnImpactRing(pos.x, 0.12, pos.z, 0x64748b, 0.4, 3.0, 0.35);
+        this.playerRig.triggerEvent?.('victory');
+        this.effects.spawnDustPuff(pos.x, pos.z, 10, 0.6);
         this.showCallout('KO!', '#4ade80', true);
       },
     };
@@ -350,6 +366,7 @@ export class Game {
         } else if (outcome === 'block_counter') {
           this.audio.playParry();
           this.player.onShovedBack(toPlayer);
+          this.enemyRig.triggerEvent?.('deflect_shove');
           this.effects.spawnSparks(impactX, 1.05, impactZ, 0xf87171, 14, 5, 11, 1.1);
           this.effects.spawnImpactRing(impactX, 0.14, impactZ, 0xa78bfa, 0.35, 2.2, 0.24);
           this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);
@@ -417,6 +434,8 @@ export class Game {
             this.perfectParries++;
             this.player.onSuccessfulParry(true);
             this.enemy.onParried(true, toEnemy);
+            this.playerRig.triggerEvent?.('perfect_parry');
+            this.enemyRig.triggerEvent?.('parried');
             this.audio.playPerfectParry();
             this.effects.spawnPerfectParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopPerfectParry, CONFIG.feel.shakePerfectParry);
@@ -427,12 +446,15 @@ export class Game {
           } else if (outcome === 'parry') {
             this.player.onSuccessfulParry(false);
             this.enemy.onParried(false, toEnemy);
+            this.playerRig.triggerEvent?.('parry');
+            this.enemyRig.triggerEvent?.('parried');
             this.audio.playParry();
             this.effects.spawnParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);
             this.showCallout('PARRY', '#7dd3fc');
           } else if (outcome === 'block') {
             const broke = this.player.onBlockHit(toPlayer);
+            if (!broke) this.playerRig.triggerEvent?.('block_hit');
             this.audio.playBlock();
             this.effects.spawnSparks(midX, 0.95, midZ, 0x93c5fd, 7, 3, 7, 0.8);
             this.triggerHitStop(CONFIG.feel.hitStopBlock, CONFIG.feel.shakeBlock);

@@ -13,6 +13,14 @@ export type CombatState =
   | 'stagger'
   | 'dead';
 
+export type VisualEvent =
+  | 'parry'
+  | 'perfect_parry'
+  | 'block_hit'
+  | 'deflect_shove'
+  | 'parried'
+  | 'victory';
+
 export interface EntityVisualState {
   x: number;
   z: number;
@@ -23,12 +31,14 @@ export interface EntityVisualState {
   stateProgress: number;
   attackHand: HandSide;
   attackName: string;
+  attackStepIndex?: number;
   isUnblockable: boolean;
   isCounterVulnerable: boolean;
   isParryLockedOut: boolean;
   isInvulnerable: boolean;
   isLockedOn: boolean;
   isHyperArmored: boolean;
+  isExhausted?: boolean;
   spawnScale: number;
 }
 

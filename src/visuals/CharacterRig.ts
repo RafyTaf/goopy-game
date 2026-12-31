@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { HandSide } from '../config';
-import type { EntityVisualState } from '../combat/types';
+import type { EntityVisualState, VisualEvent } from '../combat/types';
 
 /**
  * Decoupled visual interface.
@@ -12,6 +12,7 @@ export interface CharacterVisual {
   readonly root: THREE.Group;
   update(state: EntityVisualState, dt: number): void;
   triggerHitFlash(): void;
+  triggerEvent?(event: VisualEvent): void;
   getFistWorldPos(hand: HandSide, out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
 }

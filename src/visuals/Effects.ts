@@ -1,18 +1,21 @@
 import * as THREE from 'three';
 
-interface Spark {
+interface Particle {
   mesh: THREE.Mesh;
   vx: number;
   vy: number;
   vz: number;
   life: number;
   maxLife: number;
-  scale: number;
+  startScale: number;
+  gravity: number;
+  spin: number;
+  isDust?: boolean;
 }
 
-interface ShockRing {
+interface ExpandingRing {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  inkMesh: THREE.Mesh;
   life: number;
   maxLife: number;
   startScale: number;
@@ -21,27 +24,39 @@ interface ShockRing {
 
 interface PunchStreak {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
   life: number;
   maxLife: number;
-  speed: number;
-  dirX: number;
-  dirZ: number;
+}
+
+function createStarGeo(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.24);
+  shape.lineTo(0.075, 0.075);
+  shape.lineTo(0.24, 0);
+  shape.lineTo(0.075, -0.075);
+  shape.lineTo(0, -0.24);
+  shape.lineTo(-0.075, -0.075);
+  shape.lineTo(-0.24, 0);
+  shape.lineTo(-0.075, 0.075);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
 }
 
 export class EffectsManager {
   private scene: THREE.Scene;
-  private sparks: Spark[] = [];
-  private rings: ShockRing[] = [];
+  private particles: Particle[] = [];
+  private rings: ExpandingRing[] = [];
   private streaks: PunchStreak[] = [];
 
-  private sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.34);
-  private ringGeo = new THREE.RingGeometry(0.55, 0.9, 28);
-  private streakGeo = new THREE.ConeGeometry(0.32, 1.35, 10, 1, true);
+  private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
+  private starGeo = createStarGeo();
+  private dustGeo = new THREE.SphereGeometry(0.24, 10, 8);
+  private ringGeo = new THREE.RingGeometry(0.68, 1.0, 28);
+  private inkRingGeo = new THREE.RingGeometry(0.62, 1.07, 28);
+  private streakGeo = new THREE.RingGeometry(0.95, 1.62, 20, 1, -Math.PI * 0.44, Math.PI * 0.88);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.streakGeo.rotateX(Math.PI / 2);
   }
 
   public spawnPunchStreak(
@@ -50,32 +65,23 @@ export class EffectsManager {
     z: number,
     rotation: number,
     color: number,
-    scale = 1.0,
+    scale = 1,
   ): void {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.92,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(this.streakGeo, mat);
-    const dx = Math.sin(rotation);
-    const dz = Math.cos(rotation);
-    mesh.position.set(x + dx * 0.85, y, z + dz * 0.85);
-    mesh.rotation.y = rotation;
-    mesh.scale.set(scale * 0.9, scale * 0.9, scale * 1.15);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = rotation - Math.PI / 2;
+    mesh.scale.setScalar(scale);
     this.scene.add(mesh);
 
-    this.streaks.push({
-      mesh,
-      mat,
-      life: 0.13,
-      maxLife: 0.13,
-      speed: 7.5,
-      dirX: dx,
-      dirZ: dz,
-    });
+    this.streaks.push({ mesh, life: 0.14, maxLife: 0.14 });
   }
 
   public spawnImpactRing(
@@ -90,29 +96,75 @@ export class EffectsManager {
   ): void {
     const mat = new THREE.MeshBasicMaterial({
       color,
-      side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
       depthWrite: false,
     });
+    const inkMat = new THREE.MeshBasicMaterial({
+      color: 0x11151c,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const inkMesh = new THREE.Mesh(this.inkRingGeo, inkMat);
     const mesh = new THREE.Mesh(this.ringGeo, mat);
+
+    inkMesh.position.set(x, y - 0.005, z);
     mesh.position.set(x, y, z);
     if (!vertical) {
+      inkMesh.rotation.x = -Math.PI / 2;
       mesh.rotation.x = -Math.PI / 2;
-    } else {
-      mesh.rotation.y = Math.random() * Math.PI;
     }
+    inkMesh.scale.setScalar(startScale);
     mesh.scale.setScalar(startScale);
+
+    this.scene.add(inkMesh);
     this.scene.add(mesh);
 
     this.rings.push({
       mesh,
-      mat,
+      inkMesh,
       life: duration,
       maxLife: duration,
       startScale,
       endScale,
     });
+  }
+
+  public spawnDustPuff(x: number, z: number, count = 6, spread = 0.35): void {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xf8f4ec,
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const mesh = new THREE.Mesh(this.dustGeo, mat);
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * spread;
+      mesh.position.set(x + Math.cos(a) * r, 0.22 + Math.random() * 0.14, z + Math.sin(a) * r);
+      const sc = 0.7 + Math.random() * 0.75;
+      mesh.scale.setScalar(sc);
+      this.scene.add(mesh);
+
+      const spd = 1.4 + Math.random() * 2.4;
+      const maxLife = 0.28 + Math.random() * 0.16;
+      this.particles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy: 1.2 + Math.random() * 1.4,
+        vz: Math.sin(a) * spd,
+        life: maxLife,
+        maxLife,
+        startScale: sc,
+        gravity: 2.5,
+        spin: (Math.random() - 0.5) * 4,
+        isDust: true,
+      });
+    }
   }
 
   public spawnSparks(
@@ -126,110 +178,134 @@ export class EffectsManager {
     scale = 1.0,
   ): void {
     for (let i = 0; i < count; i++) {
+      const useStar = i % 3 === 0;
       const mat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
         opacity: 1,
+        side: THREE.DoubleSide,
       });
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
+      const mesh = new THREE.Mesh(useStar ? this.starGeo : this.sparkGeo, mat);
       mesh.position.set(x, y, z);
+      const sc = scale * (0.75 + Math.random() * 0.75);
+      mesh.scale.setScalar(sc);
+      mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      this.scene.add(mesh);
 
       const angle = Math.random() * Math.PI * 2;
       const speed = speedMin + Math.random() * (speedMax - speedMin);
-      const vx = Math.cos(angle) * speed;
-      const vz = Math.sin(angle) * speed;
-      const vy = 2.0 + Math.random() * (speedMax * 0.48);
+      const vy = 2.6 + Math.random() * 5.2;
+      const maxLife = 0.18 + Math.random() * 0.18;
 
-      mesh.scale.setScalar(scale * (0.65 + Math.random() * 0.7));
-      mesh.lookAt(x + vx, y + vy, z + vz);
-      this.scene.add(mesh);
-
-      const maxLife = 0.2 + Math.random() * 0.26;
-      this.sparks.push({ mesh, vx, vy, vz, life: maxLife, maxLife, scale });
+      this.particles.push({
+        mesh,
+        vx: Math.cos(angle) * speed,
+        vy,
+        vz: Math.sin(angle) * speed,
+        life: maxLife,
+        maxLife,
+        startScale: sc,
+        gravity: 16.0,
+        spin: (Math.random() - 0.5) * 14,
+      });
     }
   }
 
   public spawnPerfectParryBurst(x: number, z: number): void {
-    // Big unforgettable golden-white spark explosion + double shockwave!
-    this.spawnSparks(x, 1.05, z, 0xfef08a, 24, 6.5, 16.5, 1.35);
-    this.spawnSparks(x, 1.05, z, 0xffffff, 14, 5.0, 12.0, 1.15);
-    this.spawnImpactRing(x, 0.14, z, 0xfacc15, 0.4, 3.8, 0.36, false);
-    this.spawnImpactRing(x, 1.05, z, 0xffffff, 0.3, 2.7, 0.24, false);
+    this.spawnSparks(x, 1.1, z, 0xfde047, 26, 7.0, 17.5, 1.55);
+    this.spawnSparks(x, 1.1, z, 0xffffff, 16, 5.5, 13.0, 1.3);
+    this.spawnImpactRing(x, 0.12, z, 0xfacc15, 0.45, 4.2, 0.38, false);
+    this.spawnImpactRing(x, 1.1, z, 0xffffff, 0.3, 2.9, 0.25, false);
+    this.spawnDustPuff(x, z, 8, 0.45);
   }
 
   public spawnParryBurst(x: number, z: number): void {
-    this.spawnSparks(x, 1.0, z, 0x7dd3fc, 14, 4.5, 11.0, 1.05);
-    this.spawnImpactRing(x, 0.14, z, 0x38bdf8, 0.35, 2.3, 0.24, false);
+    this.spawnSparks(x, 1.05, z, 0x38bdf8, 16, 4.8, 11.5, 1.2);
+    this.spawnSparks(x, 1.05, z, 0xffffff, 8, 3.5, 8.5, 0.95);
+    this.spawnImpactRing(x, 0.12, z, 0x38bdf8, 0.35, 2.5, 0.24, false);
   }
 
   public spawnPunchImpact(x: number, z: number, strength: 'light' | 'finisher' | 'heavy' | 'counter'): void {
     if (strength === 'counter') {
-      this.spawnSparks(x, 1.05, z, 0xfde047, 26, 7.0, 17.0, 1.4);
-      this.spawnSparks(x, 1.05, z, 0xfb923c, 12, 5.0, 13.0, 1.2);
-      this.spawnImpactRing(x, 0.14, z, 0xf97316, 0.5, 4.1, 0.34, false);
-      this.spawnImpactRing(x, 1.05, z, 0xffffff, 0.3, 2.4, 0.22, false);
+      this.spawnSparks(x, 1.1, z, 0xfde047, 28, 7.5, 18.0, 1.55);
+      this.spawnSparks(x, 1.1, z, 0xfb923c, 14, 5.5, 13.5, 1.3);
+      this.spawnImpactRing(x, 0.12, z, 0xf97316, 0.5, 4.3, 0.36, false);
+      this.spawnImpactRing(x, 1.1, z, 0xffffff, 0.3, 2.6, 0.24, false);
+      this.spawnDustPuff(x, z, 9, 0.5);
     } else if (strength === 'heavy') {
-      this.spawnSparks(x, 1.0, z, 0xfb923c, 16, 5.0, 12.5, 1.2);
-      this.spawnImpactRing(x, 0.14, z, 0xfb923c, 0.35, 2.8, 0.26, false);
+      this.spawnSparks(x, 1.05, z, 0xfb923c, 18, 5.2, 13.0, 1.3);
+      this.spawnSparks(x, 1.05, z, 0xfde047, 10, 4.0, 9.5, 1.05);
+      this.spawnImpactRing(x, 0.12, z, 0xfb923c, 0.35, 3.0, 0.27, false);
+      this.spawnDustPuff(x, z, 6, 0.35);
     } else if (strength === 'finisher') {
-      this.spawnSparks(x, 1.0, z, 0xffd166, 12, 4.5, 10.5, 1.05);
-      this.spawnImpactRing(x, 0.14, z, 0xffd166, 0.3, 2.1, 0.22, false);
+      this.spawnSparks(x, 1.05, z, 0xffd166, 14, 4.8, 11.0, 1.15);
+      this.spawnImpactRing(x, 0.12, z, 0xffd166, 0.3, 2.2, 0.22, false);
     } else {
-      this.spawnSparks(x, 1.0, z, 0xffffff, 8, 3.5, 8.5, 0.85);
-      this.spawnImpactRing(x, 1.0, z, 0xffffff, 0.25, 1.35, 0.16, false);
+      this.spawnSparks(x, 1.02, z, 0xffffff, 9, 3.8, 9.0, 0.95);
+      this.spawnSparks(x, 1.02, z, 0xfde047, 5, 3.0, 7.5, 0.85);
+      this.spawnImpactRing(x, 0.12, z, 0xffffff, 0.25, 1.45, 0.16, false);
     }
   }
 
   public update(dt: number): void {
-    // Sparks
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const s = this.sparks[i];
-      s.life -= dt;
-      if (s.life <= 0) {
-        this.scene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
-        this.sparks.splice(i, 1);
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
         continue;
       }
-      s.vy -= 18 * dt;
-      s.mesh.position.x += s.vx * dt;
-      s.mesh.position.y = Math.max(0.05, s.mesh.position.y + s.vy * dt);
-      s.mesh.position.z += s.vz * dt;
-      const t = s.life / s.maxLife;
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = t;
-      s.mesh.scale.setScalar(s.scale * (0.3 + t * 0.7));
+      p.vy -= p.gravity * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.06, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.z += p.spin * dt;
+      p.mesh.rotation.y += p.spin * 0.6 * dt;
+
+      const t = p.life / p.maxLife;
+      if (p.isDust) {
+        p.mesh.scale.setScalar(p.startScale * (1 + (1 - t) * 0.85));
+        (p.mesh.material as THREE.MeshStandardMaterial).opacity = t * 0.78;
+      } else {
+        p.mesh.scale.setScalar(p.startScale * (0.25 + t * 0.75));
+        (p.mesh.material as THREE.MeshBasicMaterial).opacity = t;
+      }
     }
 
-    // Impact rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;
       if (r.life <= 0) {
         this.scene.remove(r.mesh);
-        r.mat.dispose();
+        this.scene.remove(r.inkMesh);
+        (r.mesh.material as THREE.Material).dispose();
+        (r.inkMesh.material as THREE.Material).dispose();
         this.rings.splice(i, 1);
         continue;
       }
       const p = 1 - r.life / r.maxLife;
-      const ease = 1 - Math.pow(1 - p, 3);
-      r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * ease);
-      r.mat.opacity = (1 - p) * 0.9;
+      const eased = 1 - Math.pow(1 - p, 2.2);
+      const s = r.startScale + (r.endScale - r.startScale) * eased;
+      r.mesh.scale.setScalar(s);
+      r.inkMesh.scale.setScalar(s);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.95;
+      (r.inkMesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.8;
     }
 
-    // Punch streaks
     for (let i = this.streaks.length - 1; i >= 0; i--) {
-      const st = this.streaks[i];
-      st.life -= dt;
-      if (st.life <= 0) {
-        this.scene.remove(st.mesh);
-        st.mat.dispose();
+      const s = this.streaks[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        (s.mesh.material as THREE.Material).dispose();
         this.streaks.splice(i, 1);
         continue;
       }
-      const p = 1 - st.life / st.maxLife;
-      st.mesh.position.x += st.dirX * st.speed * dt;
-      st.mesh.position.z += st.dirZ * st.speed * dt;
-      st.mat.opacity = (1 - p) * 0.72;
+      const t = s.life / s.maxLife;
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.9;
+      s.mesh.scale.multiplyScalar(1 + dt * 2.8);
     }
   }
 }
