@@ -111,8 +111,8 @@ export class SpaceEnvironment {
         { pos: [28, -3.5, -22], scale: 1.55 },
         { pos: [-34, 4.5, -46], scale: 2.35 },
         { pos: [38, 2.5, -48], scale: 2.05 },
-        { pos: [-21, -9.5, 13], scale: 1.4 },
-        { pos: [24, -8.5, 15], scale: 1.3 },
+        { pos: [-24, -14, -18], scale: 1.4 },
+        { pos: [26, -14, -18], scale: 1.3 },
         { pos: [3, -11.5, -32], scale: 2.15 },
         { pos: [-11, 8.5, -56], scale: 1.65 },
       ];
