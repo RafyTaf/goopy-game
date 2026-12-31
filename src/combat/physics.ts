@@ -25,7 +25,11 @@ export function resolveArenaCollision(pos: { x: number; z: number }, radius: num
     }
   }
 
-  const maxR = CONFIG.arena.radius - radius;
+  // Open floating space platform: no invisible outer wall (crossing the edge triggers space ring-out!)
+}
+
+export function clampToArena(pos: { x: number; z: number }, margin: number): void {
+  const maxR = Math.max(1, CONFIG.arena.radius - margin);
   const rSq = pos.x * pos.x + pos.z * pos.z;
   if (rSq > maxR * maxR) {
     const r = Math.sqrt(rSq);

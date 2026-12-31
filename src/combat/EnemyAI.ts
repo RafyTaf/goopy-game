@@ -1,6 +1,6 @@
 import { CONFIG, type HandSide } from '../config';
 import type { CombatState, EntityVisualState, Vec2 } from './types';
-import { lerpAngle, resolveArenaCollision } from './physics';
+import { clampToArena, lerpAngle, resolveArenaCollision } from './physics';
 
 type Pattern = (typeof CONFIG.enemy.patterns)[number];
 type PatternStep = Pattern['steps'][number];
@@ -61,8 +61,9 @@ export class EnemyAI {
     const dist =
       CONFIG.waves.spawnMinDist +
       Math.random() * (CONFIG.waves.spawnMaxDist - CONFIG.waves.spawnMinDist);
-    this.x = Math.max(-11, Math.min(11, aroundPlayer.x + Math.sin(angle) * dist));
-    this.z = Math.max(-11, Math.min(11, aroundPlayer.z + Math.cos(angle) * dist));
+    this.x = aroundPlayer.x + Math.sin(angle) * dist;
+    this.z = aroundPlayer.z + Math.cos(angle) * dist;
+    clampToArena(this, CONFIG.arena.spawnEdgeMargin);
     resolveArenaCollision(this, CONFIG.enemy.radius);
 
     this.vx = 0;
@@ -91,6 +92,21 @@ export class EnemyAI {
 
   public isDead(): boolean {
     return this.state === 'dead';
+  }
+
+  public forceRingOutKill(events: EnemyEvents): void {
+    if (this.state === 'dead') return;
+    this.hp = 0;
+    this.isCounterVulnerable = false;
+    this.activePattern = null;
+    this.currentStep = null;
+    this.vx = 0;
+    this.vz = 0;
+    this.kbVx = 0;
+    this.kbVz = 0;
+    this.enterState('dead', CONFIG.enemy.respawnDelay);
+    this.respawnTimer = CONFIG.enemy.respawnDelay;
+    events.onDeath?.({ x: this.x, z: this.z });
   }
 
   public readyToRespawn(): boolean {
@@ -287,8 +303,8 @@ export class EnemyAI {
       this.guard = Math.max(0, this.guard - CONFIG.enemy.guardRegenPerSec * dt);
     }
 
-    this.kbVx *= Math.exp(-10 * dt);
-    this.kbVz *= Math.exp(-10 * dt);
+    this.kbVx *= Math.exp(-6.5 * dt);
+    this.kbVz *= Math.exp(-6.5 * dt);
 
     if (this.state === 'dead') {
       this.stateTimer += dt;
@@ -346,6 +362,22 @@ export class EnemyAI {
           desiredVz = tz * CONFIG.enemy.strafeSpeed * (hasAttackToken ? 1.0 : 0.85);
         }
 
+        // Edge awareness: steer back toward platform center so AI doesn't walk off on its own
+        const rFromCenter = Math.hypot(this.x, this.z);
+        const safeR = CONFIG.arena.radius - CONFIG.arena.enemyEdgeAvoidMargin;
+        if (rFromCenter > safeR) {
+          const outX = this.x / rFromCenter;
+          const outZ = this.z / rFromCenter;
+          const outwardDot = desiredVx * outX + desiredVz * outZ;
+          if (outwardDot > 0) {
+            desiredVx -= outX * outwardDot;
+            desiredVz -= outZ * outwardDot;
+          }
+          const pull = Math.min(1, (rFromCenter - safeR) / CONFIG.arena.enemyEdgeAvoidMargin);
+          desiredVx -= outX * CONFIG.enemy.moveSpeed * (0.65 + pull * 0.85);
+          desiredVz -= outZ * CONFIG.enemy.moveSpeed * (0.65 + pull * 0.85);
+        }
+
         const blend = 1 - Math.exp(-CONFIG.enemy.acceleration * dt);
         this.vx += (desiredVx - this.vx) * blend;
         this.vz += (desiredVz - this.vz) * blend;
@@ -398,8 +430,21 @@ export class EnemyAI {
         const step = this.currentStep!;
         const fwdX = Math.sin(this.rotation);
         const fwdZ = Math.cos(this.rotation);
-        this.vx = fwdX * step.lungeSpeed;
-        this.vz = fwdZ * step.lungeSpeed;
+        let lungeVx = fwdX * step.lungeSpeed;
+        let lungeVz = fwdZ * step.lungeSpeed;
+        // Avoid self-lunging off the platform edge (knockback from Goopy can still push them off!)
+        const rNow = Math.hypot(this.x, this.z);
+        if (rNow > CONFIG.arena.radius - 2.1) {
+          const ox = this.x / rNow;
+          const oz = this.z / rNow;
+          const outDot = lungeVx * ox + lungeVz * oz;
+          if (outDot > 0) {
+            lungeVx -= ox * outDot * 0.92;
+            lungeVz -= oz * outDot * 0.92;
+          }
+        }
+        this.vx = lungeVx;
+        this.vz = lungeVz;
 
         if (this.stateTimer >= step.active) {
           this.enterState('attack_recovery', step.recovery);

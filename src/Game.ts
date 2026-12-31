@@ -5,7 +5,8 @@ import { InputManager } from './input/InputManager';
 import { PlayerController } from './combat/PlayerController';
 import { EnemyAI, type EnemyEvents } from './combat/EnemyAI';
 import { isHitInArc, resolveEntitySeparation } from './combat/physics';
-import { buildArena } from './visuals/Arena';
+import { buildArena, type ArenaController } from './visuals/Arena';
+import { SpaceRingOutManager } from './combat/SpaceRingOut';
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
@@ -34,6 +35,8 @@ export class Game {
   private wave = 1;
   private betweenWaveTimer = 0;
 
+  private arena: ArenaController;
+  private ringOut = new SpaceRingOutManager();
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
 
@@ -100,10 +103,10 @@ export class Game {
       CONFIG.camera.fov,
       window.innerWidth / window.innerHeight,
       0.5,
-      100,
+      260,
     );
 
-    buildArena(this.scene);
+    this.arena = buildArena(this.scene);
 
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
     this.playerRig = new GltfCharacterVisual(this.scene, {
@@ -181,6 +184,7 @@ export class Game {
     this.enemies = [];
     this.lockedEnemyId = null;
     this.parriedEnemyId = null;
+    this.ringOut.clearPrefix('enemy:');
   }
 
   public spawnWave(waveNum: number, announce = true): void {
@@ -304,6 +308,9 @@ export class Game {
   }
 
   private restart(): void {
+    this.ringOut.clear();
+    this.playerRig.root.visible = true;
+    this.playerRig.root.rotation.set(0, 0, 0);
     this.player.reset();
     this.kills = 0;
     this.perfectParries = 0;
@@ -400,8 +407,17 @@ export class Game {
     const targetPos = primaryTarget ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z } : null;
     const anyCounterVuln = parriedSlot !== null || living.some((e) => e.ai.isCounterVulnerable);
 
-    // 1. Update Player
-    this.player.update(
+    // 0. Update Space Ring-Out zero-G drift & player ring-out death delay
+    this.ringOut.update(dt);
+    const playerDrift = this.ringOut.getEntry('player');
+    if (playerDrift && !playerDrift.deathTriggered && playerDrift.elapsed >= CONFIG.arena.playerRingOutDeathDelay) {
+      playerDrift.deathTriggered = true;
+      this.player.forceRingOutDeath();
+      this.deathOverlay.classList.remove('hidden');
+    }
+
+    // 1. Update Player (frozen once floating off into space)
+    if (!playerDrift) this.player.update(
       dt,
       this.gameTime,
       frame,
@@ -536,6 +552,27 @@ export class Game {
           livingNow[j].ai,
           CONFIG.enemy.radius * 1.12,
         );
+      }
+    }
+
+    // 4b. Space Ring-Out checks (player & enemies crossing the floating platform edge!)
+    if (!this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
+      this.ringOut.startDrift('player', this.player.x, this.player.z, this.player.vx, this.player.vz, this.player.rotation);
+      this.audio.playRingOut();
+      this.effects.spawnSparks(this.player.x, 0.5, this.player.z, 0x38bdf8, 16, 3, 9, 1.0);
+      this.showCallout('LOST IN SPACE!', '#38bdf8', true);
+    }
+
+    for (const slot of livingNow) {
+      const key = 'enemy:' + slot.id;
+      if (!this.ringOut.isDrifting(key) && SpaceRingOutManager.isPastEdge(slot.ai.x, slot.ai.z)) {
+        this.ringOut.startDrift(key, slot.ai.x, slot.ai.z, slot.ai.vx, slot.ai.vz, slot.ai.rotation);
+        this.audio.playRingOut();
+        this.effects.spawnSparks(slot.ai.x, 0.6, slot.ai.z, 0x38bdf8, 18, 4, 10, 1.1);
+        slot.ai.forceRingOutKill(makeEnemyEvents());
+        if (this.getLivingEnemies().length > 0) {
+          this.showCallout('RING OUT!', '#38bdf8', true);
+        }
       }
     }
 
@@ -772,10 +809,20 @@ export class Game {
       }
     }
 
-    // 8. Update visuals & fist motion trails
+    // 8. Update visuals, space ring-out drift transforms & fist motion trails
+    const edgeDanger =
+      this.ringOut.isDrifting('player') || this.player.isDead()
+        ? 0
+        : SpaceRingOutManager.getEdgeDanger(this.player.x, this.player.z);
+    this.arena.setPlayerEdgeDanger(edgeDanger, this.player.x, this.player.z);
+
     this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), dt);
+    if (!this.ringOut.applyToRoot('player', this.playerRig.root, this.gameTime)) {
+      SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
+    }
     for (const slot of this.enemies) {
       slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
+      this.ringOut.applyToRoot('enemy:' + slot.id, slot.rig.root, this.gameTime);
     }
 
     // Crisp fist smear trail during player attack_active!
@@ -813,16 +860,18 @@ export class Game {
 
     this.effects.update(dt);
 
-    // 9. Update screen hit/low-HP feedback, camera & HUD
+    // 9. Update screen hit/low-HP feedback, camera, space arena animation & HUD
     this.updateScreenFeedback(rawDt);
     this.updateCamera(rawDt);
+    this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.updateHUD();
     this.renderer.render(this.scene, this.camera);
   }
 
   private updateCamera(rawDt: number): void {
-    let targetX = this.player.x;
-    let targetZ = this.player.z;
+    const pDrift = this.ringOut.getEntry('player');
+    let targetX = pDrift ? this.player.x * 0.65 + pDrift.x * 0.35 : this.player.x;
+    let targetZ = pDrift ? this.player.z * 0.65 + pDrift.z * 0.35 : this.player.z;
     let extraPullback = 0;
 
     const locked = this.getLockedEnemy();

@@ -13,7 +13,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #9bd7f2;
+  background: #0a051a;
   font-family: 'Fredoka', 'Nunito', 'Trebuchet MS', -apple-system, BlinkMacSystemFont, sans-serif;
   color: #11151c;
   touch-action: none;
@@ -50,7 +50,7 @@ body {
   border: 3px solid #11151c;
   border-radius: 14px;
   padding: 7px 10px 8px;
-  box-shadow: 0 4px 0 #11151c;
+  box-shadow: 0 4px 0 #090d16, 0 0 0 1.5px rgba(148, 163, 184, 0.28);
 }
 
 .bar-group.right {

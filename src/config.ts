@@ -7,11 +7,20 @@
 export const CONFIG = {
   arena: {
     radius: 15,
+    edgeWarningMargin: 2.6,
+    enemyEdgeAvoidMargin: 2.0,
+    spawnEdgeMargin: 3.2,
+    ringOutGrace: 0.2,
+    driftOutwardSpeed: 3.4,
+    driftVerticalSpeed: -0.55,
+    driftTumbleSpeed: 2.4,
+    driftDuration: 2.4,
+    playerRingOutDeathDelay: 1.15,
     obstacles: [
-      { x: -5.8, z: -4.8, radius: 1.15, height: 2.2 },
-      { x: 6.0, z: -4.5, radius: 1.15, height: 2.2 },
-      { x: -5.5, z: 5.2, radius: 1.15, height: 2.2 },
-      { x: 5.8, z: 5.0, radius: 1.15, height: 2.2 },
+      { x: -5.8, z: -4.8, radius: 1.05, height: 2.3 },
+      { x: 6.0, z: -4.5, radius: 1.05, height: 2.3 },
+      { x: -5.5, z: 5.2, radius: 1.05, height: 2.3 },
+      { x: 5.8, z: 5.0, radius: 1.05, height: 2.3 },
     ],
   },
 

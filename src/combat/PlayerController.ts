@@ -97,6 +97,19 @@ export class PlayerController {
     return this.state === 'dead';
   }
 
+  public forceRingOutDeath(): void {
+    if (this.state === 'dead') return;
+    this.hp = 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.kbVx = 0;
+    this.kbVz = 0;
+    this.currentAttack = null;
+    this.state = 'dead';
+    this.stateTimer = 0;
+    this.stateDuration = 999;
+  }
+
   public isInvulnerable(): boolean {
     return this.state === 'dodge' && this.stateTimer < CONFIG.player.dodge.iFrameDuration;
   }
