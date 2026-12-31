@@ -854,14 +854,18 @@ export class Game {
     const shakeZ = (Math.random() * 2 - 1) * this.shakeAmp;
 
     const dist = CONFIG.camera.distance + extraPullback - this.zoomBoost;
-    const height = CONFIG.camera.height + extraPullback * 0.55 - this.zoomBoost * 0.85;
+    const height = CONFIG.camera.height + extraPullback * 0.46 - this.zoomBoost * 0.52;
 
     this.camera.position.set(
       this.camTarget.x + this.camJoltX + shakeX,
       height + shakeY,
       this.camTarget.z + dist + this.camJoltZ + shakeZ,
     );
-    this.camera.lookAt(this.camTarget.x + this.camJoltX * 0.45, 1.0, this.camTarget.z + this.camJoltZ * 0.45);
+    this.camera.lookAt(
+      this.camTarget.x + this.camJoltX * 0.45,
+      CONFIG.camera.lookAtY,
+      this.camTarget.z + this.camJoltZ * 0.45,
+    );
   }
 
   private updateScreenFeedback(rawDt: number): void {

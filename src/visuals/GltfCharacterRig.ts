@@ -56,6 +56,8 @@ export class GltfCharacterVisual implements CharacterVisual {
   private animTime = 0;
   private oneShotTimer = 0;
   private prevState: CombatState = 'idle';
+  private prevAttackName: string | null = null;
+  private prevStateProgress = 0;
   private blockHoldDelay = 0;
 
   constructor(scene: THREE.Scene, opts: GltfCharacterOptions) {
@@ -221,9 +223,10 @@ export class GltfCharacterVisual implements CharacterVisual {
           this.actions.set(clip.name, action);
         }
 
+        this.playClip('Idle', { loop: true, fade: 0.0 });
+        this.mixer.update(0);
         this.fallback.root.visible = false;
         this.loaded = true;
-        this.playClip('Idle', { loop: true, fade: 0.0 });
       })
       .catch((err) => {
         console.warn('[GltfCharacterVisual] Failed to load ' + url + ', using fallback rig:', err);
@@ -239,17 +242,17 @@ export class GltfCharacterVisual implements CharacterVisual {
     if (!this.loaded) return;
     if (this.role === 'player') {
       if (event === 'perfect_parry') {
-        this.oneShotTimer = 0.38;
-        this.playClip('Perfect_Parry', { loop: false, fade: 0.04, forceRestart: true });
+        this.oneShotTimer = 0.36;
+        this.playClip('Perfect_Parry', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: true });
       } else if (event === 'parry') {
-        this.oneShotTimer = 0.28;
-        this.playClip('Parry', { loop: false, fade: 0.04, forceRestart: true });
+        this.oneShotTimer = 0.26;
+        this.playClip('Parry', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: true });
       } else if (event === 'block_hit') {
-        this.oneShotTimer = 0.22;
-        this.playClip('Block_Hit', { loop: false, fade: 0.03, forceRestart: true });
+        this.oneShotTimer = 0.20;
+        this.playClip('Block_Hit', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: true });
       } else if (event === 'victory') {
-        this.oneShotTimer = 0.85;
-        this.playClip('Victory', { loop: false, fade: 0.08, forceRestart: true });
+        this.oneShotTimer = 0.90;
+        this.playClip('Victory', { loop: false, fade: 0.06, timeScale: 1.0, forceRestart: true });
       }
     } else {
       if (event === 'deflect_shove') {
@@ -296,13 +299,17 @@ export class GltfCharacterVisual implements CharacterVisual {
   private selectPlayerClip(state: EntityVisualState, dt: number): void {
     if (state.state === 'dead') {
       this.oneShotTimer = 0;
-      this.playClip('Death', { loop: false, fade: 0.08, clamp: true });
+      this.playClip('Death', { loop: false, fade: 0.05, clamp: true });
       return;
     }
 
     if (
       this.oneShotTimer > 0 &&
-      (state.state === 'attack_windup' || state.state === 'attack_active' || state.state === 'dodge')
+      (state.state === 'attack_windup' ||
+        state.state === 'attack_active' ||
+        state.state === 'dodge' ||
+        state.state === 'hitstun' ||
+        state.state === 'stagger')
     ) {
       this.oneShotTimer = 0;
     }
@@ -313,38 +320,49 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
     if (state.state === 'stagger') {
-      this.playClip('Stagger', { loop: true, fade: 0.08 });
+      this.playClip('Stagger', { loop: true, fade: 0.06 });
       return;
     }
 
     if (state.state === 'hitstun') {
-      this.playClip('Hit_React', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'hitstun' });
+      this.playClip('Hit_React', {
+        loop: false,
+        fade: 0.03,
+        timeScale: 1.0,
+        forceRestart: this.prevState !== 'hitstun' || state.stateProgress < this.prevStateProgress,
+      });
       return;
     }
 
     if (state.state === 'dodge') {
+      // 10f (0.333s) clip scaled to match 0.27s dodge duration cleanly
       this.playClip('Dodge_Roll', {
         loop: false,
-        fade: 0.04,
-        timeScale: 1.15,
-        forceRestart: this.prevState !== 'dodge',
+        fade: 0.03,
+        timeScale: 1.22,
+        forceRestart: this.prevState !== 'dodge' || state.stateProgress < this.prevStateProgress,
       });
       return;
     }
 
     if (state.state === 'parry_active') {
-      this.playClip('Parry', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'parry_active' });
+      this.playClip('Parry', {
+        loop: false,
+        fade: 0.03,
+        timeScale: 1.0,
+        forceRestart: this.prevState !== 'parry_active',
+      });
       return;
     }
 
     if (state.state === 'block') {
       if (this.prevState !== 'block') {
-        this.blockHoldDelay = 0.14;
-        this.playClip('Block_Start', { loop: false, fade: 0.05, clamp: true });
+        this.blockHoldDelay = 0.15;
+        this.playClip('Block_Start', { loop: false, fade: 0.04, clamp: true });
       } else {
         this.blockHoldDelay -= dt;
         if (this.blockHoldDelay <= 0) {
-          this.playClip('Block_Hold', { loop: true, fade: 0.08 });
+          this.playClip('Block_Hold', { loop: true, fade: 0.07 });
         }
       }
       return;
@@ -360,26 +378,31 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.prevState === 'attack_recovery';
 
     if (isAttacking) {
-      const name = state.attackName;
+      const name = state.attackName ?? 'JAB';
+      const newAttack =
+        !wasAttacking ||
+        name !== this.prevAttackName ||
+        (state.state === 'attack_windup' && this.prevState !== 'attack_windup');
+
       if (name === 'HAYMAKER') {
         if (state.state === 'attack_windup') {
-          this.playClip('Heavy_Charge', { loop: true, fade: 0.06, timeScale: 1.25 });
+          this.playClip('Heavy_Charge', { loop: true, fade: 0.05, timeScale: 1.0 });
         } else {
           this.playClip('Heavy_Release', {
             loop: false,
-            fade: 0.04,
-            timeScale: 1.2,
-            forceRestart: this.prevState === 'attack_windup',
+            fade: 0.03,
+            timeScale: 1.0,
+            forceRestart: this.prevState === 'attack_windup' || newAttack,
           });
         }
       } else if (name === 'COUNTER') {
-        this.playClip('Counter_Finisher', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+        this.playClip('Counter_Finisher', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: newAttack });
       } else if (name === 'HOOK') {
-        this.playClip('Hook', { loop: false, fade: 0.05, timeScale: 1.05, forceRestart: !wasAttacking });
+        this.playClip('Hook', { loop: false, fade: 0.04, timeScale: 1.0, forceRestart: newAttack });
       } else if (name === 'CROSS') {
-        this.playClip('Cross', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+        this.playClip('Cross', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: newAttack });
       } else {
-        this.playClip('Jab', { loop: false, fade: 0.04, timeScale: 1.1, forceRestart: !wasAttacking });
+        this.playClip('Jab', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: newAttack });
       }
       return;
     }
@@ -393,19 +416,22 @@ export class GltfCharacterVisual implements CharacterVisual {
         const rightZ = -Math.sin(state.rotation);
         const fwd = state.vx * fwdX + state.vz * fwdZ;
         const side = state.vx * rightX + state.vz * rightZ;
+        const strafeRate = THREE.MathUtils.clamp(speed / 6.2, 0.65, 1.35);
         if (Math.abs(side) > Math.abs(fwd) * 0.85) {
-          this.playClip(side > 0 ? 'Strafe_R' : 'Strafe_L', { loop: true, fade: 0.09, timeScale: 1.1 });
+          this.playClip(side > 0 ? 'Strafe_R' : 'Strafe_L', { loop: true, fade: 0.11, timeScale: strafeRate });
           return;
         }
         if (fwd < -0.5) {
-          this.playClip('Strafe_Back', { loop: true, fade: 0.09, timeScale: 1.1 });
+          this.playClip('Strafe_Back', { loop: true, fade: 0.11, timeScale: strafeRate });
           return;
         }
       }
-      if (speed > 5.0) {
-        this.playClip('Run', { loop: true, fade: 0.09, timeScale: 1.15 });
+      if (speed > 4.6) {
+        const runRate = THREE.MathUtils.clamp(speed / 7.4, 0.72, 1.35);
+        this.playClip('Run', { loop: true, fade: 0.11, timeScale: runRate });
       } else {
-        this.playClip('Walk', { loop: true, fade: 0.1, timeScale: 1.05 });
+        const walkRate = THREE.MathUtils.clamp(speed / 4.2, 0.55, 1.30);
+        this.playClip('Walk', { loop: true, fade: 0.12, timeScale: walkRate });
       }
       return;
     }
@@ -528,6 +554,8 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.selectEnemyClip(state, dt);
     }
     this.prevState = state.state;
+    this.prevAttackName = state.attackName;
+    this.prevStateProgress = state.stateProgress;
 
     if (this.mixer) {
       this.mixer.update(dt);
@@ -538,10 +566,12 @@ export class GltfCharacterVisual implements CharacterVisual {
     let sz = 1;
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer -= dt;
-      sx = 1.1;
-      sy = 0.9;
-      sz = 1.1;
-    } else if (state.state === 'attack_active') {
+      const t = Math.max(0, this.hitFlashTimer / 0.12);
+      const bump = this.role === 'player' ? 0.05 * t : 0.10 * t;
+      sx = 1 + bump;
+      sy = 1 - bump;
+      sz = 1 + bump;
+    } else if (this.role === 'enemy' && state.state === 'attack_active') {
       sx = 0.95;
       sy = 0.96;
       sz = 1.1;

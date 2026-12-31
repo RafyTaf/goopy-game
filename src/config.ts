@@ -16,14 +16,15 @@ export const CONFIG = {
   },
 
   camera: {
-    // Closer, lower-angle ~36.5° pitch for a punchy 2.5D feel
-    distance: 9.2,
-    height: 6.8, // atan2(6.8, 9.2) ≈ 36.5°
-    fov: 46,
-    followDamping: 8.5,
-    lockOnMidpointBias: 0.42, // how much camera shifts toward enemy when locked on
-    lockOnDistanceScale: 0.28, // gently pulls back when locked fighters spread apart
-    perfectParryZoom: 1.12,
+    // Lower, closer ~25° pitch (lookAtY=1.05) for a heroic 2.5D action camera
+    distance: 8.6,
+    height: 5.05, // atan2(5.05 - 1.05, 8.6) ≈ 24.9° pitch
+    lookAtY: 1.05,
+    fov: 42,
+    followDamping: 9.0,
+    lockOnMidpointBias: 0.40, // how much camera shifts toward enemy when locked on
+    lockOnDistanceScale: 0.30, // gently pulls back when locked fighters spread apart
+    perfectParryZoom: 0.95,
     shakeDecay: 14.0,
   },
 
