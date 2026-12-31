@@ -336,9 +336,9 @@ export class SpaceEnvironment {
     }
 
     this.ufoAngle += dt * 0.11;
-    const ux = Math.sin(this.ufoAngle) * 26;
-    const uz = -32 + Math.cos(this.ufoAngle) * 8;
-    const uy = 0.5 + Math.sin(time * 1.3) * 1.4;
+    const ux = Math.sin(this.ufoAngle) * 32;
+    const uz = -46 + Math.cos(this.ufoAngle) * 9;
+    const uy = 6.5 + Math.sin(time * 1.3) * 1.6;
     this.ufoGroup.position.set(ux, uy, uz);
     this.ufoGroup.rotation.y = this.ufoAngle + Math.PI * 0.5;
     this.ufoGroup.rotation.z = Math.sin(time * 1.6) * 0.12;

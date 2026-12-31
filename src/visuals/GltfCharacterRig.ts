@@ -181,7 +181,20 @@ export class GltfCharacterVisual implements CharacterVisual {
         const model = cloneSkinned(gltf.scene) as THREE.Group;
         model.scale.setScalar(this.modelScale);
 
+        const studioJunk: THREE.Object3D[] = [];
         model.traverse((obj) => {
+          const lowerName = obj.name.toLowerCase();
+          if (
+            lowerName.includes('studio_') ||
+            lowerName === 'studio' ||
+            lowerName.includes('backdrop') ||
+            lowerName.includes('groundplane') ||
+            (obj as THREE.Light).isLight ||
+            (obj as THREE.Camera).isCamera
+          ) {
+            studioJunk.push(obj);
+            return;
+          }
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
             const isOutline = m.name.toLowerCase().includes('outline');
@@ -215,6 +228,9 @@ export class GltfCharacterVisual implements CharacterVisual {
           if (obj.name === 'hand_socket.R' || obj.name === 'hand_socketR') this.rightSocket = obj;
         });
 
+        for (const junk of studioJunk) {
+          junk.removeFromParent();
+        }
         this.modelGroup.add(model);
         this.mixer = new THREE.AnimationMixer(model);
 

@@ -870,9 +870,9 @@ export class Game {
 
   private updateCamera(rawDt: number): void {
     const pDrift = this.ringOut.getEntry('player');
-    let targetX = pDrift ? this.player.x * 0.65 + pDrift.x * 0.35 : this.player.x;
-    let targetZ = pDrift ? this.player.z * 0.65 + pDrift.z * 0.35 : this.player.z;
-    let extraPullback = 0;
+    let targetX = pDrift ? this.player.x * 0.45 + pDrift.x * 0.55 : this.player.x;
+    let targetZ = pDrift ? this.player.z * 0.45 + pDrift.z * 0.55 : this.player.z;
+    let extraPullback = pDrift ? Math.min(2.6, pDrift.elapsed * 2.2) : 0;
 
     const locked = this.getLockedEnemy();
     const focus = locked ?? this.getPrimaryTarget();
