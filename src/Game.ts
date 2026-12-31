@@ -52,6 +52,14 @@ export class Game {
   private camTarget = new THREE.Vector3(0, 0, 0);
   private shakeAmp = 0;
   private zoomBoost = 0;
+  private camJoltX = 0;
+  private camJoltZ = 0;
+
+  private hitFlashAlpha = 0;
+  private blockFlashAlpha = 0;
+  private lowHpVisual = 0;
+  private heartbeatTimer = 0;
+  private guardSparkTimer = 0;
 
   private kills = 0;
   private perfectParries = 0;
@@ -67,6 +75,10 @@ export class Game {
   private lockBadgeEl = document.getElementById('lock-badge')!;
   private calloutEl = document.getElementById('callout')!;
   private deathOverlay = document.getElementById('death-overlay')!;
+  private vignetteLowHpEl = document.getElementById('vignette-lowhp')!;
+  private flashHitEl = document.getElementById('flash-hit')!;
+  private flashBlockEl = document.getElementById('flash-block')!;
+  private canvasEl = document.getElementById('game-canvas')!;
   private counterPrompt = document.getElementById('counter-prompt')!;
   private calloutTimeout: number | null = null;
 
@@ -301,6 +313,13 @@ export class Game {
     this.slowMoScale = 1;
     this.shakeAmp = 0;
     this.zoomBoost = 0;
+    this.camJoltX = 0;
+    this.camJoltZ = 0;
+    this.hitFlashAlpha = 0;
+    this.blockFlashAlpha = 0;
+    this.lowHpVisual = 0;
+    this.heartbeatTimer = 0;
+    this.updateScreenFeedback(0.016);
     this.wasPlayerAttackActive = false;
     this.deathOverlay.classList.add('hidden');
     this.spawnWave(1, false);
@@ -335,10 +354,15 @@ export class Game {
 
     this.shakeAmp *= Math.exp(-CONFIG.camera.shakeDecay * rawDt);
     this.zoomBoost *= Math.exp(-5.5 * rawDt);
+    const joltDecay = Math.exp(-CONFIG.hitFeedback.cameraJoltDecay * rawDt);
+    this.camJoltX *= joltDecay;
+    this.camJoltZ *= joltDecay;
 
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDt;
+      this.updateScreenFeedback(rawDt * 0.25);
       this.updateCamera(rawDt);
+      this.updateHUD();
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -698,19 +722,39 @@ export class Game {
             const broke = this.player.onBlockHit(toPlayer);
             if (!broke) this.playerRig.triggerEvent?.('block_hit');
             this.audio.playBlock();
+            this.blockFlashAlpha = CONFIG.hitFeedback.blockFlashAlpha;
+            this.camJoltX = toPlayer.x * (CONFIG.hitFeedback.cameraJoltStrength * 0.35);
+            this.camJoltZ = toPlayer.z * (CONFIG.hitFeedback.cameraJoltStrength * 0.35);
             this.effects.spawnSparks(midX, 0.95, midZ, 0x93c5fd, 7, 3, 7, 0.8);
             this.triggerHitStop(CONFIG.feel.hitStopBlock, CONFIG.feel.shakeBlock);
             if (broke) {
+              this.hitFlashAlpha = Math.max(this.hitFlashAlpha, CONFIG.hitFeedback.hitFlashBaseAlpha);
               this.showCallout('GUARD BREAK!', '#f87171', true);
             } else {
               this.showCallout('BLOCK', '#94a3b8');
             }
           } else {
+            const heavyHit = step.unblockable || step.damage >= 24;
             this.player.takeDamage(step.damage, toPlayer, step.knockback);
+            // Fire visual, audio, camera jolt, and hit-stop synchronously on the exact damage frame!
             this.playerRig.triggerHitFlash();
-            this.audio.playPunchHit(step.unblockable ? 'heavy' : 'finisher');
-            this.effects.spawnPunchImpact(midX, midZ, step.unblockable ? 'heavy' : 'light');
-            this.triggerHitStop(CONFIG.feel.hitStopPlayerHit, CONFIG.feel.shakePlayerHit);
+            this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.001);
+            this.audio.playPlayerHurt(heavyHit);
+            this.audio.triggerMuffleDuck(CONFIG.hitFeedback.muffleDuration);
+            const dmgScale = Math.min(1, step.damage / 34);
+            this.hitFlashAlpha = Math.max(
+              this.hitFlashAlpha,
+              CONFIG.hitFeedback.hitFlashBaseAlpha +
+                (CONFIG.hitFeedback.hitFlashMaxAlpha - CONFIG.hitFeedback.hitFlashBaseAlpha) * dmgScale,
+            );
+            const jolt = CONFIG.hitFeedback.cameraJoltStrength * (heavyHit ? 1.25 : 0.88);
+            this.camJoltX = toPlayer.x * jolt;
+            this.camJoltZ = toPlayer.z * jolt;
+            this.effects.spawnPunchImpact(midX, midZ, heavyHit ? 'heavy' : 'light');
+            this.triggerHitStop(
+              heavyHit ? CONFIG.hitFeedback.playerHitStopHeavy : CONFIG.hitFeedback.playerHitStopLight,
+              CONFIG.feel.shakePlayerHit * (heavyHit ? 1.05 : 0.72),
+            );
             if (this.player.isDead()) {
               this.deathOverlay.classList.remove('hidden');
             }
@@ -752,9 +796,25 @@ export class Game {
       this.wasPlayerAttackActive = false;
     }
 
+    // Convey enemy near-guard-break directly on enemy visuals (crisp gold crack sparks >= 70% guard)
+    this.guardSparkTimer -= dt;
+    if (this.guardSparkTimer <= 0) {
+      this.guardSparkTimer = 0.34;
+      for (const slot of this.enemies) {
+        if (
+          !slot.ai.isDead() &&
+          !slot.ai.isCounterVulnerable &&
+          slot.ai.guard >= CONFIG.enemy.maxGuard * 0.7
+        ) {
+          this.effects.spawnSparks(slot.ai.x, 1.15, slot.ai.z, 0xfde047, 4, 2.2, 5.2, 0.55);
+        }
+      }
+    }
+
     this.effects.update(dt);
 
-    // 9. Update camera & HUD
+    // 9. Update screen hit/low-HP feedback, camera & HUD
+    this.updateScreenFeedback(rawDt);
     this.updateCamera(rawDt);
     this.updateHUD();
     this.renderer.render(this.scene, this.camera);
@@ -797,15 +857,78 @@ export class Game {
     const height = CONFIG.camera.height + extraPullback * 0.55 - this.zoomBoost * 0.85;
 
     this.camera.position.set(
-      this.camTarget.x + shakeX,
+      this.camTarget.x + this.camJoltX + shakeX,
       height + shakeY,
-      this.camTarget.z + dist + shakeZ,
+      this.camTarget.z + dist + this.camJoltZ + shakeZ,
     );
-    this.camera.lookAt(this.camTarget.x, 1.0, this.camTarget.z);
+    this.camera.lookAt(this.camTarget.x + this.camJoltX * 0.45, 1.0, this.camTarget.z + this.camJoltZ * 0.45);
+  }
+
+  private updateScreenFeedback(rawDt: number): void {
+    const fb = CONFIG.hitFeedback;
+    this.hitFlashAlpha *= Math.exp(-fb.hitFlashDecay * rawDt);
+    if (this.hitFlashAlpha < 0.005) this.hitFlashAlpha = 0;
+
+    this.blockFlashAlpha *= Math.exp(-fb.blockFlashDecay * rawDt);
+    if (this.blockFlashAlpha < 0.005) this.blockFlashAlpha = 0;
+
+    this.flashHitEl.style.opacity = this.hitFlashAlpha.toFixed(3);
+    this.flashBlockEl.style.opacity = this.blockFlashAlpha.toFixed(3);
+
+    // Persistent low-health vignette + heartbeat + slight desaturation (smoothly recedes when healed)
+    const hpFrac = Math.max(0, Math.min(1, this.player.hp / CONFIG.player.maxHp));
+    let targetLowHp = 0;
+    if (hpFrac < fb.lowHpSubtleThreshold) {
+      if (hpFrac >= fb.lowHpStrongThreshold) {
+        const t = (fb.lowHpSubtleThreshold - hpFrac) / (fb.lowHpSubtleThreshold - fb.lowHpStrongThreshold);
+        targetLowHp = t * 0.36;
+      } else {
+        const t = (fb.lowHpStrongThreshold - hpFrac) / Math.max(0.01, fb.lowHpStrongThreshold);
+        targetLowHp = 0.36 + t * 0.56;
+      }
+    }
+
+    const lerpRate = targetLowHp < this.lowHpVisual ? 4.5 : 8.0;
+    this.lowHpVisual += (targetLowHp - this.lowHpVisual) * (1 - Math.exp(-lerpRate * rawDt));
+
+    let pulseBoost = 0;
+    if (!this.player.isDead() && hpFrac > 0 && hpFrac <= fb.lowHpCriticalThreshold) {
+      const critT = 1 - hpFrac / fb.lowHpCriticalThreshold; // 0..1 as HP -> 0
+      const bpm = fb.heartbeatMinBpm + (fb.heartbeatMaxBpm - fb.heartbeatMinBpm) * critT;
+      const period = 60 / bpm;
+      this.heartbeatTimer -= rawDt;
+      if (this.heartbeatTimer <= 0) {
+        this.heartbeatTimer = period;
+        this.audio.playHeartbeat(0.4 + critT * 0.6);
+      }
+      const phase = 1 - Math.max(0, this.heartbeatTimer) / period;
+      // Sharp lub-dub pulse curve on vignette
+      pulseBoost = Math.exp(-Math.pow((phase - 0.12) * 8, 2)) * 0.24 +
+                   Math.exp(-Math.pow((phase - 0.32) * 10, 2)) * 0.15;
+    } else {
+      this.heartbeatTimer = 0;
+    }
+
+    const finalVignette = Math.min(1, this.lowHpVisual + pulseBoost);
+    this.vignetteLowHpEl.style.opacity = finalVignette.toFixed(3);
+
+    // Slight desaturation at very low HP (< 30%), cleared to 'none' otherwise for mobile GPU perf
+    if (hpFrac < fb.lowHpStrongThreshold && this.lowHpVisual > 0.2) {
+      const satT = Math.min(1, (fb.lowHpStrongThreshold - hpFrac) / fb.lowHpStrongThreshold);
+      const sat = 1 - fb.maxDesaturate * satT;
+      this.canvasEl.style.filter = 'saturate(' + sat.toFixed(2) + ')';
+    } else if (this.canvasEl.style.filter) {
+      this.canvasEl.style.filter = '';
+    }
   }
 
   private updateHUD(): void {
-    this.playerHpBar.style.width = ((this.player.hp / CONFIG.player.maxHp) * 100) + '%';
+    const playerHpPct = (this.player.hp / CONFIG.player.maxHp) * 100;
+    this.playerHpBar.style.width = playerHpPct + '%';
+    this.playerHpBar.classList.toggle(
+      'low-hp',
+      !this.player.isDead() && this.player.hp / CONFIG.player.maxHp <= CONFIG.hitFeedback.lowHpStrongThreshold,
+    );
     this.playerStaminaBar.style.width = ((this.player.stamina / CONFIG.player.maxStamina) * 100) + '%';
     this.playerStaminaBar.classList.toggle('exhausted', this.player.isExhausted());
 

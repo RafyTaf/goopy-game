@@ -44,6 +44,25 @@ export const CONFIG = {
     maxRange: 18,
   },
 
+  hitFeedback: {
+    playerHitStopLight: 0.055,
+    playerHitStopHeavy: 0.072,
+    hitFlashBaseAlpha: 0.44,
+    hitFlashMaxAlpha: 0.80,
+    hitFlashDecay: 6.2,
+    blockFlashAlpha: 0.30,
+    blockFlashDecay: 9.5,
+    cameraJoltStrength: 0.56,
+    cameraJoltDecay: 15.0,
+    lowHpSubtleThreshold: 0.60,
+    lowHpStrongThreshold: 0.30,
+    lowHpCriticalThreshold: 0.25,
+    maxDesaturate: 0.30,
+    heartbeatMinBpm: 72,
+    heartbeatMaxBpm: 138,
+    muffleDuration: 0.24,
+  },
+
   feel: {
     hitStopLight: 0.036,
     hitStopComboFinisher: 0.058,

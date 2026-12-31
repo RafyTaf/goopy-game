@@ -6,6 +6,7 @@
 
 export class CombatAudio {
   private ctx: AudioContext | null = null;
+  private masterFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
 
@@ -14,6 +15,10 @@ export class CombatAudio {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
+      this.masterFilter = this.ctx.createBiquadFilter();
+      this.masterFilter.type = 'lowpass';
+      this.masterFilter.frequency.value = 20000;
+      this.masterFilter.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
@@ -63,7 +68,7 @@ export class CombatAudio {
     gain.gain.linearRampToValueAtTime(volume, now + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect((this.masterFilter ?? ctx.destination));
     src.start(now);
     src.stop(now + 0.13);
   }
@@ -88,7 +93,7 @@ export class CombatAudio {
     oscGain.gain.setValueAtTime(0.45 * Math.min(power, 1.35), now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13 * power);
 
-    osc.connect(oscGain).connect(ctx.destination);
+    osc.connect(oscGain).connect((this.masterFilter ?? ctx.destination));
     osc.start(now);
     osc.stop(now + 0.15 * power);
 
@@ -106,7 +111,7 @@ export class CombatAudio {
     nGain.gain.setValueAtTime(0.42 * Math.min(power, 1.3), now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08 * power);
 
-    src.connect(bp).connect(nGain).connect(ctx.destination);
+    src.connect(bp).connect(nGain).connect((this.masterFilter ?? ctx.destination));
     src.start(now);
     src.stop(now + 0.09 * power);
 
@@ -121,9 +126,96 @@ export class CombatAudio {
       sGain.gain.setValueAtTime(0.22, now);
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
 
-      snap.connect(sGain).connect(ctx.destination);
+      snap.connect(sGain).connect((this.masterFilter ?? ctx.destination));
       snap.start(now);
       snap.stop(now + 0.07);
+    }
+  }
+
+  public triggerMuffleDuck(duration = 0.24): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterFilter) return;
+    const now = ctx.currentTime;
+    const f = this.masterFilter.frequency;
+    f.cancelScheduledValues(now);
+    f.setValueAtTime(680, now);
+    f.exponentialRampToValueAtTime(20000, now + duration);
+  }
+
+  public playPlayerHurt(heavy = false): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = ctx.destination; // Bypass muffle so the hurt impact itself stays punchy!
+
+    // 1. Deep meaty body thud
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(heavy ? 105 : 122, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + (heavy ? 0.19 : 0.14));
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(heavy ? 0.56 : 0.44, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.21 : 0.15));
+    sub.connect(subG).connect(dest);
+    sub.start(now);
+    sub.stop(now + 0.23);
+
+    // 2. Low-mid meaty crunch (bandpass noise)
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 680 : 820, now);
+    bp.frequency.exponentialRampToValueAtTime(160, now + 0.11);
+    bp.Q.value = 1.4;
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(heavy ? 0.48 : 0.36, now);
+    nG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    src.connect(bp).connect(nG).connect(dest);
+    src.start(now);
+    src.stop(now + 0.13);
+
+    // 3. Short low stylized cartoon "oof" vocal-formant tone
+    const oof = ctx.createOscillator();
+    oof.type = 'sawtooth';
+    oof.frequency.setValueAtTime(heavy ? 195 : 225, now);
+    oof.frequency.exponentialRampToValueAtTime(heavy ? 102 : 128, now + 0.13);
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(480, now);
+    formant.Q.value = 3.2;
+    const oofG = ctx.createGain();
+    oofG.gain.setValueAtTime(0.001, now);
+    oofG.gain.linearRampToValueAtTime(heavy ? 0.26 : 0.20, now + 0.012);
+    oofG.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    oof.connect(formant).connect(oofG).connect(dest);
+    oof.start(now);
+    oof.stop(now + 0.15);
+  }
+
+  public playHeartbeat(intensity = 0.6): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dest = ctx.destination;
+    const vol = Math.min(0.32, 0.10 + intensity * 0.22);
+
+    // Double beat: "lub-dub"
+    for (const [offset, fStart, fEnd, mul] of [
+      [0.0, 68, 34, 1.0],
+      [0.15, 58, 30, 0.72],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + offset + 0.11);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(vol * mul, now + offset + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+      osc.connect(g).connect(dest);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.14);
     }
   }
 
@@ -145,7 +237,7 @@ export class CombatAudio {
     gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
-    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.connect(filter).connect(gain).connect((this.masterFilter ?? ctx.destination));
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -167,7 +259,7 @@ export class CombatAudio {
       g.gain.setValueAtTime(0.18 / (idx + 1), now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
 
-      osc.connect(g).connect(ctx.destination);
+      osc.connect(g).connect((this.masterFilter ?? ctx.destination));
       osc.start(now);
       osc.stop(now + 0.18);
     });
@@ -181,7 +273,7 @@ export class CombatAudio {
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.28, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-    src.connect(hp).connect(ng).connect(ctx.destination);
+    src.connect(hp).connect(ng).connect((this.masterFilter ?? ctx.destination));
     src.start(now);
     src.stop(now + 0.05);
   }
@@ -208,7 +300,7 @@ export class CombatAudio {
       g.gain.linearRampToValueAtTime(p.gain, now + 0.004);
       g.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
 
-      osc.connect(g).connect(ctx.destination);
+      osc.connect(g).connect((this.masterFilter ?? ctx.destination));
       osc.start(now);
       osc.stop(now + p.dur + 0.02);
     }
@@ -221,7 +313,7 @@ export class CombatAudio {
     const sg = ctx.createGain();
     sg.gain.setValueAtTime(0.22, now);
     sg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    sub.connect(sg).connect(ctx.destination);
+    sub.connect(sg).connect((this.masterFilter ?? ctx.destination));
     sub.start(now);
     sub.stop(now + 0.19);
 
@@ -234,7 +326,7 @@ export class CombatAudio {
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.18, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-    src.connect(hp).connect(ng).connect(ctx.destination);
+    src.connect(hp).connect(ng).connect((this.masterFilter ?? ctx.destination));
     src.start(now);
     src.stop(now + 0.032);
   }
@@ -265,7 +357,7 @@ export class CombatAudio {
 
     osc1.connect(filter);
     osc2.connect(filter);
-    filter.connect(gain).connect(ctx.destination);
+    filter.connect(gain).connect((this.masterFilter ?? ctx.destination));
     osc1.start(now);
     osc2.start(now);
     osc1.stop(now + 0.28);
@@ -289,7 +381,7 @@ export class CombatAudio {
     gain.gain.setValueAtTime(0.09, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect((this.masterFilter ?? ctx.destination));
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -307,7 +399,7 @@ export class CombatAudio {
     gain.gain.setValueAtTime(0.32, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect((this.masterFilter ?? ctx.destination));
     osc.start(now);
     osc.stop(now + 0.32);
   }
