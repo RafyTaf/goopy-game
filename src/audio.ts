@@ -1213,59 +1213,90 @@ export class CombatAudio {
     src.stop(now + 0.15);
   }
 
-  public playBoneCrack(): void {
+  public playBoneCrack(delaySec = 0): void {
     const ctx = this.ready();
     if (!ctx || !this.noiseBuffer) return;
-    const now = ctx.currentTime;
-    const dest = this.sfxBus ?? ctx.destination;
+    const t0 = ctx.currentTime + delaySec;
+    // Route directly to masterGain (dry) so cinematic slow-mo lowpass NEVER muffles the bone snap!
+    const dest = this.masterGain ?? ctx.destination;
 
-    for (const offset of [0, 0.028]) {
+    for (const [offset, freq, q, gain] of [
+      [0.0, 2100, 1.4, 0.92],
+      [0.032, 2750, 1.6, 0.78],
+      [0.068, 1550, 1.2, 0.62],
+    ] as const) {
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(offset === 0 ? 1850 : 2400, now + offset);
-      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(freq, t0 + offset);
+      bp.Q.value = q;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, now + offset);
-      g.gain.linearRampToValueAtTime(0.55, now + offset + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      g.gain.setValueAtTime(0.001, t0 + offset);
+      g.gain.linearRampToValueAtTime(gain, t0 + offset + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.085);
       src.connect(bp).connect(g).connect(dest);
-      src.start(now + offset);
-      src.stop(now + offset + 0.06);
+      src.start(t0 + offset);
+      src.stop(t0 + offset + 0.095);
 
       const crunch = ctx.createOscillator();
       crunch.type = 'sawtooth';
-      crunch.frequency.setValueAtTime(offset === 0 ? 320 : 240, now + offset);
-      crunch.frequency.exponentialRampToValueAtTime(85, now + offset + 0.05);
+      crunch.frequency.setValueAtTime(offset === 0 ? 340 : 220, t0 + offset);
+      crunch.frequency.exponentialRampToValueAtTime(62, t0 + offset + 0.075);
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(0.22, now + offset);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      cg.gain.setValueAtTime(0.38, t0 + offset);
+      cg.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.08);
       crunch.connect(cg).connect(dest);
-      crunch.start(now + offset);
-      crunch.stop(now + offset + 0.06);
+      crunch.start(t0 + offset);
+      crunch.stop(t0 + offset + 0.088);
     }
   }
 
-  public playBloodBurst(): void {
+  public playBloodBurst(delaySec = 0): void {
     const ctx = this.ready();
     if (!ctx || !this.noiseBuffer) return;
-    const now = ctx.currentTime;
-    const dest = this.sfxBus ?? ctx.destination;
+    const t0 = ctx.currentTime + delaySec;
+    const dest = this.masterGain ?? ctx.destination;
+
+    // Wet pressurized splatter burst
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(980, now);
-    bp.frequency.exponentialRampToValueAtTime(340, now + 0.14);
-    bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(1350, t0);
+    bp.frequency.exponentialRampToValueAtTime(280, t0 + 0.28);
+    bp.Q.value = 0.9;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.30, now + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    g.gain.setValueAtTime(0.001, t0);
+    g.gain.linearRampToValueAtTime(0.62, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
     src.connect(bp).connect(g).connect(dest);
-    src.start(now);
-    src.stop(now + 0.17);
+    src.start(t0);
+    src.stop(t0 + 0.36);
+  }
+
+  /** Unmistakable multi-stage decapitation audio: cleave pop + bone snap + arterial fountain gush. */
+  public playDecapitation(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
+
+    // 1. Heavy wet meat-cleave / head-pop transient at t=0
+    const pop = ctx.createOscillator();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(210, now);
+    pop.frequency.exponentialRampToValueAtTime(48, now + 0.11);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.65, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    pop.connect(pg).connect(dest);
+    pop.start(now);
+    pop.stop(now + 0.13);
+
+    // 2. Staggered bone snap (+28ms) & arterial gush (+55ms) so they cut cleanly past the punch impact
+    this.playBoneCrack(0.028);
+    this.playBloodBurst(0.055);
   }
 
   public playHeavyCharge(): void {
@@ -1286,4 +1317,87 @@ export class CombatAudio {
     osc.stop(now + 0.28);
   }
 
+
+  // ==========================================================================
+  // NPC voice lines (Pip). Decoded into the unlocked Web Audio context so they
+  // play on iOS Safari (HTMLAudioElement.play() is unreliable there) and route
+  // through the master bus (mute applies). One NPC voice at a time.
+  // ==========================================================================
+  private voiceBuffers = new Map<string, AudioBuffer>();
+  private voiceLoading = new Map<string, Promise<AudioBuffer | null>>();
+  private npcVoice: { src: AudioBufferSourceNode; gain: GainNode; name: string } | null = null;
+  private npcVoiceToken = 0;
+
+  public loadVoiceClip(name: string, relPath: string): Promise<AudioBuffer | null> {
+    const have = this.voiceBuffers.get(name);
+    if (have) return Promise.resolve(have);
+    const pending = this.voiceLoading.get(name);
+    if (pending) return pending;
+    const p = (async () => {
+      const ctx = this.ensureContext();
+      if (!ctx) return null;
+      try {
+        const res = await fetch(this.baseUrl() + relPath);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.arrayBuffer();
+        const buf = await new Promise<AudioBuffer>((resolve, reject) => {
+          const pr = ctx.decodeAudioData(data, resolve, reject);
+          if (pr && typeof (pr as Promise<AudioBuffer>).then === 'function') (pr as Promise<AudioBuffer>).then(resolve, reject);
+        });
+        this.voiceBuffers.set(name, buf);
+        return buf;
+      } catch (e) {
+        console.warn('[audio] voice clip failed to load', relPath, e);
+        return null;
+      }
+    })();
+    this.voiceLoading.set(name, p);
+    return p;
+  }
+
+  public isVoiceClipLoaded(name: string): boolean {
+    return this.voiceBuffers.has(name);
+  }
+
+  /** Play an NPC voice clip. Resolves with the played duration in seconds (0 if it could not play). */
+  public async playVoiceClip(name: string, relPath: string, volume = 1, pan = 0): Promise<number> {
+    const token = ++this.npcVoiceToken;
+    const buf = await this.loadVoiceClip(name, relPath);
+    if (!buf || token !== this.npcVoiceToken) return 0;
+    const ctx = this.ensureContext();
+    if (!ctx) return 0;
+    if (ctx.state !== 'running') {
+      try { await ctx.resume(); } catch { /* ignore */ }
+    }
+    if (token !== this.npcVoiceToken) return 0;
+    this.stopVoiceClip(false);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    let tail: AudioNode = gain;
+    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(p);
+      tail = p;
+    }
+    src.connect(gain);
+    tail.connect(this.masterGain ?? ctx.destination);
+    const entry = { src, gain, name };
+    this.npcVoice = entry;
+    src.onended = () => {
+      if (this.npcVoice === entry) this.npcVoice = null;
+    };
+    src.start();
+    return buf.duration;
+  }
+
+  public stopVoiceClip(cancelPending = true): void {
+    if (cancelPending) this.npcVoiceToken++;
+    if (this.npcVoice) {
+      try { this.npcVoice.src.stop(); } catch { /* already stopped */ }
+      this.npcVoice = null;
+    }
+  }
 }

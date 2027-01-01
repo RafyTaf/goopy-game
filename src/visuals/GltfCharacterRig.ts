@@ -81,6 +81,9 @@ export class GltfCharacterVisual implements CharacterVisual {
   private decapStumpMeshes: THREE.Object3D[] = [];
   private decapHeadMeshes: THREE.Object3D[] = [];
   private decapitatedApplied = false;
+  private groundSampleVerts: Array<{ mesh: THREE.Mesh; idx: number }> = [];
+  private groundOffsetY = 0;
+  private readonly _groundTmpVec = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, opts: GltfCharacterOptions) {
     this.scene = scene;
@@ -189,6 +192,26 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.loadModel(opts.url);
   }
 
+  private sampleLowestWorldY(): number {
+    if (this.groundSampleVerts.length === 0) return 0;
+    this.root.updateMatrixWorld(true);
+    let minY = Infinity;
+    const v = this._groundTmpVec;
+    for (let i = 0; i < this.groundSampleVerts.length; i++) {
+      const { mesh, idx } = this.groundSampleVerts[i];
+      if (!mesh.visible) continue;
+      const pos = mesh.geometry.attributes.position;
+      v.fromBufferAttribute(pos, idx);
+      const sm = mesh as THREE.SkinnedMesh;
+      if (sm.isSkinnedMesh && typeof sm.applyBoneTransform === 'function') {
+        sm.applyBoneTransform(idx, v);
+      }
+      v.applyMatrix4(mesh.matrixWorld);
+      if (v.y < minY) minY = v.y;
+    }
+    return minY === Infinity ? 0 : minY;
+  }
+
   public isLoaded(): boolean {
     return this.loaded;
   }
@@ -205,7 +228,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.cinematicClip = clipName;
     if (clipName && this.loaded) {
       this.oneShotTimer = 0;
-      this.playClip(clipName, { loop: false, fade: 0.04, timeScale: 1.0, clamp: true, forceRestart: true });
+      this.playClip(clipName, { loop: false, fade: 0.015, timeScale: 1.0, clamp: true, forceRestart: true });
     }
   }
 
@@ -314,6 +337,18 @@ export class GltfCharacterVisual implements CharacterVisual {
           this.damage.attach(model, this.bodyMaterials);
           this.damage.setHealth(this.hpFrac);
         }
+        // Build fast distributed vertex sample table for exact floor clamping & corpse settling
+        this.groundSampleVerts = [];
+        model.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (!m.isMesh || !m.geometry?.attributes?.position) return;
+          if (/^Decap_/i.test(m.name)) return;
+          const count = m.geometry.attributes.position.count;
+          const step = Math.max(1, Math.floor(count / 32));
+          for (let i = 0; i < count; i += step) {
+            this.groundSampleVerts.push({ mesh: m, idx: i });
+          }
+        });
         this.fallback.root.visible = false;
         this.loaded = true;
       })
@@ -743,6 +778,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
 
+
     let sx = 1;
     let sy = 1;
     let sz = 1;
@@ -776,6 +812,30 @@ export class GltfCharacterVisual implements CharacterVisual {
       if (d.scale !== 1) this.modelGroup.scale.multiplyScalar(d.scale);
       koFlash = d.flash;
       this.modelGroup.visible = !this.damage.isGone();
+    }
+
+    // Exact ground contact (post-scale): zero floor penetration during cinematics AND flush corpse settling on y=0
+    if (this.cinematicClip) {
+      this.modelGroup.position.y = 0;
+      const minY = this.sampleLowestWorldY();
+      if (minY < -0.002) {
+        this.groundOffsetY = -minY;
+      } else {
+        this.groundOffsetY *= Math.exp(-22 * dt);
+        if (Math.abs(this.groundOffsetY) < 0.001) this.groundOffsetY = 0;
+      }
+      this.modelGroup.position.y = this.groundOffsetY;
+    } else if (this.role === 'enemy' && state.state === 'dead' && (state.y ?? 0) <= 0.025) {
+      this.modelGroup.position.y = 0;
+      const minY = this.sampleLowestWorldY();
+      const desiredOffset = -minY;
+      const blend = 1 - Math.exp(-20 * Math.max(dt, 0.001));
+      this.groundOffsetY += (desiredOffset - this.groundOffsetY) * blend;
+      this.modelGroup.position.y = this.groundOffsetY;
+    } else if (Math.abs(this.groundOffsetY) > 0.001) {
+      this.groundOffsetY *= Math.exp(-18 * Math.max(dt, 0.001));
+      if (Math.abs(this.groundOffsetY) < 0.001) this.groundOffsetY = 0;
+      this.modelGroup.position.y = this.groundOffsetY;
     }
 
     const isEnemyWindup = this.role === 'enemy' && state.state === 'attack_windup';

@@ -25,6 +25,7 @@ import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
 import { CaptiveNpc } from './npc/CaptiveNpc';
+import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
 import { ENGINE_BAY_CAPTIVE_REPEAT_SCENE, ENGINE_BAY_CAPTIVE_SCENE, SPEAKERS } from './story/dialogues/engineBayCaptive';
 import { storyState } from './story/StoryState';
@@ -68,6 +69,7 @@ export class Game {
   private waves: WavesMode;
   private wavesBestBadgeEl = document.getElementById('waves-best-badge');
   private captiveNpc: CaptiveNpc;
+  private voiceBarks: VoiceBarks;
   private dialogueUI: DialogueUI;
   private dialogueCamBlend = 0;
   private lastDeathWasRingOut = false;
@@ -175,11 +177,13 @@ export class Game {
     this.ship = new ShipInterior(this.scene);
     this.collectibles = new CollectibleManager(this.scene);
     this.captiveNpc = new CaptiveNpc(this.scene);
+    this.voiceBarks = new VoiceBarks(this.audio);
     this.dialogueUI = new DialogueUI({
       onPlayUiTap: () => this.audio.playUiTap(),
       onGoopyVocal: (slot) => { this.audio.playGoopyEmote(slot); },
       onNpcMood: (mood) => this.captiveNpc.setMood(mood),
       onClose: () => this.handleDialogueClosed(),
+      voiceBarks: this.voiceBarks,
     });
     this.dialogueUI.setInteractHandler(() => this.tryInteract());
     this.dialogueUI.setPanSkipHandler(() => this.captiveNpc.skipIntroPan());
@@ -339,6 +343,9 @@ export class Game {
       interactNpc: () => this.tryInteractWithNpc(),
       skipPan: () => this.captiveNpc.skipIntroPan(),
       getStoryState: () => storyState.snapshot(),
+      getVoiceState: () => this.voiceBarks.getDebugState(),
+      getNpcGrounding: () => this.captiveNpc.getGroundingDebug(),
+      getAudioLoaded: () => this.audio.getLoadedSamples(),
       getCombatLog: () => this.combatLog.slice(),
       clearCombatLog: () => { this.combatLog.length = 0; },
       setPlayerHp: (hp: number) => { this.player.hp = hp; },
@@ -688,6 +695,7 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -706,6 +714,7 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -984,6 +993,15 @@ export class Game {
     }
 
     this.captiveNpc.update(rawDt, this.player.x, this.player.z, this.camera);
+    this.voiceBarks.update(
+      rawDt,
+      this.player.x,
+      this.player.z,
+      this.captiveNpc.x,
+      this.captiveNpc.z,
+      this.captiveNpc.state === 'captive',
+      this.dialogueUI.isActive() || this.captiveNpc.isPanActive() || this.mode === 'waves',
+    );
     this.dialogueUI.update(rawDt);
     const panActive = this.captiveNpc.isPanActive();
     const dlgActive = this.dialogueUI.isActive();
@@ -1212,8 +1230,7 @@ export class Game {
             }
             if (contact.decapitate && !cinSlot.ai.decapitated) {
               cinSlot.ai.decapitated = true;
-              this.audio.playBoneCrack();
-              this.audio.playBloodBurst();
+              this.audio.playDecapitation();
               const headClone = cinSlot.rig.cloneDetachedHead();
               this.effects.spawnDecapitatedHead(
                 headClone,

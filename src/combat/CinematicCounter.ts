@@ -84,7 +84,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.48,
+    pairDist: 1.32,
     finishType: 'pushback',
     slowMoStart: 0.72,
     slowMoEnd: 0.88,
@@ -103,7 +103,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.48,
+    pairDist: 1.32,
     finishType: 'pushback',
     slowMoStart: 0.75,
     slowMoEnd: 0.92,
@@ -123,7 +123,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.48,
+    pairDist: 1.32,
     finishType: 'space_launch',
     slowMoStart: 1.04,
     slowMoEnd: 1.32,
@@ -144,7 +144,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.48,
+    pairDist: 1.32,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.28,
@@ -166,7 +166,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 1.82,
+    pairDist: 1.58,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -185,7 +185,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 1.82,
+    pairDist: 1.58,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -204,7 +204,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 1.82,
+    pairDist: 1.58,
     finishType: 'space_launch',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -225,7 +225,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 1.82,
+    pairDist: 1.58,
     finishType: 'flatten',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -247,7 +247,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.30,
+    pairDist: 1.16,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -267,7 +267,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.30,
+    pairDist: 1.16,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -287,7 +287,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.30,
+    pairDist: 1.16,
     finishType: 'space_launch',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -308,7 +308,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.30,
+    pairDist: 1.16,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -324,7 +324,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
   // ---- NEW BRUTAL PAIRED SEQUENCES (SpinToss, FlurryUpper, DuckSlam) across Brute, Titan & Zip ----
   ...(['brute', 'heavy', 'trickster'] as EnemyTypeId[]).flatMap((enemyType): CinematicSeqSpec[] => {
     const isTitan = enemyType === 'heavy';
-    const pairDist = isTitan ? 1.82 : enemyType === 'trickster' ? 1.32 : 1.50;
+    const pairDist = isTitan ? 1.66 : enemyType === 'trickster' ? 1.22 : 1.38;
     const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
     return [
       // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
@@ -343,7 +343,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
         slowMoScale: 0.42,
         contacts: [
           { frame: 12, hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.055, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
-          { frame: 43, hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
+          { frame: 42, hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
         ],
       },
       {
@@ -361,7 +361,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
         slowMoScale: 0.36,
         contacts: [
           { frame: 12, hand: 'right', damageFrac: 0.35, strength: 'heavy',   hitStop: 0.060, shake: 0.22, sparkColor: 0xffd166, boneCrack: true },
-          { frame: 43, hand: 'right', damageFrac: 0.65, strength: 'counter', hitStop: 0.098, shake: 0.38, sparkColor: 0xef4444, boneCrack: true },
+          { frame: 42, hand: 'right', damageFrac: 0.65, strength: 'counter', hitStop: 0.098, shake: 0.38, sparkColor: 0xef4444, boneCrack: true },
         ],
       },
       // (b) Rapid 4-hit Flurry -> Bone-Crack Uppercut Launch (Executions DECAPITATE!)
@@ -765,39 +765,45 @@ export class CinematicCounterManager {
     const midX = (act.targetPlayerX + act.targetEnemyX) * 0.5;
     const midZ = (act.targetPlayerZ + act.targetEnemyZ) * 0.5;
 
-    // Archetype-adapted framing: Titan is taller; Zip juggles high in the air
-    let baseDist: number = cc.cameraDistance;
-    let camY: number = cc.cameraHeight;
+    // Archetype-adapted framing: ensure BOTH fighters (including Titan 1.5x and high launches) stay 100% in frame
+    const launchExpand = act.spec.isExecution ? THREE.MathUtils.smoothstep(progress, 0.55, 0.95) * 0.95 : 0;
+    let baseDist: number = cc.cameraDistance + 0.55;
+    let camY: number = cc.cameraHeight + 0.08;
     let lookY: number = cc.cameraLookAtY;
-    let spanW = act.spec.pairDist + 2.65;
+    let spanW = act.spec.pairDist + 3.45 + launchExpand;
+    let spanH = 2.65 + launchExpand * 0.45;
 
     if (act.spec.enemyType === 'heavy') {
-      baseDist = 5.4;
-      camY = 2.02;
-      lookY = 1.38;
-      spanW = act.spec.pairDist + 2.95;
+      baseDist = 7.15;
+      camY = 2.28;
+      lookY = 1.48;
+      spanW = act.spec.pairDist + 5.10 + launchExpand * 1.35;
+      spanH = 3.95 + launchExpand * 0.65;
     } else if (act.spec.enemyType === 'trickster') {
-      baseDist = 4.6;
-      camY = 1.72;
+      baseDist = 5.05;
+      camY = 1.76;
       lookY = 1.24;
-      spanW = act.spec.pairDist + 2.45;
+      spanW = act.spec.pairDist + 3.15 + launchExpand;
+      spanH = 2.55 + launchExpand * 0.45;
     }
 
-    // Slow push-in across sequence + per-contact punch-in + brief extra push on final blow
-    const slowPush = progress * cc.slowPushIn;
+    // Subtle heroic push-in across sequence + crisp contact punch-in without cropping fighters
+    const slowPush = progress * (cc.slowPushIn * 0.65);
     const finalRampIn = THREE.MathUtils.smoothstep(t, act.spec.slowMoStart - 0.06, act.spec.slowMoStart + 0.08);
     const finalRampOut = 1 - THREE.MathUtils.smoothstep(t, act.spec.slowMoEnd + 0.04, act.spec.slowMoEnd + 0.24);
-    const finalPush = cc.finalBlowPushIn * finalRampIn * finalRampOut;
+    const finalPush = (cc.finalBlowPushIn * 0.6) * finalRampIn * finalRampOut;
 
-    let dist = baseDist - slowPush - act.contactPunch - finalPush;
+    let dist = baseDist - slowPush - act.contactPunch * 0.55 - finalPush;
 
-    // Adapt FOV & distance for phone portrait / narrow screens so both fighters stay fully in frame
+    // Adapt FOV & distance for BOTH width AND height across desktop (16:9), iPad (1180x820), and phone (844x390)
     const safeAspect = Math.max(0.4, aspect);
     const fov = safeAspect < 1.05 ? Math.min(54, baseFov + (1.05 - safeAspect) * 18) : baseFov;
     const tanHalfV = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
     const minDistForWidth = (spanW * 0.5) / (tanHalfV * safeAspect);
-    if (dist < minDistForWidth) {
-      dist = minDistForWidth;
+    const minDistForHeight = (spanH * 0.5) / tanHalfV;
+    const minDist = Math.max(minDistForWidth, minDistForHeight);
+    if (dist < minDist) {
+      dist = minDist;
     }
 
     // Perpendicular side-on vector with slight heroic angle & gentle parallax drift
