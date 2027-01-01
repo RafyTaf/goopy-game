@@ -678,7 +678,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     // Worn-down enemies breathe slower while idle (critical HP)
     if (this.damage && this.currentAction) {
       const tempo = this.damage.idleTempoScale(this.currentClip, state.state);
-      if (tempo !== 1 && this.currentClip === 'Idle') this.currentAction.timeScale = tempo;
+      if (tempo !== 1) this.currentAction.timeScale = tempo;
     }
 
     if (this.mixer) {
@@ -738,7 +738,7 @@ export class GltfCharacterVisual implements CharacterVisual {
         ? 0.38 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
       state.isCounterVulnerable ? 0.22 + Math.abs(Math.sin(this.animTime * 12)) * 0.22 :
       isEnemyParryableWindup
-        ? (state.isFeint ? 0.22 + windupPop * 0.32 : 0.26 + windupPop * 0.46) :
+        ? (state.isFeint ? 0.09 + windupPop * 0.12 : 0.10 + windupPop * 0.16) :
       state.isHyperArmored ? 0.22 :
       0.0;
 
