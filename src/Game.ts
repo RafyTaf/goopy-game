@@ -60,6 +60,7 @@ export class Game {
   private pendingBufferedInput: BufferedPostInput | null = null;
   private footstepAccum = 0;
   private lastFootstepTime = -1;
+  private wasPlayerDodging = false;
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
   private ship: ShipInterior;
@@ -1397,7 +1398,17 @@ export class Game {
       },
     );
 
-    // Subtle, throttled footsteps on Goopy's walk/run foot contacts
+    // Crisp metal deck footsteps on Goopy's walk/run contacts + heavier clank on dodge-roll landing
+    const activeRoom = this.mode === 'mission' ? getRoomContaining(this.player.x, this.player.z) : null;
+    const isOutdoorHull = Boolean(activeRoom?.isOutdoor);
+    const isDodgingNow = this.player.state === 'dodge';
+    if (this.wasPlayerDodging && !isDodgingNow && !this.cinematicCounter.isActive() && !playerDrift) {
+      this.audio.playDodgeLand(0.36, isOutdoorHull);
+      this.lastFootstepTime = this.gameTime;
+      this.footstepAccum = 0;
+    }
+    this.wasPlayerDodging = isDodgingNow;
+
     if (!this.cinematicCounter.isActive() && !playerDrift && this.player.state === 'move') {
       const moveSpeed = Math.hypot(this.player.vx, this.player.vz);
       if (moveSpeed > 0.8) {
@@ -1406,7 +1417,7 @@ export class Game {
         if (this.footstepAccum >= 0.30 && this.gameTime - this.lastFootstepTime >= 0.24) {
           this.footstepAccum = 0;
           this.lastFootstepTime = this.gameTime;
-          this.audio.playFootstep(0.15 + Math.min(1, speedFrac) * 0.08);
+          this.audio.playFootstep(0.22 + Math.min(1, speedFrac) * 0.10, { outdoor: isOutdoorHull });
         }
       }
     } else {

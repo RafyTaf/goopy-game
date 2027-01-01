@@ -54,6 +54,13 @@ const SFX_FILES: Record<string, string> = {
   enemy_ko: 'enemy_ko.mp3',
   dodge: 'dodge.mp3',
   footstep: 'footstep.mp3',
+  footstep_metal_1: 'footstep_metal_1.mp3',
+  footstep_metal_2: 'footstep_metal_2.mp3',
+  footstep_metal_3: 'footstep_metal_3.mp3',
+  footstep_metal_4: 'footstep_metal_4.mp3',
+  footstep_land_metal: 'footstep_land_metal.mp3',
+  footstep_hull_1: 'footstep_hull_1.mp3',
+  footstep_hull_2: 'footstep_hull_2.mp3',
   exhausted: 'exhausted.mp3',
   unblockable_warning: 'unblockable_warning.mp3',
   telegraph: 'telegraph.mp3',
@@ -145,6 +152,7 @@ export class CombatAudio {
   private masterFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private lastFootstepIdx = -1;
 
   private buffers = new Map<string, AudioBuffer>();
   private failed = new Set<string>();
@@ -536,8 +544,28 @@ export class CombatAudio {
     this.duckMusic(0.3, 1.5);
   }
 
-  public playFootstep(volume = 0.35): void {
-    this.sample('footstep', { volume, vary: 0.08 });
+  public playFootstep(volume = 0.35, opts?: { outdoor?: boolean }): void {
+    const outdoor = opts?.outdoor ?? false;
+    const pool = outdoor
+      ? (['footstep_hull_1', 'footstep_hull_2'] as const)
+      : (['footstep_metal_1', 'footstep_metal_2', 'footstep_metal_3', 'footstep_metal_4'] as const);
+    let idx = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && idx === this.lastFootstepIdx) {
+      idx = (idx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+    }
+    this.lastFootstepIdx = idx;
+    const jitterVol = volume * (0.86 + Math.random() * 0.28);
+    const key = pool[idx];
+    if (!this.sample(key, { volume: jitterVol, rate: outdoor ? 0.94 : 1.0, vary: 0.09, maxVoices: 3 })) {
+      this.sample('footstep', { volume: jitterVol, vary: 0.09, maxVoices: 3 });
+    }
+  }
+
+  public playDodgeLand(volume = 0.38, outdoor = false): void {
+    const jitterVol = volume * (0.9 + Math.random() * 0.2);
+    if (!this.sample('footstep_land_metal', { volume: jitterVol, rate: outdoor ? 0.9 : 1.0, vary: 0.06, maxVoices: 2 })) {
+      this.playFootstep(volume * 1.1, { outdoor });
+    }
   }
 
   public playExhausted(): void {
