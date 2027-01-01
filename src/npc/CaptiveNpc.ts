@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { RoomDef } from '../level/ShipLayout';
+import { SHIP_ROOMS, type RoomDef } from '../level/ShipLayout';
 import type { NpcAnimMood } from '../story/types';
 
 export type CaptiveState = 'captive' | 'freeing' | 'ready' | 'talking' | 'talked';
@@ -25,8 +25,8 @@ function easeInOutCubic(t: number): number {
 export class CaptiveNpc {
   public readonly root = new THREE.Group();
   public readonly roomIndex = 2; // Room 3: ENGINE BAY
-  public readonly x = 11.45;
-  public readonly z = 67.2;
+  public readonly x = SHIP_ROOMS[2]?.captiveSpot?.x ?? 18.2;
+  public readonly z = SHIP_ROOMS[2]?.captiveSpot?.z ?? 80.5;
   public readonly radius = 0.62;
   public readonly interactRadius = 3.15;
 
@@ -73,7 +73,8 @@ export class CaptiveNpc {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     // Face slightly southwest toward the center of Engine Bay (8, 70)
-    this.baseRotY = Math.atan2(8.0 - this.x, 70.0 - this.z);
+    const spot = SHIP_ROOMS[2]?.captiveSpot;
+    this.baseRotY = Math.atan2((spot?.faceX ?? 12.0) - this.x, (spot?.faceZ ?? 84.5) - this.z);
     this.currentRotY = this.baseRotY;
 
     this.root.position.set(this.x, 0, this.z);

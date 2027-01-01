@@ -1041,3 +1041,24 @@ body.touch-device #waves-interact-prompt {
   padding: 7px 14px;
   min-width: 210px;
 }
+
+
+/* Collectible HUD Counter */
+.stat-item.collectible-stat {
+  color: #0284c7;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%);
+  border: 2px solid #11151c;
+  border-radius: 999px;
+  transition: transform 0.14s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.stat-item.collectible-stat span {
+  color: #0c4a6e;
+  margin-left: 4px;
+}
+.stat-item.collectible-stat.pop {
+  transform: scale(1.26);
+  background: linear-gradient(180deg, #fef08a 0%, #f472b6 100%);
+}

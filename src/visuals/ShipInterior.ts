@@ -63,11 +63,11 @@ export class ShipInterior {
     scene.add(this.root);
 
     // Lightweight dynamic per-room accent lights (2 total for 60fps mobile perf)
-    this.roomLight = new THREE.PointLight(0x38bdf8, 1.5, 28, 1.5);
+    this.roomLight = new THREE.PointLight(0x38bdf8, 1.65, 46, 1.35);
     this.roomLight.position.set(0, 5.2, 116);
     this.root.add(this.roomLight);
 
-    this.doorLight = new THREE.PointLight(0x34ff88, 0.9, 14, 1.6);
+    this.doorLight = new THREE.PointLight(0x34ff88, 0.95, 18, 1.5);
     this.doorLight.position.set(0, 3.2, 110);
     this.root.add(this.doorLight);
 
@@ -220,7 +220,7 @@ export class ShipInterior {
         if (nb.side === 'S') {
           // Permanent low architectural cutaway on near (camera-side) walls so nothing pops or scales
           wall.scale.y = 0.14;
-        } else if (isRoomTile && nb.side === 'N') {
+        } else if (nb.side === 'N') {
           // Room north walls stay solid inside the room, and only fade smoothly if they sit between
           // the camera and player in a dogleg corridor behind them
           this.registerOccluder(wall, wx, wz, 2.2);
@@ -346,7 +346,7 @@ export class ShipInterior {
     this.targetLightColor.setHex(room.accentColor);
     const cx = (room.bounds.minX + room.bounds.maxX) * 0.5;
     const cz = (room.bounds.minZ + room.bounds.maxZ) * 0.5;
-    this.targetLightPos.set(cx, 5.4, cz);
+    this.targetLightPos.set(cx, 6.2, cz);
     this.roomLight.intensity = room.ambientIntensity;
   }
 
