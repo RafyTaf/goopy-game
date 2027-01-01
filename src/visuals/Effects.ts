@@ -47,6 +47,7 @@ export class EffectsManager {
   private particles: Particle[] = [];
   private rings: ExpandingRing[] = [];
   private streaks: PunchStreak[] = [];
+  private suppressFlatEffects = false;
 
   private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
   private starGeo = createStarGeo();
@@ -61,12 +62,34 @@ export class EffectsManager {
     this.scene = scene;
   }
 
+  /** Clear lingering horizontal rings/streaks and suppress new flat quads during low side-on cinematics. */
+  public setCinematicMode(active: boolean): void {
+    this.suppressFlatEffects = active;
+    if (active) this.clearFlatEffects();
+  }
+
+  public clearFlatEffects(): void {
+    for (const s of this.streaks) {
+      this.scene.remove(s.mesh);
+      (s.mesh.material as THREE.Material).dispose();
+    }
+    this.streaks.length = 0;
+    for (const r of this.rings) {
+      this.scene.remove(r.mesh);
+      this.scene.remove(r.inkMesh);
+      (r.mesh.material as THREE.Material).dispose();
+      (r.inkMesh.material as THREE.Material).dispose();
+    }
+    this.rings.length = 0;
+  }
+
   public spawnFistTrail(
     from: THREE.Vector3,
     to: THREE.Vector3,
     color: number,
     width = 0.22,
   ): void {
+    if (this.suppressFlatEffects) return;
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dz = to.z - from.z;
@@ -97,6 +120,7 @@ export class EffectsManager {
     color: number,
     scale = 1,
   ): void {
+    if (this.suppressFlatEffects) return;
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -124,6 +148,7 @@ export class EffectsManager {
     duration = 0.24,
     vertical = false,
   ): void {
+    if (this.suppressFlatEffects && !vertical) return;
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,

@@ -143,13 +143,15 @@ try {
   })()`);
   console.log('COMBO_CHECK:', JSON.stringify(comboLog));
 
-  // Helper to stage a clean, full-scale mid-action cinematic still
-  async function captureStaged(filename, isExec, advanceSec) {
+  // Helper to stage a clean, full-scale mid-action cinematic still using exact in-game contact FX
+  async function captureStaged(filename, isExec, advanceSec, triggerFlash = true) {
     await evalJS(`(() => {
       const g = window.__goopyGame;
       const e = g.enemies[0];
       if (!e) return;
       g.cinematicCounter.clear();
+      g.effects.setCinematicMode(false);
+      g.effects.clearFlatEffects();
       g.playerRig.setCinematicClip(null);
       e.rig.setCinematicClip(null);
       g.player.reset();
@@ -163,10 +165,11 @@ try {
         g.player.x=px; g.player.z=pz; g.player.rotation=pr;
         e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er;
       }, ()=>{}, ()=>{});
+      if (${triggerFlash}) e.rig.triggerHitFlash(0.055, 0.18);
       g.playerRig.update(g.player.getVisualState(true), ${advanceSec});
       e.rig.update(e.ai.getVisualState(true), ${advanceSec});
-      g.effects.spawnSparks(0.0, 1.15, 0.0, 0xfde047, ${isExec ? 14 : 11}, 3.2, ${isExec ? 9.5 : 8.0}, 0.85);
-      g.effects.spawnPunchStreak(-0.35, 1.1, 0.0, g.player.rotation, 0xfde047, ${isExec ? 1.45 : 1.25});
+      g.effects.spawnSparks(0.0, 1.15, 0.0, 0xfde047, ${isExec ? 9 : 6}, 2.6, ${isExec ? 7.4 : 5.4}, ${isExec ? 0.62 : 0.48});
+      g.effects.update(0.03);
       g.updateCamera(1.0);
       g.renderer.render(g.scene, g.camera);
     })()`);
@@ -174,23 +177,25 @@ try {
     await screenshot(filename);
   }
 
-  // 1. Desktop (1280x720) Counter & Execution
-  await captureStaged('cin_counter_desktop.png', false, 0.74);
-  await captureStaged('cin_exec_desktop.png', true, 1.08);
+  // 1. Desktop (1280x720): Counter, Execution Mid-Combo, Execution Final Blow
+  await captureStaged('cin_counter_desktop.png', false, 0.74, true);
+  await captureStaged('cin_exec_mid_desktop.png', true, 0.56, true);
+  await captureStaged('cin_exec_desktop.png', true, 1.08, true);
 
-  // 2. Phone Landscape (844x390) Counter & Execution
+  // 2. Phone Landscape (844x390): Counter, Execution Mid-Combo, Execution Final Blow
   await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
   await evalJS('window.dispatchEvent(new Event("resize"))');
   await new Promise((r) => setTimeout(r, 200));
-  await captureStaged('cin_counter_phone_landscape.png', false, 0.74);
-  await captureStaged('cin_exec_phone_landscape.png', true, 1.08);
+  await captureStaged('cin_counter_phone_landscape.png', false, 0.74, true);
+  await captureStaged('cin_exec_mid_phone_landscape.png', true, 0.56, true);
+  await captureStaged('cin_exec_phone_landscape.png', true, 1.08, true);
 
-  // 3. Phone Portrait (390x844) Counter & Execution
+  // 3. Phone Portrait (390x844): Counter & Execution Final Blow
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await evalJS('window.dispatchEvent(new Event("resize"))');
   await new Promise((r) => setTimeout(r, 200));
-  await captureStaged('cin_counter_phone.png', false, 0.74);
-  await captureStaged('cin_exec_phone.png', true, 1.08);
+  await captureStaged('cin_counter_phone.png', false, 0.74, true);
+  await captureStaged('cin_exec_phone.png', true, 1.08, true);
 
   console.log('CONSOLE_ERRORS:', JSON.stringify(consoleErrors));
 } finally {

@@ -762,6 +762,7 @@ export class Game {
       const cinSlot = this.enemies.find((e) => e.id === cinAct.enemyId) ?? null;
       if (!cinSlot || cinSlot.ai.isDead()) {
         this.cinematicCounter.clear();
+        this.effects.setCinematicMode(false);
         this.playerRig.setCinematicClip(null);
       } else {
         this.cinematicCounter.step(
@@ -793,28 +794,17 @@ export class Game {
             } else {
               this.audio.playCounterHit(contactIndex);
             }
-            cinSlot.rig.triggerHitFlash();
+            cinSlot.rig.triggerHitFlash(0.055, 0.18);
             this.effects.spawnSparks(
               impactX,
               impactY,
               impactZ,
               contact.sparkColor,
-              isFinal ? 13 : 6,
-              3.2,
-              isFinal ? 9.5 : 6.2,
-              isFinal ? 0.88 : 0.55,
+              isFinal ? 9 : 5,
+              2.6,
+              isFinal ? 7.5 : 5.2,
+              isFinal ? 0.62 : 0.46,
             );
-            this.effects.spawnPunchStreak(
-              this.player.x,
-              impactY,
-              this.player.z,
-              this.player.rotation,
-              contact.sparkColor,
-              isFinal ? 1.45 : 0.95,
-            );
-            if (isFinal) {
-              this.effects.spawnImpactRing(impactX, 0.15, impactZ, contact.sparkColor, 0.3, 2.2, 0.22);
-            }
             // Tick down HP visibly per hit (hold at 1 until final blow / execution finish)
             const floorHp = cinAct.spec.isExecution && isFinal ? 1 : 1;
             cinSlot.ai.hp = Math.max(floorHp, cinSlot.ai.hp - dmg);
@@ -823,6 +813,7 @@ export class Game {
             this.camJoltZ = (dz / d) * (isFinal ? 0.38 : 0.14);
           },
           (doneSpec, buffered) => {
+            this.effects.setCinematicMode(false);
             this.playerRig.setCinematicClip(null);
             cinSlot.rig.setCinematicClip(null);
             if (buffered.attack || buffered.parry || buffered.dodge) {
@@ -1382,6 +1373,7 @@ export class Game {
     );
     slot.ai.finishSpawnAnim();
     slot.ai.isCounterVulnerable = false;
+    this.effects.setCinematicMode(true);
     this.playerRig.setCinematicClip(act.spec.goopyClip);
     slot.rig.setCinematicClip(act.spec.enemyClip);
     this.slowMoTimer = 0;

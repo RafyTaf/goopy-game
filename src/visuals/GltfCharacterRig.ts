@@ -56,6 +56,8 @@ export class GltfCharacterVisual implements CharacterVisual {
   private guardArcMat: THREE.MeshBasicMaterial;
 
   private hitFlashTimer = 0;
+  private hitFlashDuration = 0.12;
+  private hitFlashMaxIntensity = 0.85;
   private animTime = 0;
   private oneShotTimer = 0;
   private prevState: CombatState = 'idle';
@@ -308,8 +310,11 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.damage?.setHealth(frac);
   }
 
-  public triggerHitFlash(): void {
-    this.hitFlashTimer = 0.12;
+  public triggerHitFlash(duration = 0.12, maxIntensity = 0.85): void {
+    const isCin = this.cinematicClip !== null;
+    this.hitFlashDuration = isCin ? Math.min(duration, 0.055) : duration;
+    this.hitFlashMaxIntensity = isCin ? Math.min(maxIntensity, 0.18) : maxIntensity;
+    this.hitFlashTimer = this.hitFlashDuration;
     if (!this.loaded) this.fallback.triggerHitFlash();
   }
 
@@ -688,9 +693,9 @@ export class GltfCharacterVisual implements CharacterVisual {
     let sy = 1;
     let sz = 1;
     if (this.hitFlashTimer > 0) {
-      this.hitFlashTimer -= dt;
-      const t = Math.max(0, this.hitFlashTimer / 0.12);
-      const bump = this.role === 'player' ? 0.05 * t : 0.10 * t;
+      this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+      const t = Math.max(0, this.hitFlashTimer / Math.max(0.01, this.hitFlashDuration));
+      const bump = this.role === 'player' ? 0.05 * t : (this.cinematicClip ? 0.07 * t : 0.10 * t);
       sx = 1 + bump;
       sy = 1 - bump;
       sz = 1 + bump;
@@ -726,8 +731,9 @@ export class GltfCharacterVisual implements CharacterVisual {
       state.isHyperArmored ? 0xd97706 :
       0x000000;
 
+    const flashFrac = this.hitFlashTimer > 0 ? Math.max(0, this.hitFlashTimer / Math.max(0.01, this.hitFlashDuration)) : 0;
     const emissiveIntensity =
-      this.hitFlashTimer > 0 ? 0.85 :
+      this.hitFlashTimer > 0 ? this.hitFlashMaxIntensity * (0.35 + 0.65 * flashFrac) :
       isEnemyUnblockable
         ? 0.38 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
       state.isCounterVulnerable ? 0.22 + Math.abs(Math.sin(this.animTime * 12)) * 0.22 :
@@ -739,7 +745,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     for (const m of this.bodyMaterials) {
       if (koFlash > 0) {
         m.emissive.setHex(0xffffff);
-        m.emissiveIntensity = 0.9 * koFlash;
+        m.emissiveIntensity = (this.cinematicClip ? 0.18 : 0.9) * koFlash;
       } else {
         m.emissive.setHex(emissiveHex);
         m.emissiveIntensity = emissiveIntensity;
