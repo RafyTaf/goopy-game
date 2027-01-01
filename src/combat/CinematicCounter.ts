@@ -84,7 +84,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.72,
+    pairDist: 1.34,
     finishType: 'pushback',
     slowMoStart: 0.72,
     slowMoEnd: 0.88,
@@ -103,7 +103,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.72,
+    pairDist: 1.34,
     finishType: 'pushback',
     slowMoStart: 0.75,
     slowMoEnd: 0.92,
@@ -123,7 +123,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.72,
+    pairDist: 1.34,
     finishType: 'space_launch',
     slowMoStart: 1.04,
     slowMoEnd: 1.32,
@@ -144,7 +144,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.72,
+    pairDist: 1.34,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.28,
@@ -166,7 +166,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 2.28,
+    pairDist: 1.68,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -185,7 +185,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 2.28,
+    pairDist: 1.68,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -204,7 +204,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 2.28,
+    pairDist: 1.68,
     finishType: 'space_launch',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -225,7 +225,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 2.28,
+    pairDist: 1.68,
     finishType: 'flatten',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -247,7 +247,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.74,
+    pairDist: 1.24,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -267,7 +267,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.74,
+    pairDist: 1.24,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -287,7 +287,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.74,
+    pairDist: 1.24,
     finishType: 'space_launch',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -308,7 +308,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.74,
+    pairDist: 1.24,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -324,7 +324,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
   // ---- NEW BRUTAL PAIRED SEQUENCES (SpinToss, FlurryUpper, DuckSlam) across Brute, Titan & Zip ----
   ...(['brute', 'heavy', 'trickster'] as EnemyTypeId[]).flatMap((enemyType): CinematicSeqSpec[] => {
     const isTitan = enemyType === 'heavy';
-    const pairDist = isTitan ? 2.48 : enemyType === 'trickster' ? 1.86 : 2.12;
+    const pairDist = isTitan ? 1.72 : enemyType === 'trickster' ? 1.26 : 1.38;
     const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
     return [
       // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
@@ -803,7 +803,7 @@ export class CinematicCounterManager {
         strikeStepIn = Math.max(strikeStepIn, w * w * (3 - 2 * w));
       }
     }
-    const maxStepInHalf = act.spec.enemyType === 'heavy' ? 0.035 : act.spec.enemyType === 'trickster' ? 0.03 : 0.035;
+    const maxStepInHalf = act.spec.enemyType === 'heavy' ? 0.09 : act.spec.enemyType === 'trickster' ? 0.07 : 0.085;
     phaseExtraHalf -= strikeStepIn * maxStepInHalf;
 
     // 2. SpinToss: keep clean non-merging torso space during spin (f16..f38) while both arms stay ON enemy, then toss sep
@@ -817,11 +817,13 @@ export class CinematicCounterManager {
     // 3. Exec_B & DuckSlam: open clean torso breathing room as Goopy leaps up for the meteor slam so torsos NEVER merge,
     //    while Goopy's runtime arm IK slams both fists directly onto the enemy's surface!
     if (act.spec.id.endsWith('_exec_b')) {
-      const slamSpan = act.spec.enemyType === 'heavy' ? 0.44 : act.spec.enemyType === 'trickster' ? 0.22 : 0.40;
-      phaseExtraHalf += THREE.MathUtils.smoothstep(prog, 0.42, 0.62) * slamSpan;
+      const finalF = act.spec.contacts[act.spec.contacts.length - 1]?.frame ?? 33;
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.26 : act.spec.enemyType === 'trickster' ? 0.16 : 0.22;
+      phaseExtraHalf += THREE.MathUtils.smoothstep(currentFrame, finalF + 3, finalF + 11) * slamSpan;
     } else if (act.spec.id.includes('_duckslam')) {
-      const slamSpan = act.spec.enemyType === 'heavy' ? 0.36 : act.spec.enemyType === 'trickster' ? 0.22 : 0.34;
-      phaseExtraHalf += THREE.MathUtils.smoothstep(prog, 0.36, 0.62) * slamSpan;
+      const finalF = act.spec.contacts[act.spec.contacts.length - 1]?.frame ?? 35;
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.24 : act.spec.enemyType === 'trickster' ? 0.16 : 0.22;
+      phaseExtraHalf += THREE.MathUtils.smoothstep(currentFrame, finalF + 3, finalF + 10) * slamSpan;
     } else if (act.spec.id.includes('_flurryupper') || act.spec.id.endsWith('_exec_a')) {
       const finalF = act.spec.contacts[act.spec.contacts.length - 1]?.frame ?? 33;
       phaseExtraHalf += THREE.MathUtils.smoothstep(currentFrame, finalF + 3, finalF + 11) * 0.18;

@@ -1224,7 +1224,7 @@ export class Game {
               this.audio.playGoopyAttack(contactIndex % 2 === 0 ? 'JAB' : 'CROSS');
               this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'counter_hit', hand: contact.hand });
             }
-            cinSlot.rig.triggerHitFlash(0.075, 0.28);
+            cinSlot.rig.triggerHitFlash(0.038, 0.09);
             cinSlot.rig.triggerCinematicImpact(dx / d, dz / d, contact.strength);
             this.effects.spawnSparks(
               impactX,
@@ -1999,6 +1999,11 @@ export class Game {
       slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
       this.ringOut.applyToRoot('enemy:' + slot.id, slot.rig.root, this.gameTime);
     }
+    if (this.cinematicCounter.isActive()) {
+      this.resolveCinematicSpacing();
+      this.syncCinematicStrikeTarget();
+      this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.0001);
+    }
 
     // Crisp fist smear trail during player attack_active!
     if (this.player.state === 'attack_active' && this.player.currentAttack) {
@@ -2059,6 +2064,65 @@ export class Game {
     this.player.vx = 0;
     this.player.vz = 0;
     resolveArenaCollision(this.player, CONFIG.player.radius);
+  }
+
+  /**
+   * Live boxer-range spacing solver during cinematics:
+   *  1) Strictly prevents torso merging on EVERY frame (dTorso >= rGoopy + rEnemy + 0.04m).
+   *  2) On strike/grab windows, smoothly steps Goopy & enemy into true punching range so Goopy's
+   *     normal, unstretched arm (<=12% stretch) visibly touches the enemy's surface (0..3cm)
+   *     without rubber-hose noodle arms!
+   */
+  public resolveCinematicSpacing(slot?: { id: number; ai: { x: number; z: number }; rig: GltfCharacterVisual } | null): void {
+    if (!this.cinematicCounter.isActive()) return;
+    const act = this.cinematicCounter.active!;
+    const cinTarget = slot ?? this.enemies.find((e) => e.id === act.enemyId) ?? null;
+    if (!cinTarget) return;
+
+    // ALWAYS project along the fixed cinematic fight axis (act.dirX, act.dirZ) so fighters can NEVER swap sides!
+    const ax = act.dirX;
+    const az = act.dirZ;
+    const gExt = this.playerRig.getTorsoExtentAlongAxis(ax, az);
+    const eExt = cinTarget.rig.getTorsoExtentAlongAxis(ax, az);
+    // Exact air gap in meters between Goopy's front torso outline and Enemy's front torso outline!
+    const torsoGap = eExt.min - gExt.max;
+
+    // 1. Hard non-merging torso floor: 4cm clean daylight between outlines on EVERY frame (0% torso overlap, even on flattened slams!)
+    const minGap = 0.04;
+    if (torsoGap < minGap) {
+      const pushHalf = (minGap - torsoGap) * 0.5;
+      this.player.x -= ax * pushHalf;
+      this.player.z -= az * pushHalf;
+      cinTarget.ai.x += ax * pushHalf;
+      cinTarget.ai.z += az * pushHalf;
+      this.playerRig.root.position.x = this.player.x;
+      this.playerRig.root.position.z = this.player.z;
+      cinTarget.rig.root.position.x = cinTarget.ai.x;
+      cinTarget.rig.root.position.z = cinTarget.ai.z;
+      this.playerRig.root.updateMatrixWorld(true);
+      cinTarget.rig.root.updateMatrixWorld(true);
+      return;
+    }
+
+    // 2. On strike/grab windows, smoothly lunge Goopy into true boxer punching range (4.5cm torso outline gap)
+    //    so his normal, unstretched boxing arm (<=12% stretch) visibly lands flush on the enemy's surface!
+    const strike = this.cinematicCounter.getActiveStrikeContact();
+    if (strike && strike.weight > 0.05) {
+      const targetGap = strike.isGrab ? 0.035 : 0.045;
+      if (torsoGap > targetGap) {
+        const excess = (torsoGap - targetGap) * strike.weight;
+        this.player.x += ax * excess * 0.72;
+        this.player.z += az * excess * 0.72;
+        cinTarget.ai.x -= ax * excess * 0.28;
+        cinTarget.ai.z -= az * excess * 0.28;
+        this.playerRig.root.position.x = this.player.x;
+        this.playerRig.root.position.z = this.player.z;
+        cinTarget.rig.root.position.x = cinTarget.ai.x;
+        cinTarget.rig.root.position.z = cinTarget.ai.z;
+        this.playerRig.root.updateMatrixWorld(true);
+        cinTarget.rig.root.updateMatrixWorld(true);
+      }
+    }
   }
 
   public syncCinematicStrikeTarget(): void {
@@ -2131,8 +2195,8 @@ export class Game {
     this.controlsHintEl.classList.add('hud-cutscene-hidden');
     this.touchControlsEl.classList.add('hud-cutscene-hidden');
     document.getElementById('waves-hud')?.classList.add('hud-cutscene-hidden');
-    this.playerRig.setCinematicClip(act.spec.goopyClip);
-    slot.rig.setCinematicClip(act.spec.enemyClip);
+    this.playerRig.setCinematicClip(act.spec.goopyClip, act.spec.duration);
+    slot.rig.setCinematicClip(act.spec.enemyClip, act.spec.duration);
     this.slowMoTimer = 0;
     this.slowMoScale = 1;
     this.parriedEnemyId = null;
