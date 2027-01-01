@@ -8,8 +8,8 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Goopy Game</title>
-    <script type="module" crossorigin src="./assets/index-DtvTjXco.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BGJLyX4q.css">
+    <script type="module" crossorigin src="./assets/index-anlckm0Q.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BNZsNIwP.css">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
@@ -51,6 +51,7 @@
         <div id="joy-knob"></div>
       </div>
       <div id="action-pad">
+        <button id="btn-waves-interact" class="touch-btn hidden">HOLD USE</button>
         <button id="btn-dodge" class="touch-btn">DODGE</button>
         <button id="btn-parry" class="touch-btn">PARRY<small>HOLD BLOCK</small></button>
         <button id="btn-attack" class="touch-btn">PUNCH<small>HOLD HEAVY</small></button>
@@ -62,8 +63,18 @@
       <div class="title-badge">SPACESHIP ASSAULT</div>
       <h1 class="title-logo">GOOPY</h1>
       <p class="title-sub">Fight through 6 decks to the Outer Hull</p>
-      <div class="overlay-actions">
-        <button id="btn-start-mission" class="mission-btn primary">START MISSION</button>
+      <div class="mode-cards">
+        <button id="btn-start-mission" class="mode-card primary">
+          <span class="mode-kicker">CAMPAIGN</span>
+          <strong class="mode-title">STORY MISSION</strong>
+          <span class="mode-desc">6 ship decks · Outer Hull finale</span>
+        </button>
+        <button id="btn-start-waves" class="mode-card waves">
+          <span class="mode-kicker">ENDLESS SURVIVAL</span>
+          <strong class="mode-title">WAVES</strong>
+          <span class="mode-desc">Barricades · Doors · Mystery Box Allies</span>
+          <span id="waves-best-badge" class="mode-best">BEST: —</span>
+        </button>
       </div>
     </div>
 
@@ -91,6 +102,53 @@
       <div class="overlay-actions">
         <button id="btn-victory-replay" class="mission-btn primary">REPLAY</button>
         <button id="btn-victory-quit" class="mission-btn ghost">QUIT</button>
+      </div>
+    </div>
+
+    
+    <!-- Waves Mode HUD -->
+    <div id="waves-hud" class="hidden">
+      <div id="waves-top-right">
+        <div id="waves-points-plate">
+          <span class="pts-label">POINTS</span>
+          <strong id="waves-points-val">500</strong>
+        </div>
+        <div id="waves-points-popups"></div>
+        <div id="waves-allies-list"></div>
+      </div>
+
+      <div id="waves-round-badge">
+        <div class="round-label">ROUND</div>
+        <div id="waves-round-tallies" class="round-tallies"></div>
+        <div id="waves-round-num" class="round-num hidden">1</div>
+        <div id="waves-room-name" class="waves-room-pill">HOLDING DECK</div>
+      </div>
+
+      <div id="waves-box-banner" class="hidden">
+        <span id="waves-box-icon">⭐</span>
+        <span id="waves-box-name">ROLLING...</span>
+      </div>
+
+      <div id="waves-interact-prompt" class="hidden">
+        <div id="waves-interact-title">HOLD [E] TO INTERACT</div>
+        <div id="waves-interact-sub"></div>
+        <div class="waves-interact-bar"><div id="waves-interact-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Waves Game Over Overlay -->
+    <div id="waves-gameover-overlay" class="mission-overlay hidden">
+      <div class="title-badge waves-go-badge">OVERRUN</div>
+      <h1 class="waves-go-title">GAME OVER</h1>
+      <p id="waves-go-survived" class="overlay-sub">You survived 1 round</p>
+      <div class="stats-grid">
+        <div class="stat-card"><span>BEST ROUND</span><b id="waves-go-best">1</b></div>
+        <div class="stat-card"><span>KOs</span><b id="waves-go-kills">0</b></div>
+        <div class="stat-card"><span>POINTS EARNED</span><b id="waves-go-points">500</b></div>
+      </div>
+      <div class="overlay-actions">
+        <button id="btn-waves-retry" class="mission-btn primary">RETRY</button>
+        <button id="btn-waves-menu" class="mission-btn ghost">MAIN MENU</button>
       </div>
     </div>
 
