@@ -611,8 +611,8 @@ export const CONFIG = {
     cameraDistance: 4.65, // close side-on two-shot framing (~50-65% frame height)
     cameraHeight: 1.38,   // low heroic side-angle height
     cameraLookAtY: 1.10,  // centered on fighters' torsos/heads
-    cameraSideAngleStartDeg: 4, // crisp side-on two-shot within 4° of perpendicular
-    cameraSideAngleEndDeg: -4,   // gentle side-on parallax drift
+    cameraSideAngleStartDeg: 2, // dead-on perpendicular side-on two-shot
+    cameraSideAngleEndDeg: -2,   // subtle side-on parallax drift
     cameraEaseIn: 0.18,
     cameraEaseOut: 0.26,
     slowPushIn: 0.42,      // continuous subtle push-in over the sequence
