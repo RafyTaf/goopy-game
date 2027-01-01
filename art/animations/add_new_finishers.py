@@ -2,42 +2,59 @@ import bpy
 import math
 from mathutils import Euler, Vector
 
+# NOTE (frozen-arms fix): the shipped rigs are imported from glTF with QUATERNION rotation mode,
+# and every existing clip animates rotation_quaternion. The first version of this script switched
+# every bone to XYZ Euler to author the new finishers, which made Blender ignore the imported
+# quaternion curves, so re-exporting baked every older clip with frozen rotations (arms, legs,
+# body). We now keep quaternion mode and convert the authored Euler poses to quaternions.
+
 def get_armature():
     return next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
 
-def ensure_euler_mode(arm):
+def ensure_quaternion_mode(arm):
     for pb in arm.pose.bones:
-        pb.rotation_mode = 'XYZ'
+        if pb.rotation_mode != 'QUATERNION':
+            pb.rotation_mode = 'QUATERNION'
 
 def reset_pose(arm):
     for pb in arm.pose.bones:
         pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         pb.rotation_euler = (0.0, 0.0, 0.0)
         pb.scale = (1.0, 1.0, 1.0)
 
 def key_all(arm, frame):
     for pb in arm.pose.bones:
         pb.keyframe_insert(data_path="location", frame=frame)
-        pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+        pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
 
 def set_b(arm, name, rot=None, loc=None):
     pb = arm.pose.bones.get(name)
     if not pb:
         return
     if rot is not None:
-        pb.rotation_euler = (math.radians(rot[0]), math.radians(rot[1]), math.radians(rot[2]))
+        # Same XYZ Euler convention the finishers were authored with.
+        pb.rotation_quaternion = Euler((math.radians(rot[0]), math.radians(rot[1]), math.radians(rot[2])), 'XYZ').to_quaternion()
     if loc is not None:
         pb.location = loc
 
 def make_action(arm, action_name, frame_end, keyframe_fn):
-    old = bpy.data.actions.get(action_name)
-    if old:
-        bpy.data.actions.remove(old, do_unlink=True)
+    # Imported glTF clips come back as actions named "<clip>_<ArmatureObject>" plus an NLA track
+    # named "<clip>"; drop both so re-running this script does not export duplicate clips.
+    arm_obj_name = arm.name
+    for cand in (action_name, f"{action_name}_{arm_obj_name}"):
+        old = bpy.data.actions.get(cand)
+        if old:
+            bpy.data.actions.remove(old, do_unlink=True)
+    if arm.animation_data:
+        for tr in list(arm.animation_data.nla_tracks):
+            if tr.name == action_name:
+                arm.animation_data.nla_tracks.remove(tr)
     act = bpy.data.actions.new(name=action_name)
     act.use_fake_user = True
     arm.animation_data_create()
     arm.animation_data.action = act
-    ensure_euler_mode(arm)
+    ensure_quaternion_mode(arm)
     reset_pose(arm)
 
     keyframe_fn(arm)
