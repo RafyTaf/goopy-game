@@ -62,6 +62,10 @@ export class PlayerController {
   private kbVx = 0;
   private kbVz = 0;
 
+  // Unified invulnerability (cinematic counters + post-cinematic grace)
+  private cinematicInvulnerable = false;
+  private postInvulnGraceTimer = 0;
+
   public reset(): void {
     this.x = 0;
     this.z = 4.2;
@@ -91,27 +95,71 @@ export class PlayerController {
     this.exhaustedTimer = 0;
     this.kbVx = 0;
     this.kbVz = 0;
+    this.cinematicInvulnerable = false;
+    this.postInvulnGraceTimer = 0;
   }
 
   public isDead(): boolean {
     return this.state === 'dead';
   }
 
-  public forceRingOutDeath(): void {
-    if (this.state === 'dead') return;
-    this.hp = 0;
-    this.vx = 0;
-    this.vz = 0;
-    this.kbVx = 0;
-    this.kbVz = 0;
-    this.currentAttack = null;
-    this.state = 'dead';
-    this.stateTimer = 0;
-    this.stateDuration = 999;
+  public setCinematicInvulnerable(active: boolean, postGraceSec = 0): void {
+    this.cinematicInvulnerable = active;
+    if (!active && postGraceSec > 0) {
+      this.postInvulnGraceTimer = Math.max(this.postInvulnGraceTimer, postGraceSec);
+    } else if (active) {
+      this.postInvulnGraceTimer = 0;
+    }
+  }
+
+  public isCinematicOrGraceInvulnerable(): boolean {
+    return this.cinematicInvulnerable || this.postInvulnGraceTimer > 0;
   }
 
   public isInvulnerable(): boolean {
-    return this.state === 'dodge' && this.stateTimer < CONFIG.player.dodge.iFrameDuration;
+    return (
+      this.cinematicInvulnerable ||
+      this.postInvulnGraceTimer > 0 ||
+      (this.state === 'dodge' && this.stateTimer < CONFIG.player.dodge.iFrameDuration)
+    );
+  }
+
+  /** Single audited entry point for all player HP reduction. */
+  private applyDamageInternal(
+    amount: number,
+    knockbackDir: Vec2,
+    knockbackStrength: number,
+    ringOutFatal: boolean,
+  ): boolean {
+    if (this.state === 'dead' || this.isInvulnerable()) return false;
+    if (ringOutFatal) {
+      this.hp = 0;
+      this.vx = 0;
+      this.vz = 0;
+      this.kbVx = 0;
+      this.kbVz = 0;
+      this.currentAttack = null;
+      this.state = 'dead';
+      this.stateTimer = 0;
+      this.stateDuration = 999;
+      return true;
+    }
+    if (amount <= 0) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    this.currentAttack = null;
+    this.kbVx = knockbackDir.x * knockbackStrength;
+    this.kbVz = knockbackDir.z * knockbackStrength;
+
+    if (this.hp <= 0) {
+      this.enterState('dead', 999);
+    } else {
+      this.enterState('hitstun', 0.24);
+    }
+    return true;
+  }
+
+  public forceRingOutDeath(): boolean {
+    return this.applyDamageInternal(this.hp, { x: 0, z: 0 }, 0, true);
   }
 
   public isExhausted(): boolean {
@@ -197,18 +245,8 @@ export class PlayerController {
     this.enterState('hitstun', 0.22);
   }
 
-  public takeDamage(amount: number, knockbackDir: Vec2, knockbackStrength: number): void {
-    if (this.state === 'dead') return;
-    this.hp = Math.max(0, this.hp - amount);
-    this.currentAttack = null;
-    this.kbVx = knockbackDir.x * knockbackStrength;
-    this.kbVz = knockbackDir.z * knockbackStrength;
-
-    if (this.hp <= 0) {
-      this.enterState('dead', 1.0);
-    } else {
-      this.enterState('hitstun', 0.24);
-    }
+  public takeDamage(amount: number, knockbackDir: Vec2, knockbackStrength: number): boolean {
+    return this.applyDamageInternal(amount, knockbackDir, knockbackStrength, false);
   }
 
   private enterState(next: CombatState, duration: number): void {
@@ -244,6 +282,7 @@ export class PlayerController {
     enemyCounterVulnerable: boolean,
     events: PlayerEvents,
   ): void {
+    if (this.postInvulnGraceTimer > 0) this.postInvulnGraceTimer = Math.max(0, this.postInvulnGraceTimer - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.mashLockoutTimer > 0) this.mashLockoutTimer = Math.max(0, this.mashLockoutTimer - dt);
     if (this.attackBufferTimer > 0) this.attackBufferTimer = Math.max(0, this.attackBufferTimer - dt);

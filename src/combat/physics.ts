@@ -98,3 +98,27 @@ export function isHitInArc(
   const delta = Math.abs(normalizeAngle(angleToTarget - attacker.rotation));
   return delta <= arcRad * 0.5 + 0.15;
 }
+
+/**
+ * Honest, slightly player-forgiving hit volume for enemy melee attacks.
+ * Uses tightened player hurtbox (0.72 * radius) and zero hidden arc padding so
+ * enemies never connect across empty air or behind their facing.
+ */
+export function isEnemyHitInArc(
+  attacker: { x: number; z: number; rotation: number },
+  target: { x: number; z: number },
+  targetRadius: number,
+  range: number,
+  arcRad: number,
+): boolean {
+  const dx = target.x - attacker.x;
+  const dz = target.z - attacker.z;
+  const dist = Math.hypot(dx, dz);
+  const hurtRadius = targetRadius * 0.72;
+  if (dist > range + hurtRadius) return false;
+  if (dist < hurtRadius * 0.65) return true;
+
+  const angleToTarget = Math.atan2(dx, dz);
+  const delta = Math.abs(normalizeAngle(angleToTarget - attacker.rotation));
+  return delta <= arcRad * 0.5;
+}

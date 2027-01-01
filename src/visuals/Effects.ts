@@ -28,6 +28,11 @@ interface PunchStreak {
   maxLife: number;
 }
 
+interface GroundTelegraph {
+  outerRing: THREE.Mesh;
+  fillDisc: THREE.Mesh;
+}
+
 function createStarGeo(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0.24);
@@ -47,6 +52,7 @@ export class EffectsManager {
   private particles: Particle[] = [];
   private rings: ExpandingRing[] = [];
   private streaks: PunchStreak[] = [];
+  private telegraphs = new Map<string, GroundTelegraph>();
   private suppressFlatEffects = false;
 
   private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
@@ -54,6 +60,8 @@ export class EffectsManager {
   private dustGeo = new THREE.SphereGeometry(0.24, 10, 8);
   private ringGeo = new THREE.RingGeometry(0.78, 1.0, 28);
   private inkRingGeo = new THREE.RingGeometry(0.73, 1.05, 28);
+  private telegraphRingGeo = new THREE.RingGeometry(0.90, 1.0, 36);
+  private telegraphDiscGeo = new THREE.CircleGeometry(1.0, 36);
   private flashGeo = new THREE.SphereGeometry(0.32, 12, 10);
   private streakGeo = new THREE.RingGeometry(0.95, 1.62, 20, 1, -Math.PI * 0.44, Math.PI * 0.88);
   private trailGeo = new THREE.PlaneGeometry(1, 1);
@@ -81,6 +89,85 @@ export class EffectsManager {
       (r.inkMesh.material as THREE.Material).dispose();
     }
     this.rings.length = 0;
+    this.clearAllGroundTelegraphs();
+  }
+
+  /** Show/update an exact-radius floor danger ring + fill disc during unblockable windups. */
+  public updateGroundTelegraph(
+    key: string,
+    x: number,
+    z: number,
+    radius: number,
+    fillProgress: number,
+    color = 0xef4444,
+  ): void {
+    if (this.suppressFlatEffects) {
+      this.clearGroundTelegraph(key);
+      return;
+    }
+    let entry = this.telegraphs.get(key);
+    if (!entry) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const fillMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const outerRing = new THREE.Mesh(this.telegraphRingGeo, outerMat);
+      outerRing.rotation.x = -Math.PI / 2;
+      const fillDisc = new THREE.Mesh(this.telegraphDiscGeo, fillMat);
+      fillDisc.rotation.x = -Math.PI / 2;
+      this.scene.add(outerRing);
+      this.scene.add(fillDisc);
+      entry = { outerRing, fillDisc };
+      this.telegraphs.set(key, entry);
+    }
+    const clampedFill = Math.max(0.08, Math.min(1, fillProgress));
+    entry.outerRing.position.set(x, 0.055, z);
+    entry.outerRing.scale.setScalar(radius);
+    (entry.outerRing.material as THREE.MeshBasicMaterial).opacity = 0.65 + 0.35 * clampedFill;
+
+    entry.fillDisc.position.set(x, 0.045, z);
+    entry.fillDisc.scale.setScalar(radius * clampedFill);
+    (entry.fillDisc.material as THREE.MeshBasicMaterial).opacity = 0.14 + 0.22 * clampedFill;
+  }
+
+  public clearGroundTelegraph(key: string): void {
+    const entry = this.telegraphs.get(key);
+    if (!entry) return;
+    this.scene.remove(entry.outerRing);
+    this.scene.remove(entry.fillDisc);
+    (entry.outerRing.material as THREE.Material).dispose();
+    (entry.fillDisc.material as THREE.Material).dispose();
+    this.telegraphs.delete(key);
+  }
+
+  public clearAllGroundTelegraphs(): void {
+    for (const key of Array.from(this.telegraphs.keys())) {
+      this.clearGroundTelegraph(key);
+    }
+  }
+
+  /** Crisp expanding shockwave ring + dust + sparks matching the exact ground-pound damage radius. */
+  public spawnGroundPoundShockwave(
+    x: number,
+    z: number,
+    startRadius: number,
+    maxRadius: number,
+    duration: number,
+  ): void {
+    this.spawnImpactRing(x, 0.08, z, 0xff4d4d, startRadius, maxRadius, duration);
+    this.spawnImpactRing(x, 0.06, z, 0xfde047, startRadius * 0.75, maxRadius * 0.94, duration * 0.92);
+    this.spawnDustPuff(x, z, 10, 0.55);
+    this.spawnSparks(x, 0.25, z, 0xfb923c, 12, 3.2, 7.2, 0.95);
   }
 
   public spawnFistTrail(

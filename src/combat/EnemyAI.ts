@@ -39,10 +39,14 @@ export class EnemyAI {
   private stateTimer = 0;
   private stateDuration = 0.001;
 
-  private activePattern: EnemyPattern | null = null;
+  public activePattern: EnemyPattern | null = null;
   private stepIndex = 0;
   public currentStep: EnemyAttackStep | null = null;
   public hitDealtThisSwing = false;
+  /** Locked ground-pound slam center or dive landing spot for unblockable telegraphs & hit checks. */
+  public attackTargetX = 0;
+  public attackTargetZ = 0;
+  public shockwaveLaunched = false;
 
   // Anti-spam tracking
   private consecutiveHitsTaken = 0;
@@ -162,6 +166,54 @@ export class EnemyAI {
       this.state === 'attack_recovery' ||
       this.state === 'hop_back'
     );
+  }
+
+  /** Cancel any in-flight attack cleanly (e.g., when another enemy is caught in a cinematic counter). */
+  public cancelAttack(cooldown = 0.65): void {
+    if (!this.isAttacking()) return;
+    this.activePattern = null;
+    this.currentStep = null;
+    this.hitDealtThisSwing = false;
+    this.shockwaveLaunched = false;
+    this.vx = 0;
+    this.vz = 0;
+    this.attackCooldown = Math.max(this.attackCooldown, cooldown);
+    this.state = 'idle';
+    this.stateTimer = 0;
+    this.stateDuration = 0.001;
+  }
+
+  /** True only during visible contact frames of attack_active (after hitDelay). Never windup or recovery. */
+  public isInContactFrames(): boolean {
+    if (this.state !== 'attack_active' || !this.currentStep) return false;
+    if (this.currentStep.isFeint || this.currentStep.damage <= 0) return false;
+    const delay = this.currentStep.hitDelay ?? 0.04;
+    return this.stateTimer >= delay;
+  }
+
+  /** Current expanding radius of a ground-pound shockwave ring during its active contact frames. */
+  public getShockwaveCurrentRadius(): number {
+    const step = this.currentStep;
+    if (!step || step.hitShape !== 'shockwave' || !this.isInContactFrames()) return 0;
+    const delay = step.hitDelay ?? 0.05;
+    const span = Math.max(0.01, step.active - delay);
+    const t = Math.max(0, Math.min(1, (this.stateTimer - delay) / span));
+    const startR = step.shockwaveStartRadius ?? 0.55;
+    const maxR = step.shockwaveMaxRadius ?? step.range;
+    return startR + (maxR - startR) * t;
+  }
+
+  /** Current active state timer for telemetry/verification. */
+  public getStateTimer(): number {
+    return this.stateTimer;
+  }
+
+  /** Force a named attack pattern (used by verification tests). */
+  public forcePatternByName(name: string, events: EnemyEvents): boolean {
+    const pat = this.spec.patterns.find((p) => p.name === name);
+    if (!pat) return false;
+    this.beginPattern(pat, events);
+    return true;
   }
 
   public hasHyperArmor(): boolean {
@@ -459,7 +511,7 @@ export class EnemyAI {
         this.vz *= Math.exp(-12 * dt);
         if (this.stateTimer >= this.stateDuration) {
           this.blockedHitsCount = 0;
-          if (dist <= this.spec.attackTriggerRange && playerAlive) {
+          if (hasAttackToken && dist <= this.spec.attackTriggerRange && playerAlive) {
             this.startRandomPattern(events, dist);
           } else {
             this.state = 'idle';
@@ -471,14 +523,30 @@ export class EnemyAI {
       case 'attack_windup': {
         const step = this.currentStep!;
         const progress = this.stateTimer / step.windup;
-        if (progress < 0.72) {
+        const lockCutoff = step.hitShape === 'dive' ? 0.62 : 0.72;
+        if (progress < lockCutoff) {
           this.rotation = lerpAngle(this.rotation, angleToPlayer, 10 * dt);
+          if (step.hitShape === 'shockwave') {
+            const fwd = step.shockwaveOriginForward ?? 0.85;
+            this.attackTargetX = this.x + Math.sin(this.rotation) * fwd;
+            this.attackTargetZ = this.z + Math.cos(this.rotation) * fwd;
+          } else if (step.hitShape === 'dive') {
+            const diveDist = Math.min(dist, step.lungeSpeed * step.active * 0.95);
+            this.attackTargetX = this.x + Math.sin(this.rotation) * diveDist;
+            this.attackTargetZ = this.z + Math.cos(this.rotation) * diveDist;
+          }
         }
         this.vx *= Math.exp(-12 * dt);
         this.vz *= Math.exp(-12 * dt);
 
         if (this.stateTimer >= step.windup) {
           this.hitDealtThisSwing = false;
+          this.shockwaveLaunched = false;
+          if (step.hitShape === 'shockwave') {
+            const fwd = step.shockwaveOriginForward ?? 0.85;
+            this.attackTargetX = this.x + Math.sin(this.rotation) * fwd;
+            this.attackTargetZ = this.z + Math.cos(this.rotation) * fwd;
+          }
           this.enterState('attack_active', step.active);
           if (!step.isFeint) {
             events.onSwingActive?.(step, { x: this.x, z: this.z }, this.rotation);
@@ -618,6 +686,10 @@ export class EnemyAI {
     this.stepIndex = 0;
     this.currentStep = pattern.steps[0];
     this.hitDealtThisSwing = false;
+    this.shockwaveLaunched = false;
+    const fwd = this.currentStep.shockwaveOriginForward ?? 0.85;
+    this.attackTargetX = this.x + Math.sin(this.rotation) * fwd;
+    this.attackTargetZ = this.z + Math.cos(this.rotation) * fwd;
     this.enterState('attack_windup', this.currentStep.windup);
     events.onWindupStart?.(this.currentStep, true, { x: this.x, z: this.z });
   }

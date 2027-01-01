@@ -5,6 +5,7 @@ import { InputManager } from './input/InputManager';
 import { PlayerController } from './combat/PlayerController';
 import { EnemyAI, type EnemyEvents } from './combat/EnemyAI';
 import {
+  isEnemyHitInArc,
   isHitInArc,
   resolveArenaCollision,
   resolveEntitySeparation,
@@ -56,6 +57,9 @@ export class Game {
   private ship: ShipInterior;
   private mission: MissionFlow;
   private lastDeathWasRingOut = false;
+  private playerDeathSequenceTimer = 0;
+  private enemyFistPos = new THREE.Vector3();
+  private combatLog: Array<Record<string, unknown>> = [];
 
   private prevFistPos = new THREE.Vector3();
   private curFistPos = new THREE.Vector3();
@@ -199,6 +203,45 @@ export class Game {
       start: () => this.startMission(),
       warpToRoom: (idx: number) => this.startMissionAtRoom(idx),
       clearCurrentRoom: () => this.debugClearCurrentRoom(),
+      getCombatLog: () => this.combatLog.slice(),
+      clearCombatLog: () => { this.combatLog.length = 0; },
+      setPlayerHp: (hp: number) => { this.player.hp = hp; },
+      movePlayer: (x: number, z: number, rot?: number) => {
+        this.player.x = x;
+        this.player.z = z;
+        if (rot !== undefined) this.player.rotation = rot;
+      },
+      moveEnemy: (idx: number, x: number, z: number, rot?: number) => {
+        const slot = this.getLivingEnemies()[idx];
+        if (!slot) return false;
+        slot.ai.x = x;
+        slot.ai.z = z;
+        if (rot !== undefined) slot.ai.rotation = rot;
+        return true;
+      },
+      forceEnemyPattern: (idx: number, patternName: string) => {
+        const slot = this.getLivingEnemies()[idx];
+        if (!slot) return false;
+        slot.ai.finishSpawnAnim();
+        return slot.ai.forcePatternByName(patternName, {});
+      },
+      triggerCinematic: (isExecution = false) => this.triggerCinematicDemo(isExecution),
+      getEnemies: () => this.getLivingEnemies().map((s, i) => ({
+        idx: i,
+        id: s.id,
+        type: s.ai.archetypeId,
+        x: s.ai.x,
+        z: s.ai.z,
+        rot: s.ai.rotation,
+        hp: s.ai.hp,
+        state: s.ai.state,
+        pattern: s.ai.activePattern?.name ?? null,
+        stateTimer: s.ai.getStateTimer(),
+        inContact: s.ai.isInContactFrames(),
+        targetX: s.ai.attackTargetX,
+        targetZ: s.ai.attackTargetZ,
+        ringRadius: s.ai.getShockwaveCurrentRadius(),
+      })),
       getState: () => ({
         screen: this.mission.screen,
         currentRoomIndex: this.mission.currentRoomIndex,
@@ -206,6 +249,10 @@ export class Game {
         clearedRooms: Array.from(this.mission.clearedRooms),
         livingEnemies: this.getLivingEnemies().length,
         playerPos: { x: this.player.x, z: this.player.z, hp: this.player.hp },
+        playerState: this.player.state,
+        playerInvuln: this.player.isInvulnerable(),
+        cinematicActive: this.cinematicCounter.isActive(),
+        deathSeqTimer: this.playerDeathSequenceTimer,
         shipLoaded: this.ship.loaded,
         stats: this.mission.getStats(),
       }),
@@ -455,6 +502,9 @@ export class Game {
     this.lowHpVisual = 0;
     this.heartbeatTimer = 0;
     this.lastDeathWasRingOut = false;
+    this.playerDeathSequenceTimer = 0;
+    this.player.setCinematicInvulnerable(false, 0);
+    this.effects.clearAllGroundTelegraphs();
     this.wasPlayerAttackActive = false;
     this.updateScreenFeedback(0.016);
   }
@@ -716,13 +766,30 @@ export class Game {
     const targetPos = primaryTarget ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z } : null;
     const anyCounterVuln = parriedSlot !== null || living.some((e) => e.ai.isCounterVulnerable);
 
+    // 0a. Player death sequence timer: let killing blow + hit-stop + slow-mo + Death anim play before Game Over
+    if (this.playerDeathSequenceTimer > 0) {
+      this.playerDeathSequenceTimer = Math.max(0, this.playerDeathSequenceTimer - rawDt);
+      if (this.playerDeathSequenceTimer <= 0 && this.player.isDead() && this.mission.screen === 'playing') {
+        this.mission.onPlayerDied();
+        return;
+      }
+    }
+
     // 0. Update Space Ring-Out zero-G drift & player ring-out death delay
     this.ringOut.update(dt);
     const playerDrift = this.ringOut.getEntry('player');
-    if (playerDrift && !playerDrift.deathTriggered && playerDrift.elapsed >= CONFIG.arena.playerRingOutDeathDelay) {
+    if (
+      playerDrift &&
+      !playerDrift.deathTriggered &&
+      !this.player.isInvulnerable() &&
+      playerDrift.elapsed >= CONFIG.arena.playerRingOutDeathDelay
+    ) {
       playerDrift.deathTriggered = true;
-      this.player.forceRingOutDeath();
-      this.deathOverlay.classList.remove('hidden');
+      if (this.player.forceRingOutDeath()) {
+        this.lastDeathWasRingOut = true;
+        this.mission.onPlayerDied();
+        return;
+      }
     }
 
     // Apply single buffered input right after a cinematic counter finishes
@@ -812,6 +879,7 @@ export class Game {
             this.camJoltZ = (dz / d) * (isFinal ? 0.38 : 0.14);
           },
           (doneSpec, buffered) => {
+            this.player.setCinematicInvulnerable(false, CONFIG.cinematicCounter.postInvulnGrace);
             this.effects.setCinematicMode(false);
             this.playerRig.setCinematicClip(null);
             cinSlot.rig.setCinematicClip(null);
@@ -939,10 +1007,19 @@ export class Game {
         : CONFIG.waves.baseMaxAttackers;
     const tokenHolders = new Set<number>();
 
-    // Active attackers retain their token until they finish swinging
-    for (const slot of living) {
-      if (slot.ai.isAttacking()) {
-        tokenHolders.add(slot.id);
+    // Active attackers retain their token until they finish swinging (except during cinematic counters)
+    if (!this.cinematicCounter.isActive()) {
+      for (const slot of living) {
+        if (slot.ai.isAttacking()) {
+          tokenHolders.add(slot.id);
+        }
+      }
+    } else {
+      for (const slot of living) {
+        if (slot.id !== this.cinematicCounter.active?.enemyId && slot.ai.isAttacking()) {
+          slot.ai.cancelAttack(0.8);
+          this.effects.clearGroundTelegraph('enemy:' + slot.id);
+        }
       }
     }
     // Fill remaining tokens with closest non-staggered enemies
@@ -1019,6 +1096,44 @@ export class Game {
         makeEnemyEvents(slot),
         tokenHolders.has(slot.id),
       );
+
+      // Update or clear ground telegraphs for unblockable shockwave / dive attacks
+      const tKey = 'enemy:' + slot.id;
+      const step = slot.ai.currentStep;
+      if (
+        !slot.ai.isDead() &&
+        !this.cinematicCounter.isActive() &&
+        slot.ai.state === 'attack_windup' &&
+        step &&
+        (step.hitShape === 'shockwave' || step.hitShape === 'dive')
+      ) {
+        const fillProgress = Math.min(1, slot.ai.getStateTimer() / Math.max(0.01, step.windup));
+        const rad =
+          step.hitShape === 'shockwave'
+            ? (step.shockwaveMaxRadius ?? step.range)
+            : (step.diveLandingRadius ?? 1.45);
+        this.effects.updateGroundTelegraph(tKey, slot.ai.attackTargetX, slot.ai.attackTargetZ, rad, fillProgress, 0xef4444);
+      } else {
+        this.effects.clearGroundTelegraph(tKey);
+      }
+
+      // Launch visible expanding floor shockwave right when ground-pound contact frames begin
+      if (
+        !slot.ai.isDead() &&
+        !this.cinematicCounter.isActive() &&
+        step?.hitShape === 'shockwave' &&
+        !slot.ai.shockwaveLaunched &&
+        slot.ai.isInContactFrames()
+      ) {
+        slot.ai.shockwaveLaunched = true;
+        const startR = step.shockwaveStartRadius ?? 0.55;
+        const maxR = step.shockwaveMaxRadius ?? step.range;
+        const delay = step.hitDelay ?? 0.05;
+        const expandDur = Math.max(0.12, step.active - delay);
+        this.effects.spawnGroundPoundShockwave(slot.ai.attackTargetX, slot.ai.attackTargetZ, startR, maxR, expandDur);
+        this.audio.playPunchHit('heavy');
+        this.shakeAmp = Math.max(this.shakeAmp, 0.24);
+      }
     }
 
     // 4. Entity separation (player <-> enemies, and enemy <-> enemy so they never overlap)
@@ -1046,7 +1161,7 @@ export class Game {
     this.mission.update(dt, this.player.x, this.player.z);
 
     // 4b. Space Ring-Out checks (ONLY outdoors on the floating space platform!)
-    if (playerOutdoors && !this.cinematicCounter.isActive() && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
+    if (playerOutdoors && !this.cinematicCounter.isActive() && !this.player.isInvulnerable() && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
       this.ringOut.startDrift('player', this.player.x, this.player.z, this.player.vx, this.player.vz, this.player.rotation);
       this.audio.playRingOut();
       this.effects.spawnSparks(this.player.x, 0.5, this.player.z, 0x38bdf8, 16, 3, 9, 1.0);
@@ -1200,18 +1315,41 @@ export class Game {
 
     }
 
-    // 6. Hit resolution: Enemies -> Player
-    if (!this.player.isDead()) {
+    // 6. Hit resolution: Enemies -> Player (never during cinematic counters; only during visible contact frames)
+    if (!this.player.isDead() && !this.cinematicCounter.isActive()) {
       for (const slot of livingNow) {
-        if (slot.ai.state !== 'attack_active' || !slot.ai.currentStep || slot.ai.hitDealtThisSwing || slot.ai.currentStep.isFeint || slot.ai.currentStep.damage <= 0) continue;
+        if (!slot.ai.isInContactFrames() || !slot.ai.currentStep || slot.ai.hitDealtThisSwing) continue;
         const step = slot.ai.currentStep;
-        if (!isHitInArc(slot.ai, this.player, CONFIG.player.radius, step.range, step.arcRad)) continue;
+
+        let inVolume = false;
+        let slamDist: number | null = null;
+        let currentRingRadius: number | null = null;
+
+        if (step.hitShape === 'shockwave') {
+          currentRingRadius = slot.ai.getShockwaveCurrentRadius();
+          const maxR = step.shockwaveMaxRadius ?? step.range;
+          slamDist = Math.hypot(this.player.x - slot.ai.attackTargetX, this.player.z - slot.ai.attackTargetZ);
+          const playerEdgePad = CONFIG.player.radius * 0.65;
+          inVolume = slamDist <= currentRingRadius + playerEdgePad && slamDist <= maxR + playerEdgePad;
+        } else if (step.hitShape === 'dive') {
+          const landingRad = step.diveLandingRadius ?? 1.45;
+          slamDist = Math.hypot(this.player.x - slot.ai.attackTargetX, this.player.z - slot.ai.attackTargetZ);
+          inVolume =
+            isEnemyHitInArc(slot.ai, this.player, CONFIG.player.radius, step.range, step.arcRad) &&
+            slamDist <= landingRad + CONFIG.player.radius * 0.65;
+        } else {
+          inVolume = isEnemyHitInArc(slot.ai, this.player, CONFIG.player.radius, step.range, step.arcRad);
+        }
+
+        if (!inVolume) continue;
 
         const outcome = this.player.evaluateIncomingHit(this.gameTime, step.unblockable);
 
         if (outcome === 'dodged') {
           slot.ai.hitDealtThisSwing = true;
-          this.showCallout('EVADE', '#38bdf8');
+          if (!this.player.isCinematicOrGraceInvulnerable()) {
+            this.showCallout('EVADE', '#38bdf8');
+          }
         } else {
           slot.ai.hitDealtThisSwing = true;
           const dx = this.player.x - slot.ai.x;
@@ -1271,30 +1409,64 @@ export class Game {
             }
           } else {
             const heavyHit = step.unblockable || step.damage >= 24;
-            this.player.takeDamage(step.damage, toPlayer, step.knockback);
-            // Fire visual, audio, camera jolt, and hit-stop synchronously on the exact damage frame!
-            this.playerRig.triggerHitFlash();
-            this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.001);
-            this.audio.playPlayerHurt(heavyHit);
-            this.audio.triggerMuffleDuck(CONFIG.hitFeedback.muffleDuration);
-            const dmgScale = Math.min(1, step.damage / 34);
-            this.hitFlashAlpha = Math.max(
-              this.hitFlashAlpha,
-              CONFIG.hitFeedback.hitFlashBaseAlpha +
-                (CONFIG.hitFeedback.hitFlashMaxAlpha - CONFIG.hitFeedback.hitFlashBaseAlpha) * dmgScale,
-            );
-            const jolt = CONFIG.hitFeedback.cameraJoltStrength * (heavyHit ? 1.25 : 0.88);
-            this.camJoltX = toPlayer.x * jolt;
-            this.camJoltZ = toPlayer.z * jolt;
-            this.effects.spawnPunchImpact(midX, midZ, heavyHit ? 'heavy' : 'light');
-            this.triggerHitStop(
-              heavyHit ? CONFIG.hitFeedback.playerHitStopHeavy : CONFIG.hitFeedback.playerHitStopLight,
-              CONFIG.feel.shakePlayerHit * (heavyHit ? 1.05 : 0.72),
-            );
-            this.mission.recordDamageTaken(step.damage);
-            if (this.player.isDead()) {
-              this.lastDeathWasRingOut = false;
-              this.mission.onPlayerDied();
+            const applied = this.player.takeDamage(step.damage, toPlayer, step.knockback);
+            if (applied) {
+              slot.rig.getFistWorldPos(step.hand, this.enemyFistPos);
+              const fistDist = Math.hypot(this.player.x - this.enemyFistPos.x, this.player.z - this.enemyFistPos.z);
+              this.combatLog.push({
+                t: Number(this.gameTime.toFixed(3)),
+                enemyType: slot.ai.archetypeId,
+                pattern: slot.ai.activePattern?.name ?? '',
+                hitShape: step.hitShape ?? 'arc',
+                activeTimer: Number(slot.ai.getStateTimer().toFixed(3)),
+                hitDelay: step.hitDelay ?? 0.04,
+                activeDuration: step.active,
+                centerDist: Number(d.toFixed(3)),
+                fistDist: Number(fistDist.toFixed(3)),
+                slamDist: slamDist !== null ? Number(slamDist.toFixed(3)) : null,
+                ringRadius: currentRingRadius !== null ? Number(currentRingRadius.toFixed(3)) : null,
+                maxRange: step.shockwaveMaxRadius ?? step.range,
+                damage: step.damage,
+                playerHpAfter: this.player.hp,
+                cinematicActive: this.cinematicCounter.isActive(),
+              });
+              if (this.combatLog.length > 80) this.combatLog.shift();
+
+              // Fire visual, audio, camera jolt, and hit-stop synchronously on the exact damage frame!
+              this.playerRig.triggerHitFlash();
+              this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.001);
+              this.audio.playPlayerHurt(heavyHit);
+              this.audio.triggerMuffleDuck(CONFIG.hitFeedback.muffleDuration);
+              const dmgScale = Math.min(1, step.damage / 34);
+              this.hitFlashAlpha = Math.max(
+                this.hitFlashAlpha,
+                CONFIG.hitFeedback.hitFlashBaseAlpha +
+                  (CONFIG.hitFeedback.hitFlashMaxAlpha - CONFIG.hitFeedback.hitFlashBaseAlpha) * dmgScale,
+              );
+              const jolt = CONFIG.hitFeedback.cameraJoltStrength * (heavyHit ? 1.25 : 0.88);
+              this.camJoltX = toPlayer.x * jolt;
+              this.camJoltZ = toPlayer.z * jolt;
+              this.effects.spawnPunchImpact(midX, midZ, heavyHit ? 'heavy' : 'light');
+              this.mission.recordDamageTaken(step.damage);
+
+              if (this.player.isDead()) {
+                // Show the killing blow land + brief hit-stop/slow-mo + Goopy's Death animation before Game Over!
+                this.lastDeathWasRingOut = false;
+                this.playerDeathSequenceTimer = CONFIG.hitFeedback.deathSequenceDuration;
+                this.audio.playPlayerDeath();
+                this.triggerHitStop(
+                  CONFIG.hitFeedback.deathHitStop,
+                  CONFIG.feel.shakePlayerHit * 1.25,
+                );
+                this.slowMoScale = CONFIG.hitFeedback.deathSlowMoScale;
+                this.slowMoDuration = CONFIG.hitFeedback.deathSlowMoDuration;
+                this.slowMoTimer = CONFIG.hitFeedback.deathSlowMoDuration;
+              } else {
+                this.triggerHitStop(
+                  heavyHit ? CONFIG.hitFeedback.playerHitStopHeavy : CONFIG.hitFeedback.playerHitStopLight,
+                  CONFIG.feel.shakePlayerHit * (heavyHit ? 1.05 : 0.72),
+                );
+              }
             }
           }
         }
@@ -1367,6 +1539,7 @@ export class Game {
 
   private cleanupCinematicState(cinSlot?: EnemySlot | null): void {
     this.cinematicCounter.clear();
+    this.player.setCinematicInvulnerable(false, CONFIG.cinematicCounter.postInvulnGrace);
     this.pendingBufferedInput = null;
     this.effects.setCinematicMode(false);
     this.playerRig.setCinematicClip(null);
@@ -1402,6 +1575,14 @@ export class Game {
         };
 
     this.pendingBufferedInput = null;
+    this.player.setCinematicInvulnerable(true);
+    // Cancel any in-flight attack from other enemies so nobody swings into the cinematic
+    for (const other of this.getLivingEnemies()) {
+      if (other.id !== slot.id) {
+        other.ai.cancelAttack(0.9);
+        this.effects.clearGroundTelegraph('enemy:' + other.id);
+      }
+    }
     const act = this.cinematicCounter.start(
       slot.id,
       slot.ai.spec.id,
