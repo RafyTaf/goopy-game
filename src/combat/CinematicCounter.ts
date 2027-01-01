@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, type EnemyTypeId, type HandSide } from '../config';
 
-export type CinematicFinishType = 'pushback' | 'space_launch' | 'flatten';
+export type CinematicFinishType = 'pushback' | 'space_launch' | 'flatten' | 'wall_toss' | 'uppercut_launch';
 
 export interface CinematicContact {
   frame: number;
@@ -11,6 +11,8 @@ export interface CinematicContact {
   hitStop: number;
   shake: number;
   sparkColor: number;
+  boneCrack?: boolean;
+  decapitate?: boolean;
 }
 
 export interface CinematicSeqSpec {
@@ -318,6 +320,132 @@ const SEQUENCES: CinematicSeqSpec[] = [
       { frame: 33, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.094, shake: 0.34, sparkColor: 0xfb923c },
     ],
   },
+
+  // ---- NEW BRUTAL PAIRED SEQUENCES (SpinToss, FlurryUpper, DuckSlam) across Brute, Titan & Zip ----
+  ...(['brute', 'heavy', 'trickster'] as EnemyTypeId[]).flatMap((enemyType): CinematicSeqSpec[] => {
+    const isTitan = enemyType === 'heavy';
+    const pairDist = isTitan ? 1.82 : enemyType === 'trickster' ? 1.32 : 1.50;
+    const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
+    return [
+      // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
+      {
+        id: `${enemyType}_counter_spintoss`,
+        enemyType,
+        isExecution: false,
+        goopyClip: gPrefix + 'SpinToss',
+        enemyClip: 'Countered_SpinToss',
+        frames: 52,
+        duration: 52 / FPS,
+        pairDist,
+        finishType: 'wall_toss',
+        slowMoStart: 1.32,
+        slowMoEnd: 1.54,
+        slowMoScale: 0.42,
+        contacts: [
+          { frame: 12, hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.055, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
+          { frame: 43, hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
+        ],
+      },
+      {
+        id: `${enemyType}_exec_spintoss`,
+        enemyType,
+        isExecution: true,
+        goopyClip: gPrefix + 'SpinToss',
+        enemyClip: 'Countered_SpinToss',
+        frames: 52,
+        duration: 52 / FPS,
+        pairDist,
+        finishType: 'wall_toss',
+        slowMoStart: 1.30,
+        slowMoEnd: 1.58,
+        slowMoScale: 0.36,
+        contacts: [
+          { frame: 12, hand: 'right', damageFrac: 0.35, strength: 'heavy',   hitStop: 0.060, shake: 0.22, sparkColor: 0xffd166, boneCrack: true },
+          { frame: 43, hand: 'right', damageFrac: 0.65, strength: 'counter', hitStop: 0.098, shake: 0.38, sparkColor: 0xef4444, boneCrack: true },
+        ],
+      },
+      // (b) Rapid 4-hit Flurry -> Bone-Crack Uppercut Launch (Executions DECAPITATE!)
+      {
+        id: `${enemyType}_counter_flurryupper`,
+        enemyType,
+        isExecution: false,
+        goopyClip: gPrefix + 'FlurryUpper',
+        enemyClip: 'Countered_FlurryUpper',
+        frames: 46,
+        duration: 46 / FPS,
+        pairDist,
+        finishType: 'uppercut_launch',
+        slowMoStart: 1.02,
+        slowMoEnd: 1.28,
+        slowMoScale: 0.40,
+        contacts: [
+          { frame: 6,  hand: 'left',  damageFrac: 0.13, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
+          { frame: 11, hand: 'right', damageFrac: 0.13, strength: 'light',    hitStop: 0.026, shake: 0.10, sparkColor: 0xffffff },
+          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.032, shake: 0.13, sparkColor: 0xffd166 },
+          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.036, shake: 0.15, sparkColor: 0xffd166 },
+          { frame: 33, hand: 'right', damageFrac: 0.44, strength: 'counter',  hitStop: 0.095, shake: 0.36, sparkColor: 0xfde047, boneCrack: true },
+        ],
+      },
+      {
+        id: `${enemyType}_exec_flurryupper`,
+        enemyType,
+        isExecution: true,
+        goopyClip: gPrefix + 'FlurryUpper',
+        enemyClip: 'Countered_FlurryUpper',
+        frames: 46,
+        duration: 46 / FPS,
+        pairDist,
+        finishType: 'uppercut_launch',
+        slowMoStart: 1.00,
+        slowMoEnd: 1.32,
+        slowMoScale: 0.34,
+        contacts: [
+          { frame: 6,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
+          { frame: 11, hand: 'right', damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.10, sparkColor: 0xffffff },
+          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.032, shake: 0.13, sparkColor: 0xffd166 },
+          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.036, shake: 0.15, sparkColor: 0xffd166 },
+          { frame: 33, hand: 'right', damageFrac: 0.46, strength: 'counter',  hitStop: 0.105, shake: 0.40, sparkColor: 0xef4444, boneCrack: true, decapitate: true },
+        ],
+      },
+      // (c) Duck-Under -> Back-Hand Spin Fist -> Ground Slam (Executions DECAPITATE!)
+      {
+        id: `${enemyType}_counter_duckslam`,
+        enemyType,
+        isExecution: false,
+        goopyClip: gPrefix + 'DuckSlam',
+        enemyClip: 'Countered_DuckSlam',
+        frames: 48,
+        duration: 48 / FPS,
+        pairDist,
+        finishType: 'flatten',
+        slowMoStart: 1.08,
+        slowMoEnd: 1.34,
+        slowMoScale: 0.40,
+        contacts: [
+          { frame: 17, hand: 'right', damageFrac: 0.40, strength: 'heavy',   hitStop: 0.062, shake: 0.24, sparkColor: 0xffd166, boneCrack: true },
+          { frame: 35, hand: 'right', damageFrac: 0.60, strength: 'counter', hitStop: 0.095, shake: 0.36, sparkColor: 0xfb923c, boneCrack: true },
+        ],
+      },
+      {
+        id: `${enemyType}_exec_duckslam`,
+        enemyType,
+        isExecution: true,
+        goopyClip: gPrefix + 'DuckSlam',
+        enemyClip: 'Countered_DuckSlam',
+        frames: 48,
+        duration: 48 / FPS,
+        pairDist,
+        finishType: 'flatten',
+        slowMoStart: 1.06,
+        slowMoEnd: 1.36,
+        slowMoScale: 0.34,
+        contacts: [
+          { frame: 17, hand: 'right', damageFrac: 0.38, strength: 'heavy',   hitStop: 0.065, shake: 0.26, sparkColor: 0xffd166, boneCrack: true },
+          { frame: 35, hand: 'right', damageFrac: 0.62, strength: 'counter', hitStop: 0.108, shake: 0.42, sparkColor: 0xef4444, boneCrack: true, decapitate: true },
+        ],
+      },
+    ];
+  }),
 ];
 
 export interface ActiveCinematicCounter {
@@ -358,13 +486,17 @@ export class CinematicCounterManager {
     this.active = null;
   }
 
-  public pickSpec(enemyType: EnemyTypeId, isExecution: boolean, forceVariant?: 'A' | 'B'): CinematicSeqSpec {
+  public pickSpec(enemyType: EnemyTypeId, isExecution: boolean, forceVariant?: string): CinematicSeqSpec {
     const candidates = SEQUENCES.filter(
       (s) => s.enemyType === enemyType && s.isExecution === isExecution,
     );
     const pool = candidates.length > 0 ? candidates : SEQUENCES.filter((s) => s.isExecution === isExecution);
     if (forceVariant === 'A') return pool[0];
     if (forceVariant === 'B' && pool.length > 1) return pool[1];
+    if (forceVariant) {
+      const bySub = pool.find((s) => s.id.toLowerCase().includes(forceVariant.toLowerCase()));
+      if (bySub) return bySub;
+    }
 
     // Random pick avoiding immediate repeat when 2+ variants exist
     const key = enemyType + ':' + (isExecution ? 'exec' : 'cnt');
@@ -442,7 +574,7 @@ export class CinematicCounterManager {
     enemyX: number,
     enemyZ: number,
     totalDamage: number,
-    forceVariant?: 'A' | 'B',
+    forceVariant?: string,
     roomCtx: CinematicBoundsContext = DEFAULT_OUTDOOR_CTX,
   ): ActiveCinematicCounter {
     const spec = this.pickSpec(enemyType, isExecution, forceVariant);

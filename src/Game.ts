@@ -25,6 +25,7 @@ import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
 import { CaptiveNpc } from './npc/CaptiveNpc';
+import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
 import { ENGINE_BAY_CAPTIVE_REPEAT_SCENE, ENGINE_BAY_CAPTIVE_SCENE, SPEAKERS } from './story/dialogues/engineBayCaptive';
 import { storyState } from './story/StoryState';
@@ -68,6 +69,7 @@ export class Game {
   private waves: WavesMode;
   private wavesBestBadgeEl = document.getElementById('waves-best-badge');
   private captiveNpc: CaptiveNpc;
+  private voiceBarks = new VoiceBarks();
   private dialogueUI: DialogueUI;
   private dialogueCamBlend = 0;
   private lastDeathWasRingOut = false;
@@ -179,6 +181,7 @@ export class Game {
       onPlayUiTap: () => this.audio.playUiTap(),
       onNpcMood: (mood) => this.captiveNpc.setMood(mood),
       onClose: () => this.handleDialogueClosed(),
+      voiceBarks: this.voiceBarks,
     });
     this.dialogueUI.setInteractHandler(() => this.tryInteractWithNpc());
     this.dialogueUI.setPanSkipHandler(() => this.captiveNpc.skipIntroPan());
@@ -688,6 +691,7 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -706,6 +710,7 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -845,6 +850,15 @@ export class Game {
     this.audio.playWaveStart();
 
     if (room.index === this.captiveNpc.roomIndex) {
+      if (this.captiveNpc.state === 'captive') {
+        const spots = this.captiveNpc.getGuardPositions(room);
+        for (let i = 0; i < Math.min(this.enemies.length, spots.length); i++) {
+          const s = spots[i];
+          this.enemies[i].ai.x = s.x;
+          this.enemies[i].ai.z = s.z;
+          this.enemies[i].ai.rotation = s.rotY;
+        }
+      }
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
     }
   }
@@ -863,6 +877,7 @@ export class Game {
     const isAirlock = room.exitDoorId === 'door_airlock';
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.onRoom3Cleared();
+      this.voiceBarks.playLine('pip_freed', { showSubtitle: true, subtitleDuration: 3.4, volume: 0.9 });
     }
     this.showCallout(
       isAirlock ? 'AIRLOCK OPEN — HEAD OUTSIDE!' : 'DOOR UNLOCKED · +35 HP',
@@ -959,12 +974,54 @@ export class Game {
     this.dialogueUI.update(rawDt);
     const panActive = this.captiveNpc.isPanActive();
     const dlgActive = this.dialogueUI.isActive();
+    const cutsceneHideHud = panActive || dlgActive;
     this.dialogueUI.setPanOverlayVisible(panActive);
-    this.controlsHintEl.classList.toggle('hidden', panActive || dlgActive);
+    this.hudEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
+    this.controlsHintEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
+    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     this.dialogueUI.setInteractPromptVisible(
-      !panActive && !dlgActive && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z),
+      !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z),
       document.body.classList.contains('touch-device'),
     );
+
+    if (this.mode === 'mission') {
+      this.voiceBarks.update(
+        rawDt,
+        this.player.x,
+        this.player.z,
+        this.captiveNpc.x,
+        this.captiveNpc.z,
+        this.captiveNpc.state === 'captive',
+        cutsceneHideHud || this.mission.screen !== 'playing',
+      );
+    }
+
+    if (panActive) {
+      if (this.captiveNpc.consumePanCallout()) {
+        this.voiceBarks.playLine('pip_intro', {
+          showSubtitle: true,
+          subtitleDuration: 2.2,
+          volume: 0.92,
+          fallbackSpeaker: 'Pip',
+          fallbackText: 'Hey! Over here! Get these guys off me!',
+        });
+      }
+      if (this.captiveNpc.consumePanGuardShove()) {
+        const bully = this.enemies[0];
+        if (bully) {
+          bully.ai.x += (this.captiveNpc.x - bully.ai.x) * 0.22;
+          bully.ai.z += (this.captiveNpc.z - bully.ai.z) * 0.22;
+          this.effects.spawnSparks(this.captiveNpc.x, 1.0, this.captiveNpc.z, 0xf472b6, 8, 1.2, 3.4, 0.5);
+        }
+        this.voiceBarks.playLine('guard_1', {
+          showSubtitle: true,
+          subtitleDuration: 2.2,
+          volume: 0.85,
+          fallbackSpeaker: 'Goop Guard',
+          fallbackText: "Shut up, tin-head! Nobody's coming for you.",
+        });
+      }
+    }
 
     if (panActive || dlgActive) {
       this.gameTime += rawDt;
@@ -1152,6 +1209,35 @@ export class Game {
               isFinal ? 7.5 : 5.2,
               isFinal ? 0.62 : 0.46,
             );
+            this.effects.spawnBloodSpurt(
+              cinSlot.ai.x,
+              impactY,
+              cinSlot.ai.z,
+              dx / d,
+              dz / d,
+              contact.decapitate ? 'fountain' : isFinal ? 'brutal' : 'heavy',
+            );
+            if (contact.boneCrack) {
+              this.audio.playBoneCrack();
+              this.audio.playBloodBurst();
+            }
+            if (contact.decapitate && !cinSlot.ai.decapitated) {
+              cinSlot.ai.decapitated = true;
+              this.audio.playBoneCrack();
+              this.audio.playBloodBurst();
+              const headClone = cinSlot.rig.cloneDetachedHead();
+              this.effects.spawnDecapitatedHead(
+                headClone,
+                cinSlot.ai.x,
+                impactY + 0.35,
+                cinSlot.ai.z,
+                (dx / d) * 7.8 + (Math.random() - 0.5) * 2.8,
+                6.8,
+                (dz / d) * 7.8 + (Math.random() - 0.5) * 2.8,
+                (pos, r) => resolveArenaCollision(pos, r),
+              );
+              this.showCallout('DECAPITATED!', '#ef4444', true);
+            }
             // Tick down HP visibly per hit (hold at 1 until final blow / execution finish)
             const floorHp = cinAct.spec.isExecution && isFinal ? 1 : 1;
             cinSlot.ai.hp = Math.max(floorHp, cinSlot.ai.hp - dmg);
@@ -1194,8 +1280,13 @@ export class Game {
                   this.onAllEnemiesDefeatedCheck();
                 },
               };
-              cinSlot.ai.takeHit(999, 100, dir, doneSpec.finishType === 'space_launch' ? 14 : 2, 'counter', deathEvents);
-              if (doneSpec.finishType === 'space_launch') {
+              const isOutdoorNow = this.mode === 'mission' && this.mission.isInOutdoorZone(cinSlot.ai.z);
+              const launchKb =
+                doneSpec.finishType === 'wall_toss' ? 19.5 :
+                doneSpec.finishType === 'uppercut_launch' ? 13.5 :
+                doneSpec.finishType === 'space_launch' ? 16.5 : 3.0;
+              cinSlot.ai.takeHit(999, 100, dir, launchKb, 'counter', deathEvents);
+              if (doneSpec.finishType === 'space_launch' && isOutdoorNow) {
                 const entry = this.ringOut.startDrift(
                   'enemy:' + cinSlot.id,
                   cinSlot.ai.x,
@@ -1206,14 +1297,29 @@ export class Game {
                 );
                 entry.vy = CONFIG.cinematicCounter.spaceLaunchUpSpeed;
                 this.showCallout('LAUNCHED!', '#fde047', true);
+              } else if (doneSpec.finishType === 'wall_toss') {
+                cinSlot.ai.launchPhysics(dir.x * 19.5, 4.6, dir.z * 19.5, 11.0);
+                this.showCallout('SPIN TOSSED!', '#fb923c', true);
+              } else if (doneSpec.finishType === 'uppercut_launch') {
+                cinSlot.ai.launchPhysics(dir.x * 13.5, 6.8, dir.z * 13.5, 12.0);
+                if (!cinSlot.ai.decapitated) this.showCallout('UPPERCUT KO!', '#fde047', true);
+              } else if (doneSpec.finishType === 'space_launch') {
+                cinSlot.ai.launchPhysics(dir.x * 18.0, 5.2, dir.z * 18.0, 10.0);
+                this.showCallout('LAUNCHED!', '#fde047', true);
               } else {
-                this.showCallout('FLATTENED!', '#fb923c', true);
+                if (!cinSlot.ai.decapitated) this.showCallout('FLATTENED!', '#fb923c', true);
               }
             } else {
-              // Normal counter finishes with crisp pushback & ends counter-vulnerable state
+              // Normal counter finishes with crisp pushback / wall-toss / uppercut launch!
               cinSlot.ai.isCounterVulnerable = false;
               cinSlot.ai.guard = Math.min(cinSlot.ai.spec.maxGuard * 0.65, cinSlot.ai.guard);
-              cinSlot.ai.takeHit(1, 0, dir, 10.5, 'counter', {});
+              if (doneSpec.finishType === 'wall_toss') {
+                cinSlot.ai.launchPhysics(dir.x * 19.5, 4.6, dir.z * 19.5, 10.5);
+              } else if (doneSpec.finishType === 'uppercut_launch') {
+                cinSlot.ai.launchPhysics(dir.x * 12.5, 6.4, dir.z * 12.5, 11.0);
+              } else {
+                cinSlot.ai.takeHit(1, 0, dir, 10.5, 'counter', {});
+              }
             }
             this.onAllEnemiesDefeatedCheck();
           },
@@ -1903,7 +2009,7 @@ export class Game {
     resolveArenaCollision(this.player, CONFIG.player.radius);
   }
 
-  private startCinematicCounter(slot: EnemySlot, forceExec?: boolean, forceVariant?: 'A' | 'B'): void {
+  private startCinematicCounter(slot: EnemySlot, forceExec?: boolean, forceVariant?: string): void {
     const isExec =
       forceExec !== undefined
         ? forceExec

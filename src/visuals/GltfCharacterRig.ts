@@ -290,6 +290,10 @@ export class GltfCharacterVisual implements CharacterVisual {
         for (const clip of gltf.animations) {
           const action = this.mixer.clipAction(clip);
           this.actions.set(clip.name, action);
+          const stripped = clip.name.replace(/_(Goopy|Enemy|Heavy|Trickster)_Rig$/, '');
+          if (stripped !== clip.name && !this.actions.has(stripped)) {
+            this.actions.set(stripped, action);
+          }
         }
 
         this.playClip('Idle', { loop: true, fade: 0.0 });
@@ -319,6 +323,32 @@ export class GltfCharacterVisual implements CharacterVisual {
   }
 
   /** Enemy HP fraction (0..1) drives progressive visual damage. */
+  /** Clone the enemy's head/helmet/face meshes into a standalone physics group for decapitation. */
+  public cloneDetachedHead(): THREE.Group {
+    const group = new THREE.Group();
+    const box = new THREE.Box3();
+    const clones: THREE.Mesh[] = [];
+    for (const obj of this.decapHeadMeshes) {
+      const src = obj as THREE.Mesh;
+      if (!src.geometry) continue;
+      // Convert skinned mesh into a static Mesh clone so it tumbles freely in world space!
+      const mat = Array.isArray(src.material)
+        ? src.material.map((m) => m.clone())
+        : (src.material as THREE.Material).clone();
+      const staticMesh = new THREE.Mesh(src.geometry.clone(), mat);
+      staticMesh.scale.setScalar(this.modelScale);
+      clones.push(staticMesh);
+      box.expandByObject(staticMesh);
+    }
+    const center = new THREE.Vector3();
+    if (!box.isEmpty()) box.getCenter(center);
+    for (const c of clones) {
+      c.position.sub(center);
+      group.add(c);
+    }
+    return group;
+  }
+
   public setHealthFraction(frac: number): void {
     this.hpFrac = frac;
     this.damage?.setHealth(frac);

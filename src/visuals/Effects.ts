@@ -22,6 +22,21 @@ interface BloodPool {
   growSpeed: number;
 }
 
+interface DetachedHead {
+  group: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  settled: boolean;
+  resolveCollision?: (pos: { x: number; z: number }, radius: number) => void;
+}
+
 interface ExpandingRing {
   mesh: THREE.Mesh;
   inkMesh: THREE.Mesh;
@@ -64,6 +79,7 @@ export class EffectsManager {
   private telegraphs = new Map<string, GroundTelegraph>();
   private bloodSplats: THREE.Mesh[] = [];
   private bloodPools: BloodPool[] = [];
+  private detachedHeads: DetachedHead[] = [];
   private suppressFlatEffects = false;
 
   private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
@@ -106,6 +122,43 @@ export class EffectsManager {
       (p.mesh.material as THREE.Material).dispose();
     }
     this.bloodPools = [];
+    for (const h of this.detachedHeads) {
+      this.scene.remove(h.group);
+    }
+    this.detachedHeads = [];
+  }
+
+  public spawnDecapitatedHead(
+    headGroup: THREE.Group,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    resolveCollision?: (pos: { x: number; z: number }, radius: number) => void,
+  ): void {
+    const maxHeads = 14;
+    if (this.detachedHeads.length >= maxHeads) {
+      const oldest = this.detachedHeads.shift()!;
+      this.scene.remove(oldest.group);
+    }
+    headGroup.position.set(x, y, z);
+    this.scene.add(headGroup);
+    this.detachedHeads.push({
+      group: headGroup,
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      rx: (Math.random() - 0.5) * 14 + 6,
+      ry: (Math.random() - 0.5) * 12,
+      rz: (Math.random() - 0.5) * 14 - 5,
+      settled: false,
+      resolveCollision,
+    });
   }
 
   public spawnFloorBloodSplat(x: number, z: number, scale = 0.42): void {
@@ -704,6 +757,60 @@ export class EffectsManager {
         pool.radius = Math.min(pool.maxRadius, pool.radius + pool.growSpeed * dt);
         pool.mesh.scale.set(pool.radius, pool.radius * 0.86, 1);
       }
+    }
+
+    for (const h of this.detachedHeads) {
+      if (h.settled) continue;
+      h.vy -= 18.0 * dt;
+      const ex = h.x + h.vx * dt;
+      const ez = h.z + h.vz * dt;
+      const pos = { x: ex, z: ez };
+      if (h.resolveCollision) {
+        h.resolveCollision(pos, 0.34);
+        const px = pos.x - ex;
+        const pz = pos.z - ez;
+        const pl = Math.hypot(px, pz);
+        if (pl > 0.01) {
+          const nx = px / pl;
+          const nz = pz / pl;
+          const vn = h.vx * nx + h.vz * nz;
+          if (vn < 0) {
+            h.vx -= 1.55 * vn * nx;
+            h.vz -= 1.55 * vn * nz;
+            this.spawnFloorBloodSplat(pos.x, pos.z, 0.28);
+          }
+        }
+      }
+      h.x = pos.x;
+      h.z = pos.z;
+      h.y += h.vy * dt;
+      h.group.rotation.x += h.rx * dt;
+      h.group.rotation.y += h.ry * dt;
+      h.group.rotation.z += h.rz * dt;
+
+      if (h.y <= 0.26) {
+        h.y = 0.26;
+        if (h.vy < -2.2) {
+          h.vy = -h.vy * 0.42;
+          h.vx *= 0.68;
+          h.vz *= 0.68;
+          h.rx *= 0.65;
+          h.rz *= 0.65;
+          this.spawnFloorBloodSplat(h.x, h.z, 0.30);
+        } else {
+          h.vy = 0;
+          h.vx *= Math.exp(-8 * dt);
+          h.vz *= Math.exp(-8 * dt);
+          h.rx *= Math.exp(-8 * dt);
+          h.ry *= Math.exp(-8 * dt);
+          h.rz *= Math.exp(-8 * dt);
+          if (Math.hypot(h.vx, h.vz) < 0.08) {
+            h.settled = true;
+            this.spawnFloorBloodSplat(h.x, h.z, 0.36);
+          }
+        }
+      }
+      h.group.position.set(h.x, h.y, h.z);
     }
   }
 }
