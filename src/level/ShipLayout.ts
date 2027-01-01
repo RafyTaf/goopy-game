@@ -20,7 +20,8 @@ export interface WallSegment {
 }
 
 export interface PropPlacement {
-  type: 'crate' | 'console' | 'tube';
+  type: 'crate' | 'console' | 'tube' | 'bin';
+  containerId?: string;
   x: number;
   z: number;
   rotY: number;
@@ -90,9 +91,11 @@ export const SHIP_ROOMS: RoomDef[] = [
       { x: 5.6, z: 134.8, enemyType: 'brute' },
     ],
     props: [
-      { type: 'crate', x: -11.8, z: 143.6, rotY: 0.14, radius: 0.95 },
-      { type: 'crate', x: -11.6, z: 141.4, rotY: -0.22, radius: 0.95 },
-      { type: 'crate', x: 11.8, z: 143.6, rotY: -0.12, radius: 0.95 },
+      { type: 'crate', containerId: 'r1_crate_sw1', x: -11.8, z: 143.6, rotY: 0.45, radius: 0.95 },
+      { type: 'crate', containerId: 'r1_crate_sw2', x: -11.6, z: 141.2, rotY: 1.35, radius: 0.95 },
+      { type: 'crate', containerId: 'r1_crate_se', x: 11.8, z: 143.6, rotY: -0.45, radius: 0.95 },
+      { type: 'bin', containerId: 'r1_bin_w', x: -11.8, z: 136.8, rotY: Math.PI * 0.5, radius: 0.62 },
+      { type: 'bin', containerId: 'r1_bin_e', x: 11.8, z: 137.4, rotY: -Math.PI * 0.5, radius: 0.62 },
       { type: 'console', x: 11.4, z: 132.4, rotY: -Math.PI * 0.5, radius: 1.05 },
       { type: 'tube', x: -11.6, z: 132.4, rotY: 0, radius: 0.85 },
     ],
@@ -124,8 +127,10 @@ export const SHIP_ROOMS: RoomDef[] = [
     props: [
       { type: 'console', x: -6.4, z: 108.2, rotY: 0.35, radius: 1.05 },
       { type: 'console', x: 6.4, z: 108.2, rotY: -0.35, radius: 1.05 },
-      { type: 'crate', x: -8.2, z: 119.6, rotY: 0.12, radius: 0.95 },
-      { type: 'crate', x: 8.2, z: 119.6, rotY: -0.18, radius: 0.95 },
+      { type: 'crate', containerId: 'r2_crate_sw', x: -8.2, z: 119.6, rotY: 0.4, radius: 0.95 },
+      { type: 'crate', containerId: 'r2_crate_se', x: 8.2, z: 119.6, rotY: -0.4, radius: 0.95 },
+      { type: 'bin', containerId: 'r2_bin_w', x: -8.2, z: 112.4, rotY: Math.PI * 0.5, radius: 0.62 },
+      { type: 'bin', containerId: 'r2_bin_e', x: 8.2, z: 111.2, rotY: -Math.PI * 0.5, radius: 0.62 },
     ],
     entryDoorId: 'door_2_entry',
     exitDoorId: 'door_2_exit',
@@ -162,6 +167,10 @@ export const SHIP_ROOMS: RoomDef[] = [
       { type: 'tube', x: 4.2, z: 91.6, rotY: 0, radius: 0.85 },
       { type: 'tube', x: 19.8, z: 91.6, rotY: 0, radius: 0.85 },
       { type: 'console', x: 4.0, z: 84.0, rotY: Math.PI * 0.5, radius: 1.05 },
+      { type: 'crate', containerId: 'r3_crate_sw', x: 6.4, z: 91.4, rotY: 0.15, radius: 0.95 },
+      { type: 'crate', containerId: 'r3_crate_se', x: 17.6, z: 91.4, rotY: -0.15, radius: 0.95 },
+      { type: 'bin', containerId: 'r3_bin_w', x: 4.2, z: 80.2, rotY: Math.PI * 0.5, radius: 0.62 },
+      { type: 'bin', containerId: 'r3_bin_e', x: 19.6, z: 85.4, rotY: -Math.PI * 0.5, radius: 0.62 },
     ],
     entryDoorId: 'door_3_entry',
     exitDoorId: 'door_3_exit',
@@ -193,8 +202,10 @@ export const SHIP_ROOMS: RoomDef[] = [
       { x: 7.2, z: 54.0, enemyType: 'trickster' },
     ],
     props: [
-      { type: 'crate', x: -11.8, z: 59.6, rotY: 0.1, radius: 0.95 },
-      { type: 'crate', x: 11.8, z: 59.6, rotY: -0.15, radius: 0.95 },
+      { type: 'crate', containerId: 'r4_crate_sw', x: -11.8, z: 59.6, rotY: 0.35, radius: 0.95 },
+      { type: 'crate', containerId: 'r4_crate_se', x: 11.8, z: 59.6, rotY: -0.35, radius: 0.95 },
+      { type: 'bin', containerId: 'r4_bin_w', x: -11.8, z: 54.0, rotY: Math.PI * 0.5, radius: 0.62 },
+      { type: 'bin', containerId: 'r4_bin_e', x: 11.8, z: 54.0, rotY: -Math.PI * 0.5, radius: 0.62 },
       { type: 'tube', x: -11.8, z: 48.6, rotY: 0, radius: 0.85 },
       { type: 'tube', x: 11.8, z: 48.6, rotY: 0, radius: 0.85 },
       { type: 'console', x: -6.2, z: 48.2, rotY: 0, radius: 1.05 },
@@ -231,6 +242,10 @@ export const SHIP_ROOMS: RoomDef[] = [
       { type: 'console', x: 6.2, z: 24.4, rotY: -0.35, radius: 1.05 },
       { type: 'tube', x: -8.2, z: 34.8, rotY: 0, radius: 0.85 },
       { type: 'tube', x: 8.2, z: 34.8, rotY: 0, radius: 0.85 },
+      { type: 'crate', containerId: 'r5_crate_sw', x: -8.2, z: 30.2, rotY: Math.PI * 0.5, radius: 0.95 },
+      { type: 'crate', containerId: 'r5_crate_se', x: 8.2, z: 30.2, rotY: -Math.PI * 0.5, radius: 0.95 },
+      { type: 'bin', containerId: 'r5_bin_w', x: -8.2, z: 25.0, rotY: Math.PI * 0.4, radius: 0.62 },
+      { type: 'bin', containerId: 'r5_bin_e', x: 8.2, z: 25.0, rotY: -Math.PI * 0.4, radius: 0.62 },
     ],
     entryDoorId: 'door_5_entry',
     exitDoorId: 'door_airlock',

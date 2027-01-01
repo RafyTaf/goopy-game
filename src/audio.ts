@@ -566,6 +566,14 @@ export class CombatAudio {
     if (!this.sample('enemy_spawn', { volume: 0.6, vary: 0.04, maxVoices: 3 })) this.procEnemySpawn();
   }
 
+  /** ElevenLabs open SFX for lootable crates & sci-fi trash bins. */
+  public playContainerOpen(kind: 'crate' | 'bin' = 'crate'): void {
+    const key = kind === 'bin' ? 'container_bin_open' : 'container_crate_open';
+    if (!this.sample(key, { volume: 0.88, vary: 0.04 })) {
+      this.procDoorOpen();
+    }
+  }
+
   /** Synthesized crystalline pickup chime for mission collectibles (no ElevenLabs credits). */
   public playCollectible(kind: 'star_shard' | 'goop_core' = 'star_shard'): void {
     const ctx = this.ctx;

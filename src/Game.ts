@@ -25,7 +25,6 @@ import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
 import { CaptiveNpc } from './npc/CaptiveNpc';
-import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
 import { ENGINE_BAY_CAPTIVE_REPEAT_SCENE, ENGINE_BAY_CAPTIVE_SCENE, SPEAKERS } from './story/dialogues/engineBayCaptive';
 import { storyState } from './story/StoryState';
@@ -69,7 +68,6 @@ export class Game {
   private waves: WavesMode;
   private wavesBestBadgeEl = document.getElementById('waves-best-badge');
   private captiveNpc: CaptiveNpc;
-  private voiceBarks = new VoiceBarks();
   private dialogueUI: DialogueUI;
   private dialogueCamBlend = 0;
   private lastDeathWasRingOut = false;
@@ -181,9 +179,8 @@ export class Game {
       onPlayUiTap: () => this.audio.playUiTap(),
       onNpcMood: (mood) => this.captiveNpc.setMood(mood),
       onClose: () => this.handleDialogueClosed(),
-      voiceBarks: this.voiceBarks,
     });
-    this.dialogueUI.setInteractHandler(() => this.tryInteractWithNpc());
+    this.dialogueUI.setInteractHandler(() => this.tryInteract());
     this.dialogueUI.setPanSkipHandler(() => this.captiveNpc.skipIntroPan());
     window.addEventListener('keydown', (e) => {
       if (this.mission.screen !== 'playing') return;
@@ -198,9 +195,8 @@ export class Game {
         }
         return;
       }
-      if (e.code === 'KeyE' && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z)) {
-        e.preventDefault();
-        this.tryInteractWithNpc();
+      if (e.code === 'KeyE') {
+        if (this.tryInteract()) e.preventDefault();
       }
     });
     setLevelCollisionResolver((pos, radius) => {
@@ -691,7 +687,6 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
-    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -710,7 +705,6 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
-    this.voiceBarks.reset();
     this.collectibles.setVisible(true);
     this.collectibles.resetForNewMission();
     this.updateCollectibleHud(false);
@@ -850,15 +844,6 @@ export class Game {
     this.audio.playWaveStart();
 
     if (room.index === this.captiveNpc.roomIndex) {
-      if (this.captiveNpc.state === 'captive') {
-        const spots = this.captiveNpc.getGuardPositions(room);
-        for (let i = 0; i < Math.min(this.enemies.length, spots.length); i++) {
-          const s = spots[i];
-          this.enemies[i].ai.x = s.x;
-          this.enemies[i].ai.z = s.z;
-          this.enemies[i].ai.rotation = s.rotY;
-        }
-      }
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
     }
   }
@@ -877,13 +862,31 @@ export class Game {
     const isAirlock = room.exitDoorId === 'door_airlock';
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.onRoom3Cleared();
-      this.voiceBarks.playLine('pip_freed', { showSubtitle: true, subtitleDuration: 3.4, volume: 0.9 });
     }
     this.showCallout(
       isAirlock ? 'AIRLOCK OPEN — HEAD OUTSIDE!' : 'DOOR UNLOCKED · +35 HP',
       isAirlock ? '#38f5ff' : '#4ade80',
       true,
     );
+  }
+
+  public tryInteract(): boolean {
+    if (this.mission.screen !== 'playing' || this.dialogueUI.isActive() || this.captiveNpc.isPanActive()) return false;
+    if (this.captiveNpc.canInteract() && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z)) {
+      this.tryInteractWithNpc();
+      return true;
+    }
+    const near = this.collectibles.getNearestInteractableContainer(this.player.x, this.player.z);
+    if (near) {
+      return this.collectibles.openContainer(near.id, this.player, {
+        onOpen: (c) => {
+          this.audio.playContainerOpen(c.kind);
+          this.effects.spawnDustPuff(c.x, c.z, 7, 0.48);
+          this.effects.spawnSparks(c.x, 0.95, c.z, c.kind === 'crate' ? 0xfef08a : 0x5eead4, 10, 1.4, 3.8, 0.55);
+        },
+      });
+    }
+    return false;
   }
 
   private tryInteractWithNpc(): void {
@@ -979,48 +982,22 @@ export class Game {
     this.hudEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     this.controlsHintEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     this.touchControlsEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
-    this.dialogueUI.setInteractPromptVisible(
-      !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z),
-      document.body.classList.contains('touch-device'),
-    );
-
-    if (this.mode === 'mission') {
-      this.voiceBarks.update(
-        rawDt,
-        this.player.x,
-        this.player.z,
-        this.captiveNpc.x,
-        this.captiveNpc.z,
-        this.captiveNpc.state === 'captive',
-        cutsceneHideHud || this.mission.screen !== 'playing',
+    const isTouch = document.body.classList.contains('touch-device');
+    const pipInRange = !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z);
+    const nearContainer =
+      !cutsceneHideHud && !pipInRange
+        ? this.collectibles.getNearestInteractableContainer(this.player.x, this.player.z)
+        : null;
+    if (pipInRange) {
+      this.dialogueUI.setInteractPromptVisible(true, isTouch, 'TALK TO PIP');
+    } else if (nearContainer) {
+      this.dialogueUI.setInteractPromptVisible(
+        true,
+        isTouch,
+        nearContainer.kind === 'crate' ? 'OPEN CRATE' : 'OPEN BIN',
       );
-    }
-
-    if (panActive) {
-      if (this.captiveNpc.consumePanCallout()) {
-        this.voiceBarks.playLine('pip_intro', {
-          showSubtitle: true,
-          subtitleDuration: 2.2,
-          volume: 0.92,
-          fallbackSpeaker: 'Pip',
-          fallbackText: 'Hey! Over here! Get these guys off me!',
-        });
-      }
-      if (this.captiveNpc.consumePanGuardShove()) {
-        const bully = this.enemies[0];
-        if (bully) {
-          bully.ai.x += (this.captiveNpc.x - bully.ai.x) * 0.22;
-          bully.ai.z += (this.captiveNpc.z - bully.ai.z) * 0.22;
-          this.effects.spawnSparks(this.captiveNpc.x, 1.0, this.captiveNpc.z, 0xf472b6, 8, 1.2, 3.4, 0.5);
-        }
-        this.voiceBarks.playLine('guard_1', {
-          showSubtitle: true,
-          subtitleDuration: 2.2,
-          volume: 0.85,
-          fallbackSpeaker: 'Goop Guard',
-          fallbackText: "Shut up, tin-head! Nobody's coming for you.",
-        });
-      }
+    } else {
+      this.dialogueUI.setInteractPromptVisible(false, isTouch);
     }
 
     if (panActive || dlgActive) {

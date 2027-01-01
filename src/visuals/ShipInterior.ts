@@ -309,12 +309,9 @@ export class ShipInterior {
     // 4. Place interior props & spawn pads
     for (const room of SHIP_ROOMS) {
       for (const prop of room.props) {
-        const tpl =
-          prop.type === 'crate'
-            ? crateTpl
-            : prop.type === 'console'
-              ? consoleTpl
-              : tubeTpl;
+        // Animated lootable crates & sci-fi trash bins are rendered by CollectibleManager
+        if (prop.type === 'crate' || prop.type === 'bin') continue;
+        const tpl = prop.type === 'console' ? consoleTpl : tubeTpl;
         if (!tpl) continue;
         const inst = tpl.clone(true);
         inst.position.set(prop.x, 0, prop.z);
