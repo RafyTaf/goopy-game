@@ -1357,6 +1357,23 @@ def main():
         ("Victory",          28, anim_victory,          False),
     ]
 
+    import sys
+    sys.path.insert(0, os.path.join(REPO_DIR, "art", "animations"))
+    import goopy_cinematic_clips as cin_clips
+    cin_helpers = {
+        "reset_pose": reset_pose,
+        "set_hips_world": set_hips_world,
+        "set_rot_deg": set_rot_deg,
+        "set_squash": set_squash,
+        "set_leg": set_leg,
+        "pose_arm": pose_arm,
+        "apply_boxing_guard": apply_boxing_guard,
+        "set_lids": set_lids,
+        "key_all": key_all,
+    }
+    for cname, cend, cfn in cin_clips.CINEMATIC_CLIPS:
+        clips.append((cname, cend, lambda a, e, _fn=cfn: _fn(a, e, cin_helpers), False))
+
     for name, frame_end, fn, cyclic in clips:
         make_action(arm, name, frame_end, fn, cyclic=cyclic)
 

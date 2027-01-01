@@ -18,6 +18,7 @@ function loadCachedGltf(url: string): Promise<GLTF> {
 import type { HandSide } from '../config';
 import type { CombatState, EntityVisualState, VisualEvent } from '../combat/types';
 import type { CharacterVisual } from './CharacterRig';
+import { EnemyDamageVisual } from './EnemyDamage';
 
 export interface GltfCharacterOptions {
   url: string;
@@ -34,6 +35,8 @@ export class GltfCharacterVisual implements CharacterVisual {
   private modelScale: number;
   private fallback: CharacterVisual;
   private loaded = false;
+  private damage: EnemyDamageVisual | null = null;
+  private hpFrac = 1;
 
   private modelGroup = new THREE.Group();
   private mixer: THREE.AnimationMixer | null = null;
@@ -59,6 +62,20 @@ export class GltfCharacterVisual implements CharacterVisual {
   private prevAttackName: string | null = null;
   private prevStateProgress = 0;
   private blockHoldDelay = 0;
+  private cinematicClip: string | null = null;
+
+  // Alive eyes (player Goopy): pupil tracking, periodic/double blinks, reactive lids
+  private eyeMap: THREE.Texture | null = null;
+  private eyelidL: THREE.Object3D | null = null;
+  private eyelidR: THREE.Object3D | null = null;
+  private eyeLookWorldX: number | null = null;
+  private eyeLookWorldZ: number | null = null;
+  private curEyeU = 0;
+  private curEyeV = 0;
+  private nextBlinkTimer = 2.4;
+  private blinkPhase = 0; // >0 while actively blinking (0..1)
+  private doubleBlinkQueued = false;
+  private eyeWideTimer = 0;
 
   constructor(scene: THREE.Scene, opts: GltfCharacterOptions) {
     this.scene = scene;
@@ -175,6 +192,23 @@ export class GltfCharacterVisual implements CharacterVisual {
     return Array.from(this.actions.keys());
   }
 
+  public getCurrentClipName(): string {
+    return this.currentClip;
+  }
+
+  public setCinematicClip(clipName: string | null): void {
+    this.cinematicClip = clipName;
+    if (clipName && this.loaded) {
+      this.oneShotTimer = 0;
+      this.playClip(clipName, { loop: false, fade: 0.04, timeScale: 1.0, clamp: true, forceRestart: true });
+    }
+  }
+
+  public setEyeLookTarget(worldX: number | null, worldZ: number | null): void {
+    this.eyeLookWorldX = worldX;
+    this.eyeLookWorldZ = worldZ;
+  }
+
   private loadModel(url: string): void {
     loadCachedGltf(url)
       .then((gltf) => {
@@ -226,6 +260,20 @@ export class GltfCharacterVisual implements CharacterVisual {
           }
           if (obj.name === 'hand_socket.L' || obj.name === 'hand_socketL') this.leftSocket = obj;
           if (obj.name === 'hand_socket.R' || obj.name === 'hand_socketR') this.rightSocket = obj;
+          if (this.role === 'player') {
+            if (obj.name === 'eyelid.L' || obj.name === 'eyelidL') this.eyelidL = obj;
+            if (obj.name === 'eyelid.R' || obj.name === 'eyelidR') this.eyelidR = obj;
+            if ((obj as THREE.Mesh).isMesh && obj.name.toLowerCase().includes('goopy_eyes')) {
+              const mat = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
+              if (mat && mat.map) {
+                mat.map = mat.map.clone();
+                mat.map.wrapS = THREE.ClampToEdgeWrapping;
+                mat.map.wrapT = THREE.ClampToEdgeWrapping;
+                mat.map.needsUpdate = true;
+                this.eyeMap = mat.map;
+              }
+            }
+          }
         });
 
         for (const junk of studioJunk) {
@@ -241,12 +289,23 @@ export class GltfCharacterVisual implements CharacterVisual {
 
         this.playClip('Idle', { loop: true, fade: 0.0 });
         this.mixer.update(0);
+        if (this.role === 'enemy') {
+          this.damage = new EnemyDamageVisual();
+          this.damage.attach(model, this.bodyMaterials);
+          this.damage.setHealth(this.hpFrac);
+        }
         this.fallback.root.visible = false;
         this.loaded = true;
       })
       .catch((err) => {
         console.warn('[GltfCharacterVisual] Failed to load ' + url + ', using fallback rig:', err);
       });
+  }
+
+  /** Enemy HP fraction (0..1) drives progressive visual damage. */
+  public setHealthFraction(frac: number): void {
+    this.hpFrac = frac;
+    this.damage?.setHealth(frac);
   }
 
   public triggerHitFlash(): void {
@@ -258,6 +317,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     if (!this.loaded) return;
     if (this.role === 'player') {
       if (event === 'perfect_parry') {
+        this.eyeWideTimer = 0.34;
         this.oneShotTimer = 0.36;
         this.playClip('Perfect_Parry', { loop: false, fade: 0.03, timeScale: 1.0, forceRestart: true });
       } else if (event === 'parry') {
@@ -597,7 +657,11 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.root.rotation.y = state.rotation;
     this.root.scale.setScalar(Math.max(0.01, state.spawnScale));
 
-    if (this.role === 'player') {
+    if (this.cinematicClip) {
+      if (this.currentClip !== this.cinematicClip) {
+        this.playClip(this.cinematicClip, { loop: false, fade: 0.04, timeScale: 1.0, clamp: true, forceRestart: true });
+      }
+    } else if (this.role === 'player') {
       this.selectPlayerClip(state, dt);
     } else {
       this.selectEnemyClip(state, dt);
@@ -606,9 +670,19 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.prevAttackName = state.attackName;
     this.prevStateProgress = state.stateProgress;
 
+    // Worn-down enemies breathe slower while idle (critical HP)
+    if (this.damage && this.currentAction) {
+      const tempo = this.damage.idleTempoScale(this.currentClip, state.state);
+      if (tempo !== 1 && this.currentClip === 'Idle') this.currentAction.timeScale = tempo;
+    }
+
     if (this.mixer) {
       this.mixer.update(dt);
     }
+    if (this.role === 'player') {
+      this.updateAliveEyes(state, dt);
+    }
+
 
     let sx = 1;
     let sy = 1;
@@ -626,6 +700,14 @@ export class GltfCharacterVisual implements CharacterVisual {
       sz = 1.1;
     }
     this.modelGroup.scale.set(sx, sy, sz);
+
+    let koFlash = 0;
+    if (this.damage) {
+      const d = this.damage.update(state.state, dt, this.scene.userData.camera ?? null);
+      if (d.scale !== 1) this.modelGroup.scale.multiplyScalar(d.scale);
+      koFlash = d.flash;
+      this.modelGroup.visible = !this.damage.isGone();
+    }
 
     const isEnemyWindup = this.role === 'enemy' && state.state === 'attack_windup';
     const isEnemyUnblockable =
@@ -655,8 +737,13 @@ export class GltfCharacterVisual implements CharacterVisual {
       0.0;
 
     for (const m of this.bodyMaterials) {
-      m.emissive.setHex(emissiveHex);
-      m.emissiveIntensity = emissiveIntensity;
+      if (koFlash > 0) {
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 0.9 * koFlash;
+      } else {
+        m.emissive.setHex(emissiveHex);
+        m.emissiveIntensity = emissiveIntensity;
+      }
     }
 
     this.lockRingGroup.visible = this.role === 'enemy' && state.isLockedOn && state.state !== 'dead';
@@ -695,7 +782,106 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.guardArc.visible = false;
     }
 
-    this.shadowBlob.visible = state.state !== 'dead' || state.stateProgress < 0.9;
+    this.shadowBlob.visible =
+      (state.state !== 'dead' || state.stateProgress < 0.9) && !(this.damage && this.damage.isGone());
+  }
+
+  private updateAliveEyes(state: EntityVisualState, dt: number): void {
+    if (this.eyeWideTimer > 0) this.eyeWideTimer = Math.max(0, this.eyeWideTimer - dt);
+
+    // 1. Smooth pupil tracking toward locked/nearest enemy or movement direction
+    if (this.eyeMap) {
+      let tgtU = 0;
+      let tgtV = 0;
+      let dx = 0;
+      let dz = 0;
+      if (this.eyeLookWorldX !== null && this.eyeLookWorldZ !== null) {
+        dx = this.eyeLookWorldX - state.x;
+        dz = this.eyeLookWorldZ - state.z;
+      } else if (Math.hypot(state.vx, state.vz) > 0.5) {
+        dx = state.vx;
+        dz = state.vz;
+      }
+      const len = Math.hypot(dx, dz);
+      if (len > 0.25 && state.state !== 'dead') {
+        const fwdX = Math.sin(state.rotation);
+        const fwdZ = Math.cos(state.rotation);
+        const rightX = Math.cos(state.rotation);
+        const rightZ = -Math.sin(state.rotation);
+        const localSide = (dx / len) * rightX + (dz / len) * rightZ;
+        const localFwd = (dx / len) * fwdX + (dz / len) * fwdZ;
+        // Shift U opposite to look direction so texture pupil moves toward target
+        tgtU = THREE.MathUtils.clamp(-localSide * 0.13, -0.13, 0.13);
+        tgtV = THREE.MathUtils.clamp((localFwd - 0.65) * 0.06, -0.05, 0.06);
+      }
+      if (state.state === 'stagger') {
+        tgtU = Math.sin(this.animTime * 9) * 0.10;
+        tgtV = Math.cos(this.animTime * 7) * 0.05;
+      }
+      const k = 1 - Math.exp(-14 * dt);
+      this.curEyeU += (tgtU - this.curEyeU) * k;
+      this.curEyeV += (tgtV - this.curEyeV) * k;
+      this.eyeMap.offset.set(this.curEyeU, this.curEyeV);
+    }
+
+    // 2. Periodic natural blinks (varied timing + occasional double-blink) & quick reactive expressions
+    if (this.eyelidL && this.eyelidR) {
+      let extraDegL = 0;
+      let extraDegR = 0;
+
+      const canBlink =
+        state.state !== 'dead' &&
+        state.state !== 'attack_active' &&
+        !this.cinematicClip &&
+        this.eyeWideTimer <= 0;
+
+      if (this.blinkPhase > 0) {
+        this.blinkPhase += dt / 0.14; // crisp 140ms blink
+        if (this.blinkPhase >= 1) {
+          this.blinkPhase = 0;
+          if (this.doubleBlinkQueued) {
+            this.doubleBlinkQueued = false;
+            this.nextBlinkTimer = 0.14; // quick double blink!
+          } else {
+            this.nextBlinkTimer = 2.2 + Math.random() * 2.8;
+          }
+        } else {
+          const b = Math.sin(this.blinkPhase * Math.PI);
+          extraDegL += b * 17;
+          extraDegR += b * 17;
+        }
+      } else if (canBlink) {
+        this.nextBlinkTimer -= dt;
+        if (this.nextBlinkTimer <= 0) {
+          this.blinkPhase = 0.01;
+          this.doubleBlinkQueued = Math.random() < 0.24;
+        }
+      }
+
+      // Reactive eye expressions layered smoothly
+      if (this.eyeWideTimer > 0) {
+        extraDegL -= 6.5;
+        extraDegR -= 6.5;
+      } else if (state.state === 'hitstun') {
+        extraDegL += 13;
+        extraDegR += 13;
+      } else if (state.state === 'stagger') {
+        extraDegL -= 3;
+        extraDegR += 9;
+      } else if (state.isExhausted) {
+        extraDegL += 7.5;
+        extraDegR += 7.5;
+      } else if (state.state === 'attack_windup' && state.attackName === 'HAYMAKER') {
+        extraDegL += 6.0;
+        extraDegR += 6.0;
+      }
+
+      if (extraDegL !== 0 || extraDegR !== 0) {
+        // Eyelid bone rotates around local X to glide flush over Goopy's red ball
+        this.eyelidL.rotation.x += THREE.MathUtils.degToRad(extraDegL);
+        this.eyelidR.rotation.x += THREE.MathUtils.degToRad(extraDegR);
+      }
+    }
   }
 
   public getFistWorldPos(hand: HandSide, out: THREE.Vector3): THREE.Vector3 {
@@ -706,6 +892,7 @@ export class GltfCharacterVisual implements CharacterVisual {
   }
 
   public dispose(): void {
+    this.damage?.dispose();
     this.fallback.dispose();
     this.scene.remove(this.root);
   }

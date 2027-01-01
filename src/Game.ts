@@ -15,6 +15,7 @@ import { MissionFlow, type MissionScreen, type MissionStats } from './level/Miss
 import { SHIP_ROOMS, resolveShipCollision, type RoomDef } from './level/ShipLayout';
 import { buildArena, type ArenaController } from './visuals/Arena';
 import { SpaceRingOutManager } from './combat/SpaceRingOut';
+import { CinematicCounterManager, type BufferedPostInput } from './combat/CinematicCounter';
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
@@ -45,6 +46,8 @@ export class Game {
 
   private arena: ArenaController;
   private ringOut = new SpaceRingOutManager();
+  private cinematicCounter = new CinematicCounterManager();
+  private pendingBufferedInput: BufferedPostInput | null = null;
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
   private ship: ShipInterior;
@@ -260,6 +263,9 @@ export class Game {
     this.enemies = [];
     this.lockedEnemyId = null;
     this.parriedEnemyId = null;
+    this.cinematicCounter.clear();
+    this.pendingBufferedInput = null;
+    this.playerRig.setCinematicClip(null);
     this.ringOut.clearPrefix('enemy:');
   }
 
@@ -686,6 +692,9 @@ export class Game {
       }
     }
 
+    if (this.cinematicCounter.isActive()) {
+      timeScale *= this.cinematicCounter.getTimeScale();
+    }
     const dt = rawDt * timeScale;
     this.gameTime += dt;
 
@@ -712,8 +721,147 @@ export class Game {
       this.deathOverlay.classList.remove('hidden');
     }
 
-    // 1. Update Player (frozen once floating off into space)
-    if (!playerDrift) this.player.update(
+    // Apply single buffered input right after a cinematic counter finishes
+    if (!this.cinematicCounter.isActive() && this.pendingBufferedInput) {
+      if (this.pendingBufferedInput.dodge) frame.dodgeJustPressed = true;
+      else if (this.pendingBufferedInput.parry) frame.parryJustPressed = true;
+      else if (this.pendingBufferedInput.attack) frame.attackJustPressed = true;
+      this.pendingBufferedInput = null;
+    }
+
+    // Trigger Ghost-of-Tsushima-style Choreographed Cinematic Counter / Execution!
+    if (!this.cinematicCounter.isActive() && !playerDrift && frame.attackJustPressed && anyCounterVuln) {
+      const cinTarget =
+        parriedSlot ??
+        living.find(
+          (e) =>
+            e.ai.isCounterVulnerable &&
+            Math.hypot(e.ai.x - this.player.x, e.ai.z - this.player.z) <= CONFIG.player.counterAttack.range + 1.6,
+        ) ??
+        null;
+      if (
+        cinTarget &&
+        Math.hypot(cinTarget.ai.x - this.player.x, cinTarget.ai.z - this.player.z) <=
+          CONFIG.player.counterAttack.range + 1.6
+      ) {
+        this.startCinematicCounter(cinTarget);
+      }
+    }
+
+    // 1. Update Player (frozen during cinematic counter or space ring-out drift)
+    if (this.cinematicCounter.isActive()) {
+      this.cinematicCounter.recordBufferedInput(
+        frame.attackJustPressed,
+        frame.parryJustPressed,
+        frame.dodgeJustPressed,
+      );
+      const cinAct = this.cinematicCounter.active!;
+      const cinSlot = this.enemies.find((e) => e.id === cinAct.enemyId) ?? null;
+      if (!cinSlot || cinSlot.ai.isDead()) {
+        this.cinematicCounter.clear();
+        this.playerRig.setCinematicClip(null);
+      } else {
+        this.cinematicCounter.step(
+          dt,
+          (px, pz, pRot, ex, ez, eRot) => {
+            this.player.x = px;
+            this.player.z = pz;
+            this.player.vx = 0;
+            this.player.vz = 0;
+            this.player.rotation = pRot;
+            this.player.state = 'idle';
+            this.player.currentAttack = null;
+            cinSlot.ai.x = ex;
+            cinSlot.ai.z = ez;
+            cinSlot.ai.vx = 0;
+            cinSlot.ai.vz = 0;
+            cinSlot.ai.rotation = eRot;
+          },
+          (contact, dmg, isFinal) => {
+            const dx = cinSlot.ai.x - this.player.x;
+            const dz = cinSlot.ai.z - this.player.z;
+            const d = Math.hypot(dx, dz) || 1;
+            const impactX = (this.player.x + cinSlot.ai.x) * 0.5;
+            const impactZ = (this.player.z + cinSlot.ai.z) * 0.5;
+            const impactY = cinSlot.ai.spec.id === 'heavy' ? 1.45 : 1.05;
+            this.audio.playWhoosh(isFinal ? 0.72 : 1.12, isFinal ? 0.28 : 0.18);
+            this.audio.playPunchHit(contact.strength);
+            cinSlot.rig.triggerHitFlash();
+            this.effects.spawnSparks(
+              impactX,
+              impactY,
+              impactZ,
+              contact.sparkColor,
+              isFinal ? 13 : 6,
+              3.2,
+              isFinal ? 9.5 : 6.2,
+              isFinal ? 0.88 : 0.55,
+            );
+            this.effects.spawnPunchStreak(
+              this.player.x,
+              impactY,
+              this.player.z,
+              this.player.rotation,
+              contact.sparkColor,
+              isFinal ? 1.45 : 0.95,
+            );
+            if (isFinal) {
+              this.effects.spawnImpactRing(impactX, 0.15, impactZ, contact.sparkColor, 0.3, 2.2, 0.22);
+            }
+            // Tick down HP visibly per hit (hold at 1 until final blow / execution finish)
+            const floorHp = cinAct.spec.isExecution && isFinal ? 1 : 1;
+            cinSlot.ai.hp = Math.max(floorHp, cinSlot.ai.hp - dmg);
+            this.triggerHitStop(contact.hitStop, contact.shake);
+            this.camJoltX = (dx / d) * (isFinal ? 0.38 : 0.14);
+            this.camJoltZ = (dz / d) * (isFinal ? 0.38 : 0.14);
+          },
+          (doneSpec, buffered) => {
+            this.playerRig.setCinematicClip(null);
+            cinSlot.rig.setCinematicClip(null);
+            if (buffered.attack || buffered.parry || buffered.dodge) {
+              this.pendingBufferedInput = buffered;
+            }
+            const dx = cinSlot.ai.x - this.player.x;
+            const dz = cinSlot.ai.z - this.player.z;
+            const d = Math.hypot(dx, dz) || 1;
+            const dir = { x: dx / d, z: dz / d };
+
+            if (doneSpec.isExecution) {
+              // Trigger clean KO through standard enemy death flow
+              const deathEvents: EnemyEvents = {
+                onDeath: (pos) => {
+                  this.kills++;
+                  this.audio.playEnemyDeath();
+                  this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 16, 4, 11, 0.95);
+                  this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
+                  this.onAllEnemiesDefeatedCheck();
+                },
+              };
+              cinSlot.ai.takeHit(999, 100, dir, doneSpec.finishType === 'space_launch' ? 14 : 2, 'counter', deathEvents);
+              if (doneSpec.finishType === 'space_launch') {
+                const entry = this.ringOut.startDrift(
+                  'enemy:' + cinSlot.id,
+                  cinSlot.ai.x,
+                  cinSlot.ai.z,
+                  dir.x * CONFIG.cinematicCounter.spaceLaunchSpeed,
+                  dir.z * CONFIG.cinematicCounter.spaceLaunchSpeed,
+                  cinSlot.ai.rotation,
+                );
+                entry.vy = CONFIG.cinematicCounter.spaceLaunchUpSpeed;
+                this.showCallout('LAUNCHED!', '#fde047', true);
+              } else {
+                this.showCallout('FLATTENED!', '#fb923c', true);
+              }
+            } else {
+              // Normal counter finishes with crisp pushback & ends counter-vulnerable state
+              cinSlot.ai.isCounterVulnerable = false;
+              cinSlot.ai.guard = Math.min(cinSlot.ai.spec.maxGuard * 0.65, cinSlot.ai.guard);
+              cinSlot.ai.takeHit(1, 0, dir, 10.5, 'counter', {});
+            }
+          },
+        );
+      }
+    } else if (!playerDrift) this.player.update(
       dt,
       this.gameTime,
       frame,
@@ -760,8 +908,9 @@ export class Game {
     );
 
     // 2. Assign Ghost of Tsushima-style Attack Tokens (fair multi-enemy rhythm!)
-    const maxTokens =
-      this.wave >= CONFIG.waves.highWaveThreshold
+    const maxTokens = this.cinematicCounter.isActive()
+      ? 0
+      : this.wave >= CONFIG.waves.highWaveThreshold
         ? CONFIG.waves.highWaveMaxAttackers
         : CONFIG.waves.baseMaxAttackers;
     const tokenHolders = new Set<number>();
@@ -837,6 +986,7 @@ export class Game {
     });
 
     for (const slot of this.enemies) {
+      if (this.cinematicCounter.active?.enemyId === slot.id) continue;
       slot.ai.update(
         dt,
         { x: this.player.x, z: this.player.z },
@@ -1126,6 +1276,7 @@ export class Game {
         : SpaceRingOutManager.getEdgeDanger(this.player.x, this.player.z);
     this.arena.setPlayerEdgeDanger(edgeDanger, this.player.x, this.player.z);
 
+    this.playerRig.setEyeLookTarget(targetPos ? targetPos.x : null, targetPos ? targetPos.z : null);
     this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), dt);
     if (!this.ringOut.applyToRoot('player', this.playerRig.root, this.gameTime)) {
       SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
@@ -1179,6 +1330,49 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private startCinematicCounter(slot: EnemySlot, forceExec?: boolean, forceVariant?: 'A' | 'B'): void {
+    const isExec =
+      forceExec !== undefined
+        ? forceExec
+        : slot.ai.hp <= CONFIG.player.counterAttack.damage || slot.ai.guard >= slot.ai.spec.maxGuard;
+    const act = this.cinematicCounter.start(
+      slot.id,
+      slot.ai.spec.id,
+      isExec,
+      this.player.x,
+      this.player.z,
+      slot.ai.x,
+      slot.ai.z,
+      CONFIG.player.counterAttack.damage,
+      forceVariant,
+    );
+    slot.ai.isCounterVulnerable = false;
+    this.playerRig.setCinematicClip(act.spec.goopyClip);
+    slot.rig.setCinematicClip(act.spec.enemyClip);
+    this.slowMoTimer = 0;
+    this.slowMoScale = 1;
+    this.parriedEnemyId = null;
+    this.showCallout(isExec ? 'EXECUTION!' : 'COUNTER!', '#fde047', isExec);
+  }
+
+  private onAllEnemiesDefeatedCheck(): void {
+    const remaining = this.getLivingEnemies().length;
+    if (remaining === 0) {
+      this.playerRig.triggerEvent?.('victory');
+      if (typeof (this as unknown as { onRoomCleared?: () => void }).onRoomCleared === 'function') {
+        (this as unknown as { onRoomCleared: () => void }).onRoomCleared();
+      }
+    }
+  }
+
+  public triggerCinematicDemo(isExecution: boolean, variant?: 'A' | 'B'): boolean {
+    const slot = this.getLivingEnemies()[0];
+    if (!slot) return false;
+    slot.ai.isCounterVulnerable = true;
+    this.startCinematicCounter(slot, isExecution, variant);
+    return true;
+  }
+
   private updateCamera(rawDt: number): void {
     const pDrift = this.ringOut.getEntry('player');
     let targetX = pDrift ? this.player.x * 0.45 + pDrift.x * 0.55 : this.player.x;
@@ -1216,16 +1410,26 @@ export class Game {
     const dist = CONFIG.camera.distance + extraPullback - this.zoomBoost;
     const height = CONFIG.camera.height + extraPullback * 0.46 - this.zoomBoost * 0.52;
 
-    this.camera.position.set(
-      this.camTarget.x + this.camJoltX + shakeX,
-      height + shakeY,
-      this.camTarget.z + dist + this.camJoltZ + shakeZ,
-    );
-    this.camera.lookAt(
-      this.camTarget.x + this.camJoltX * 0.45,
-      CONFIG.camera.lookAtY,
-      this.camTarget.z + this.camJoltZ * 0.45,
-    );
+    let camX = this.camTarget.x + this.camJoltX + shakeX;
+    let camY = height + shakeY;
+    let camZ = this.camTarget.z + dist + this.camJoltZ + shakeZ;
+    let lookX = this.camTarget.x + this.camJoltX * 0.45;
+    let lookY: number = CONFIG.camera.lookAtY;
+    let lookZ = this.camTarget.z + this.camJoltZ * 0.45;
+
+    const cinCam = this.cinematicCounter.getCameraPose();
+    if (cinCam && cinCam.blend > 0.001) {
+      const b = cinCam.blend;
+      camX = THREE.MathUtils.lerp(camX, cinCam.camX + shakeX * 0.65, b);
+      camY = THREE.MathUtils.lerp(camY, cinCam.camY + shakeY * 0.65, b);
+      camZ = THREE.MathUtils.lerp(camZ, cinCam.camZ + shakeZ * 0.65, b);
+      lookX = THREE.MathUtils.lerp(lookX, cinCam.lookX, b);
+      lookY = THREE.MathUtils.lerp(lookY, cinCam.lookY, b);
+      lookZ = THREE.MathUtils.lerp(lookZ, cinCam.lookZ, b);
+    }
+
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(lookX, lookY, lookZ);
   }
 
   private updateScreenFeedback(rawDt: number): void {
@@ -1299,7 +1503,7 @@ export class Game {
     const living = this.getLivingEnemies();
 
     this.statWaveEl.textContent = (this.mission.currentRoomIndex + 1) + '/' + SHIP_ROOMS.length;
-    this.enemyBarGroupEl.classList.toggle('dimmed', living.length === 0);
+    this.enemyBarGroupEl?.classList.toggle('dimmed', living.length === 0);
     const displayTarget = this.getPrimaryTarget();
     if (displayTarget) {
       const lbl = document.getElementById('enemy-bar-label');

@@ -574,6 +574,19 @@ export const CONFIG = {
     ],
   },
 
+  cinematicCounter: {
+    alignDuration: 0.08, // quick snap/slide into paired choreography offset
+    cameraDistance: 6.1, // closer cinematic framing during counter/execution
+    cameraHeight: 3.15,  // lower heroic side-angle pitch
+    cameraLookAtY: 1.15,
+    cameraOrbitDeg: 28,  // flattering side orbit (~20-35 deg)
+    cameraEaseIn: 0.18,
+    cameraEaseOut: 0.24,
+    finalBlowPushIn: 0.75,
+    spaceLaunchSpeed: 11.5,
+    spaceLaunchUpSpeed: 5.5,
+  },
+
   camera: {
     // Lower, closer ~25° pitch (lookAtY=1.05) for a heroic 2.5D action camera
     distance: 8.6,

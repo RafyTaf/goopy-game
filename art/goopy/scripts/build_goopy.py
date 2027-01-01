@@ -284,10 +284,10 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
     - Eyelid bone pivots at body sphere center (0, 0, BODY_CZ) so blinks glide flush along the sphere!
     """
     eye_specs = [
-        ("L", +0.145, 0.436),
-        ("R", -0.145, 0.436),
+        ("L", +0.126, 0.480),
+        ("R", -0.126, 0.480),
     ]
-    eye_r = 0.136
+    eye_r = 0.117
 
     bm_eyes = bmesh.new()
     uv_layer = bm_eyes.loops.layers.uv.new("UVMap")
@@ -346,8 +346,8 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
                 ])
 
         # 2. Crisp flat black circular eye border ribbon conformed to surface (+0.0068m)
-        rim_in = eye_r - 0.0045
-        rim_out = eye_r + 0.0068
+        rim_in = eye_r - 0.0040
+        rim_out = eye_r + 0.0060
         rim_segs = 44
         in_ring = []
         out_ring = []
@@ -370,7 +370,7 @@ def build_eyes_and_lids(eye_mat, lid_mat, line_mat, col):
 
         def lid_bottom_z(dx_norm):
             # Gentle upward arch in the middle of the eye, matching reference.jpg sleepy lid curve!
-            return cz + 0.012 + 0.024 * (1.0 - dx_norm * dx_norm)
+            return cz + 0.010 + 0.020 * (1.0 - dx_norm * dx_norm)
 
         for ix in range(nx_steps + 1):
             t_x = -1.0 + 2.0 * (ix / nx_steps)
@@ -511,14 +511,14 @@ def build_face_details(line_mat, col):
 
     # Tiny vertical curved nose tick right between/below the eyes
     add_conformed_stroke(
-        [(-0.002, 0.336), (-0.003, 0.322), (0.002, 0.310)],
+        [(-0.002, 0.378), (-0.003, 0.364), (0.002, 0.352)],
         [0.0032, 0.0042, 0.0030],
         offset=0.0038,
     )
 
     # Small chill smirk
     add_conformed_stroke(
-        [(-0.020, 0.281), (-0.006, 0.276), (0.008, 0.277), (0.022, 0.284)],
+        [(-0.020, 0.323), (-0.006, 0.318), (0.008, 0.319), (0.022, 0.326)],
         [0.0032, 0.0048, 0.0048, 0.0032],
         offset=0.0038,
     )
