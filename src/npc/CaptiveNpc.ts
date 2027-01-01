@@ -81,6 +81,15 @@ export class CaptiveNpc {
   // Fallback mesh while GLB streams
   private fallbackMesh: THREE.Mesh;
 
+  // Restraints: anchor ring on the floor behind Pip + chain links up to his bound wrists
+  private restraintGroup = new THREE.Group();
+  private chainLinks: THREE.Mesh[] = [];
+  private cuffBone: THREE.Object3D | null = null;
+  private cuffsMesh: THREE.Object3D | null = null;
+  private droppedCuffs: { mesh: THREE.Object3D; vel: THREE.Vector3; spin: number; landed: boolean } | null = null;
+  private anchorLocal = new THREE.Vector3(0, 0.06, -1.15);
+  private chainDropTimer = 0;
+
   // Intro pan state
   private panActive = false;
   private panDone = false;
@@ -203,6 +212,12 @@ export class CaptiveNpc {
           this.actions.set(clip.name, this.mixer.clipAction(clip));
         }
 
+        model.traverse((obj) => {
+          if (obj.name === 'cuffs') this.cuffBone = obj;
+          if (obj.name === 'Energy_Cuffs') this.cuffsMesh = obj;
+        });
+        this.buildRestraints();
+
         this.loaded = true;
         if (this.state === 'captive') {
           this.playClip('Captive_Idle', true, 0);
@@ -257,6 +272,7 @@ export class CaptiveNpc {
 
   public resetForNewMission(): void {
     this.state = 'captive';
+    this.clearDroppedCuffs();
     this.panActive = false;
     this.panDone = false;
     this.panElapsed = 0;
@@ -355,6 +371,7 @@ export class CaptiveNpc {
     this.freeingTimer = 1.25;
     this.playClip('Freed', false, 0.1);
     this.spawnCuffShatterBurst();
+    this.dropRestraints();
   }
 
   public startDialogue(playerX: number, playerZ: number): void {
@@ -490,6 +507,7 @@ export class CaptiveNpc {
     if (this.mixer) {
       this.mixer.update(dt);
     }
+    this.updateRestraints(dt);
 
     if (this.panActive) {
       this.panElapsed += dt;
@@ -570,5 +588,138 @@ export class CaptiveNpc {
       this.chevronGroup.quaternion.copy(camera.quaternion);
       this.chevronMat.opacity = isFresh ? 0.78 + 0.22 * pulse : 0.42 + 0.18 * pulse;
     }
+  }
+
+  private buildRestraints(): void {
+    this.root.add(this.restraintGroup);
+    const steel = new THREE.MeshStandardMaterial({ color: 0x9aa3b2, roughness: 0.3, metalness: 0.8 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.5, metalness: 0.7 });
+
+    // Floor anchor plate + ring behind Pip (local -Z is behind him)
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.05, 16), dark);
+    plate.position.set(this.anchorLocal.x, 0.025, this.anchorLocal.z);
+    this.restraintGroup.add(plate);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 8, 18), steel);
+    ring.position.set(this.anchorLocal.x, 0.1, this.anchorLocal.z);
+    this.restraintGroup.add(ring);
+    // Short post so the anchor reads as bolted to the deck
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 10), steel);
+    post.position.set(this.anchorLocal.x, 0.06, this.anchorLocal.z);
+    this.restraintGroup.add(post);
+
+    const linkGeo = new THREE.TorusGeometry(0.06, 0.019, 6, 14);
+    for (let i = 0; i < 9; i++) {
+      const link = new THREE.Mesh(linkGeo, steel);
+      link.castShadow = true;
+      this.chainLinks.push(link);
+      this.restraintGroup.add(link);
+    }
+    this.restraintGroup.visible = this.state === 'captive';
+  }
+
+  private dropRestraints(): void {
+    // Chain falls slack onto the floor and fades from view shortly after
+    this.chainDropTimer = 2.2;
+    // The skinned cuffs are hidden and replaced by a loose copy that drops to the floor
+    if (this.cuffsMesh && this.cuffBone) {
+      this.root.updateMatrixWorld(true);
+      const copy = this.cuffsMesh.clone();
+      copy.name = 'Dropped_Cuffs';
+      const wp = new THREE.Vector3();
+      const wq = new THREE.Quaternion();
+      const ws = new THREE.Vector3();
+      this.cuffBone.matrixWorld.decompose(wp, wq, ws);
+      this.scene.add(copy);
+      copy.position.copy(wp);
+      copy.quaternion.copy(wq);
+      copy.scale.set(1, 1, 1);
+      this.cuffsMesh.visible = false;
+      this.droppedCuffs = {
+        mesh: copy,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9, -0.9).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.baseRotY),
+        spin: 5,
+        landed: false,
+      };
+    }
+  }
+
+  private clearDroppedCuffs(): void {
+    if (this.droppedCuffs) {
+      this.scene.remove(this.droppedCuffs.mesh);
+      this.droppedCuffs = null;
+    }
+    if (this.cuffsMesh) this.cuffsMesh.visible = true;
+    this.chainDropTimer = 0;
+    this.restraintGroup.visible = true;
+    for (const l of this.chainLinks) l.scale.setScalar(1);
+  }
+
+  private updateRestraints(dt: number): void {
+    const captive = this.state === 'captive';
+    if (this.chainDropTimer > 0) {
+      this.chainDropTimer -= dt;
+      if (this.chainDropTimer <= 0) this.restraintGroup.visible = false;
+    }
+    if (this.restraintGroup.visible && this.chainLinks.length) {
+      const a = new THREE.Vector3(this.anchorLocal.x, 0.12, this.anchorLocal.z);
+      this.root.localToWorld(a);
+      const b = new THREE.Vector3();
+      if (captive && this.cuffBone) {
+        this.cuffBone.getWorldPosition(b);
+      } else {
+        // freed: chain lies slack on the floor from the anchor toward where he knelt
+        b.copy(new THREE.Vector3(0, 0.05, -0.35));
+        this.root.localToWorld(b);
+      }
+      const n = this.chainLinks.length;
+      const sag = captive ? 0.22 : 0.0;
+      const up = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        const p = new THREE.Vector3().lerpVectors(a, b, t);
+        p.y -= Math.sin(t * Math.PI) * sag;
+        if (!captive) p.y = 0.035;
+        const link = this.chainLinks[i];
+        link.position.copy(this.restraintGroup.worldToLocal(p));
+        const dir = new THREE.Vector3().subVectors(b, a).normalize();
+        link.quaternion.setFromUnitVectors(up, dir);
+        // alternate link orientation like real chain
+        if (i % 2 === 1) link.rotateY(Math.PI / 2);
+        if (this.chainDropTimer > 0) link.scale.setScalar(Math.min(1, this.chainDropTimer / 0.6));
+      }
+    }
+
+    if (this.droppedCuffs) {
+      const d = this.droppedCuffs;
+      if (!d.landed) {
+        d.vel.y -= 7.5 * dt;
+        d.mesh.position.addScaledVector(d.vel, dt);
+        d.mesh.rotation.x += d.spin * dt;
+        d.mesh.rotation.z += d.spin * 0.6 * dt;
+        if (d.mesh.position.y <= 0.05 && d.vel.y < 0) {
+          d.mesh.position.y = 0.05;
+          d.landed = true;
+        }
+      }
+    }
+  }
+
+  /** Debug: lowest world Y of Pip's body meshes and his state. */
+  public getGroundingDebug(): Record<string, unknown> {
+    this.root.updateMatrixWorld(true);
+    let low = Infinity;
+    let lowName = '';
+    const box = new THREE.Box3();
+    this.modelGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.visible) return;
+      if (m.name === 'Energy_Cuffs' && this.state !== 'captive') return;
+      box.setFromObject(m);
+      if (box.min.y < low) {
+        low = box.min.y;
+        lowName = m.name;
+      }
+    });
+    return { state: this.state, clip: this.currentClip, lowestY: low, lowestMesh: lowName, rootY: this.root.position.y };
   }
 }

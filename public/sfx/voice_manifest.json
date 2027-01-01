@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "notes": "Pip's first dialogue line is recorded with ElevenLabs (Liam, eleven_v4). Proximity barks, guard barks, and other lines have slots ready for recording and currently use subtitles + subtle murmur. Goopy vocal slots map to public/sfx/goopy/<name>.mp3 with silent fallback until Raphael picks Goopy's voice.",
+  "notes": "Only two Pip lines are voiced (credit saving): his first dialogue line (pip_dlg_1) and the approach begging bark with commotion (pip_help_1). All other barks are subtitle-only.",
   "lines": [
     {
       "id": "pip_dlg_1",
@@ -15,11 +15,12 @@
       "id": "pip_help_1",
       "speaker": "Pip",
       "role": "captive",
-      "text": "Hey! Somebody! Help me!",
-      "audioFile": null,
+      "text": "Help! Somebody, please—help me! Please, anybody!",
+      "audioFile": "sfx/voice_pip_help_1.mp3",
       "plannedAudioFile": "sfx/voice_pip_help_1.mp3",
       "category": "proximity_pip",
-      "recorded": false
+      "recorded": true,
+      "notes": "Turab (young British male) begging, layered with ElevenLabs guard commotion (shoves, thuds, scuffle, chain)."
     },
     {
       "id": "pip_help_2",

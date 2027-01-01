@@ -1,5 +1,6 @@
 import { SHIP_ROOMS } from '../level/ShipLayout';
 import type { GoopyVocalSlot } from '../story/types';
+import type { CombatAudio } from '../audio';
 
 export interface VoiceLineEntry {
   id: string;
@@ -28,8 +29,15 @@ export interface VoiceManifest {
 export class VoiceBarks {
   private manifest: VoiceManifest | null = null;
   private lineMap = new Map<string, VoiceLineEntry>();
-  private audioCache = new Map<string, HTMLAudioElement>();
-  private activeAudio: HTMLAudioElement | null = null;
+  private engine: CombatAudio | null;
+  /** Lines that have a recorded voice. Everything else stays subtitle-only. */
+  private readonly voicedFiles: Record<string, string> = {
+    pip_dlg_1: 'sfx/voice_pip_dlg_1.mp3',
+    pip_help_1: 'sfx/voice_pip_help_1.mp3',
+  };
+  private approachBarkPlayed = false;
+  private approachBarkPlays = 0;
+  private lastVoiceEvent: Record<string, unknown> | null = null;
   private audioCtx: AudioContext | null = null;
 
   private subtitleEl: HTMLDivElement;
@@ -42,7 +50,8 @@ export class VoiceBarks {
   private barkIdx = 0;
   private readonly proximitySequence = ['pip_help_1', 'guard_1', 'pip_help_2', 'guard_3', 'pip_help_3'];
 
-  constructor() {
+  constructor(engine?: CombatAudio) {
+    this.engine = engine ?? null;
     this.injectStyles();
 
     this.subtitleEl = document.createElement('div');
@@ -71,6 +80,9 @@ export class VoiceBarks {
       for (const line of data.lines) {
         this.lineMap.set(line.id, line);
       }
+      for (const [id, rel] of Object.entries(this.voicedFiles)) {
+        void this.engine?.loadVoiceClip(id, rel);
+      }
     } catch {
       // Manifest unavailable — subtitles still work via fallbacks
     }
@@ -81,15 +93,18 @@ export class VoiceBarks {
   }
 
   public stopActiveVoice(): void {
-    if (this.activeAudio) {
-      try {
-        this.activeAudio.pause();
-        this.activeAudio.currentTime = 0;
-      } catch {
-        // ignore
-      }
-      this.activeAudio = null;
-    }
+    this.engine?.stopVoiceClip();
+  }
+
+  /** Debug/testing info. */
+  public getDebugState(): Record<string, unknown> {
+    return {
+      manifestLoaded: this.manifest !== null,
+      approachBarkPlayed: this.approachBarkPlayed,
+      approachBarkPlays: this.approachBarkPlays,
+      lastVoiceEvent: this.lastVoiceEvent,
+      loaded: Object.keys(this.voicedFiles).filter((k) => this.engine?.isVoiceClipLoaded(k)),
+    };
   }
 
   public hideSubtitle(): void {
@@ -122,13 +137,12 @@ export class VoiceBarks {
       this.showSubtitle(speaker, text, opts.subtitleDuration ?? 3.4, entry?.role === 'guard');
     }
 
-    if (entry?.audioFile) {
-      this.playAudioFile(this.getBaseUrl() + entry.audioFile, volume);
+    const voiced = this.voicedFiles[id] ?? entry?.audioFile ?? null;
+    if (voiced) {
+      this.playAudioFile(voiced, volume, pan, id);
       return;
     }
-
-    // Unrecorded line -> subtle synthesized positional murmur
-    this.playPlaceholderMurmur(entry?.role === 'guard' ? 'guard' : 'pip', volume * 0.45, pan);
+    // Unrecorded barks are subtitle-only (no placeholder murmur).
   }
 
   /**
@@ -138,7 +152,7 @@ export class VoiceBarks {
     const entry = this.manifest?.goopyVocals?.[slot];
     const rel = typeof entry === 'string' ? entry : entry?.audioFile ?? null;
     if (!rel) return; // Silent fallback until Goopy's voice is selected
-    this.playAudioFile(this.getBaseUrl() + rel, 0.85);
+    this.playAudioFile(rel, 0.85, 0, rel);
   }
 
   public showSubtitle(speaker: string, text: string, duration = 3.2, isGuard = false): void {
@@ -172,45 +186,57 @@ export class VoiceBarks {
 
     if (!pipIsCaptive || suppressProximity) return;
 
-    // Read Room 3 bounds dynamically from ShipLayout so room resizes never break proximity!
     const room3 = SHIP_ROOMS[2];
     if (!room3) return;
     const dist = Math.hypot(pipX - playerX, pipZ - playerZ);
 
-    // Trigger zone: approaching Room 3 from Room 2's exit / corridor corner (within ~28m, outside Room 3 trigger or inside before clear)
-    const maxHearDist = 28.0;
-    if (dist > maxHearDist) {
-      this.barkCooldown = Math.min(this.barkCooldown, 0.9);
+    // Audible from the corridor / corner leading into Room 3.
+    const maxHearDist = 26.0;
+    const resetDist = 32.0;
+    if (dist > resetDist) {
+      // Left the area: the next approach may play the begging bark again.
+      this.approachBarkPlayed = false;
+      return;
+    }
+    if (dist > maxHearDist) return;
+
+    // Voiced begging bark + guard commotion: once per approach, clearly audible.
+    if (!this.approachBarkPlayed) {
+      this.approachBarkPlayed = true;
+      this.approachBarkPlays++;
+      const closeness = Math.max(0, Math.min(1, 1 - (dist - 6) / (maxHearDist - 6)));
+      const vol = 0.8 + closeness * 0.2;
+      const pan = Math.max(-0.7, Math.min(0.7, (pipX - playerX) / 14));
+      this.playLine('pip_help_1', {
+        showSubtitle: true,
+        subtitleDuration: 4.2,
+        volume: vol,
+        pan,
+        fallbackSpeaker: 'Pip',
+        fallbackText: 'Help! Somebody, please—help me!',
+      });
+      this.barkCooldown = 5.6;
+      this.barkIdx = 1;
       return;
     }
 
+    // Later barks while still approaching: subtitles only.
     this.barkCooldown -= dt;
     if (this.barkCooldown <= 0) {
       const lineId = this.proximitySequence[this.barkIdx % this.proximitySequence.length];
       this.barkIdx++;
-
-      // Distance attenuation: quiet around corner (~0.24), full volume near doorway (~0.95)
-      const closeness = Math.max(0, Math.min(1, 1 - (dist - 5) / (maxHearDist - 5)));
-      const vol = 0.22 + closeness * closeness * 0.72;
-      // Stereo pan based on horizontal offset toward Pip
-      const pan = Math.max(-0.9, Math.min(0.9, (pipX - playerX) / 10));
-
-      this.playLine(lineId, {
-        showSubtitle: true,
-        subtitleDuration: 3.3,
-        volume: vol,
-        pan,
-        fallbackSpeaker: lineId.startsWith('guard') ? 'Goop Guard' : 'Pip',
-        fallbackText:
-          lineId === 'pip_help_1'
-            ? 'Hey! Somebody! Help me!'
-            : lineId === 'pip_help_2'
-              ? "Please! They've got me locked up in the Engine Bay!"
-              : lineId === 'guard_1'
-                ? "Shut up, tin-head! Nobody's coming for you."
-                : 'Ow—get off me! Anybody out there?!',
-      });
-
+      if (lineId !== 'pip_help_1' || true) {
+        const entry = this.lineMap.get(lineId);
+        const speaker = entry?.speaker ?? (lineId.startsWith('guard') ? 'Goop Guard' : 'Pip');
+        const text =
+          entry?.text ??
+          (lineId === 'pip_help_2'
+            ? "Please! They've got me locked up in the Engine Bay!"
+            : lineId === 'guard_1'
+              ? "Shut up, tin-head! Nobody's coming for you."
+              : 'Ow—get off me! Anybody out there?!');
+        this.showSubtitle(speaker, text, 3.3, entry?.role === 'guard' || lineId.startsWith('guard'));
+      }
       this.barkCooldown = 4.6 + Math.random() * 1.4;
     }
   }
@@ -218,25 +244,17 @@ export class VoiceBarks {
   public reset(): void {
     this.stopActiveVoice();
     this.hideSubtitle();
+    this.approachBarkPlayed = false;
     this.barkCooldown = 1.6;
     this.barkIdx = 0;
   }
 
-  private playAudioFile(url: string, volume: number): void {
-    this.stopActiveVoice();
-    try {
-      let audio = this.audioCache.get(url);
-      if (!audio) {
-        audio = new Audio(url);
-        this.audioCache.set(url, audio);
-      }
-      audio.currentTime = 0;
-      audio.volume = volume;
-      this.activeAudio = audio;
-      void audio.play().catch(() => {});
-    } catch {
-      // ignore in headless/locked contexts
-    }
+  private playAudioFile(url: string, volume: number, pan = 0, id = ''): void {
+    if (!this.engine) return;
+    const rel = url.replace(this.getBaseUrl(), '');
+    void this.engine.playVoiceClip(id || rel, rel, volume, pan).then((dur) => {
+      this.lastVoiceEvent = { id, rel, started: dur > 0, duration: dur, volume, at: performance.now() };
+    });
   }
 
   private playPlaceholderMurmur(kind: 'pip' | 'guard', gainLevel: number, pan: number): void {

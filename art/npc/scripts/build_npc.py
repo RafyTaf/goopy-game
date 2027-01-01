@@ -776,59 +776,90 @@ def build_npc():
         arm_obj.animation_data.action = None
         return act
 
-    # 1. Captive_Idle (60f) — kneeling, wrists in glowing cuffs, flinching/pleading
+    # 1. Captive_Idle (60f) — kneeling ON the floor (knees + shins down), wrists bound in glowing
+    #    cuffs BEHIND his back, head hanging, ragged breathing, struggling against the cuffs, flinching.
+    def captive_pose(breath=0.0, struggle=0.0, flinch=0.0, sway=0.0):
+        reset_pose()
+        # hips local +Y is world -Z: negative lowers the body until knees/shins rest on the floor
+        set_world_rot("hips", (6 + 1.5 * breath, 0, 2.0 * sway), loc=(0, -0.236 + 0.004 * breath, 0.012 * struggle))
+        set_world_rot("spine", (24 + 3.2 * breath + 9 * flinch - 4 * struggle, 0, 3.0 * sway))
+        set_world_rot("head", (27 + 3 * breath + 12 * flinch - 6 * struggle, 5 * sway, 6 * sway - 4 * struggle))
+        set_world_rot("thigh.L", (-4, 0, -6))
+        set_world_rot("shin.L", (92, 0, 0))
+        set_world_rot("foot.L", (-80, 0, 0))
+        set_world_rot("thigh.R", (-4, 0, 6))
+        set_world_rot("shin.R", (92, 0, 0))
+        set_world_rot("foot.R", (-80, 0, 0))
+        # arms pulled back, forearms crossed behind the lower back
+        set_world_rot("upper_arm.L", (60 + 7 * struggle - 5 * flinch, 0, -25 - 3 * struggle))
+        set_world_rot("lower_arm.L", (60 + 4 * struggle, 0, -40))
+        set_world_rot("upper_arm.R", (60 + 7 * struggle - 5 * flinch, 0, 25 + 3 * struggle))
+        set_world_rot("lower_arm.R", (60 + 4 * struggle, 0, 40))
+        # cuffs follow the bound wrists behind the back
+        set_world_rot("cuffs", (0, 0, 0), loc=(0.004 * struggle, 0.15, -0.63 + 0.006 * breath))
+
     def anim_captive_idle(end_f):
-        for f in [1, 16, 31, 46, end_f]:
-            t = (f - 1) / (end_f - 1)
-            s = math.sin(t * 2.0 * math.pi)
-            s2 = math.sin(t * 4.0 * math.pi)
-            reset_pose()
-            set_world_rot("hips", (14, 0, 0), loc=(0, 0.04, -0.24 + 0.014 * s))
-            set_world_rot("spine", (16 + 3 * s, 0, 2 * s))
-            set_world_rot("head", (-10 + 4 * s2, 4 * s, 14 * s))
-            set_world_rot("thigh.L", (-86, 0, -8))
-            set_world_rot("shin.L", (128, 0, 0))
-            set_world_rot("foot.L", (40, 0, 0))
-            set_world_rot("thigh.R", (-86, 0, 8))
-            set_world_rot("shin.R", (128, 0, 0))
-            set_world_rot("foot.R", (40, 0, 0))
-            set_world_rot("upper_arm.L", (-42 - 4 * s2, 22, 0))
-            set_world_rot("lower_arm.L", (-48, 28, 0))
-            set_world_rot("upper_arm.R", (-42 - 4 * s2, -22, 0))
-            set_world_rot("lower_arm.R", (-48, -28, 0))
-            set_world_rot("cuffs", (0, 0, 0), loc=(0, 0.01 * s2, 0.01 * s))
+        # (frame, breath, struggle, flinch, sway)
+        keys = [
+            (1, 0.0, 0.0, 0.0, 0.0),
+            (7, 1.0, 0.0, 0.0, 0.3),
+            (11, 0.2, 0.0, 0.0, 0.1),
+            (15, 0.9, 0.0, 0.0, -0.3),
+            (20, -0.3, 0.0, 0.0, -0.5),
+            (24, 0.3, 0.8, 0.0, 0.4),
+            (27, 0.5, 0.2, 0.0, -0.6),
+            (30, 0.2, 1.0, 0.0, 0.7),
+            (34, 0.0, 0.1, 0.0, 0.0),
+            (40, 1.0, 0.0, 0.0, 0.2),
+            (44, -0.2, 0.0, 1.0, -0.2),
+            (48, 0.4, 0.0, 0.35, 0.1),
+            (53, 0.8, 0.0, 0.0, 0.0),
+            (end_f, 0.0, 0.0, 0.0, 0.0),
+        ]
+        for f, b, st, fl, sw in keys:
+            captive_pose(b, st, fl, sw)
             key_all(f)
 
-    # 2. Freed (36f) — cuffs shatter, Pip scrambles to his feet
+    # 2. Freed (36f) — starts from the grounded bound kneel; cuffs drop off, Pip scrambles to his feet
     def anim_freed(end_f):
-        reset_pose()
-        set_world_rot("hips", (14, 0, 0), loc=(0, 0.04, -0.24))
-        set_world_rot("spine", (16, 0, 0))
-        set_world_rot("head", (-8, 0, 0))
-        set_world_rot("thigh.L", (-86, 0, -8))
-        set_world_rot("shin.L", (128, 0, 0))
-        set_world_rot("thigh.R", (-86, 0, 8))
-        set_world_rot("shin.R", (128, 0, 0))
-        set_world_rot("upper_arm.L", (-42, 22, 0))
-        set_world_rot("lower_arm.L", (-48, 28, 0))
-        set_world_rot("upper_arm.R", (-42, -22, 0))
-        set_world_rot("lower_arm.R", (-48, -28, 0))
+        captive_pose()
         key_all(1)
 
+        # rising: one knee comes up, the other stays down; feet stay above the floor
         reset_pose()
-        set_world_rot("hips", (8, 0, 0), loc=(0, 0.02, -0.14))
-        set_world_rot("spine", (-6, 0, 0))
-        set_world_rot("head", (-16, 0, 0))
-        set_world_rot("thigh.L", (-45, 0, -5))
-        set_world_rot("shin.L", (68, 0, 0))
-        set_world_rot("thigh.R", (-45, 0, 5))
-        set_world_rot("shin.R", (68, 0, 0))
-        set_world_rot("upper_arm.L", (-15, 68, 0))
-        set_world_rot("lower_arm.L", (-20, 12, 0))
-        set_world_rot("upper_arm.R", (-15, -68, 0))
-        set_world_rot("lower_arm.R", (-20, -12, 0))
-        set_world_rot("cuffs", (0, 0, 0), scale=(0.001, 0.001, 0.001))
-        key_all(12)
+        set_world_rot("hips", (14, 0, 0), loc=(0, -0.17, 0.0))
+        set_world_rot("spine", (14, 0, 0))
+        set_world_rot("head", (10, 0, 0))
+        set_world_rot("thigh.L", (-30, 0, -5))
+        set_world_rot("shin.L", (120, 0, 0))
+        set_world_rot("foot.L", (-85, 0, 0))
+        set_world_rot("thigh.R", (-8, 0, 6))
+        set_world_rot("shin.R", (96, 0, 0))
+        set_world_rot("foot.R", (-80, 0, 0))
+        set_world_rot("upper_arm.L", (35, 10, -15))
+        set_world_rot("lower_arm.L", (40, 0, -25))
+        set_world_rot("upper_arm.R", (35, -10, 15))
+        set_world_rot("lower_arm.R", (40, 0, 25))
+        # cuffs snap open and drop behind him
+        set_world_rot("cuffs", (0, 0, 0), loc=(0, 0.17, -0.95))
+        key_all(7)
+
+        reset_pose()
+        set_world_rot("hips", (10, 0, 0), loc=(0, -0.12, 0.0))
+        set_world_rot("spine", (6, 0, 0))
+        set_world_rot("head", (-4, 0, 0))
+        set_world_rot("thigh.L", (-50, 0, -5))
+        set_world_rot("shin.L", (75, 0, 0))
+        set_world_rot("foot.L", (-15, 0, 0))
+        set_world_rot("thigh.R", (-6, 0, 5))
+        set_world_rot("shin.R", (80, 0, 0))
+        set_world_rot("foot.R", (-60, 0, 0))
+        set_world_rot("upper_arm.L", (10, 50, 0))
+        set_world_rot("lower_arm.L", (5, 12, 0))
+        set_world_rot("upper_arm.R", (10, -50, 0))
+        set_world_rot("lower_arm.R", (5, -12, 0))
+        set_world_rot("cuffs", (40, 0, 0), loc=(0, 0.2, -1.2))
+        key_all(13)
 
         reset_pose()
         set_world_rot("hips", (0, 0, 0), loc=(0, 0, 0.03))
@@ -838,8 +869,19 @@ def build_npc():
         set_world_rot("lower_arm.L", (-15, 10, 0))
         set_world_rot("upper_arm.R", (-20, -132, 0))
         set_world_rot("lower_arm.R", (-15, -10, 0))
-        set_world_rot("cuffs", (0, 0, 0), scale=(0.001, 0.001, 0.001))
-        key_all(24)
+        set_world_rot("cuffs", (70, 0, 0), loc=(0, 0.22, -1.25))
+        key_all(20)
+
+        reset_pose()
+        set_world_rot("hips", (0, 0, 0), loc=(0, 0, 0))
+        set_world_rot("spine", (2, 0, 0))
+        set_world_rot("head", (0, 0, 0))
+        set_world_rot("upper_arm.L", (-10, 18, 0))
+        set_world_rot("lower_arm.L", (-24, -6, 0))
+        set_world_rot("upper_arm.R", (-10, -18, 0))
+        set_world_rot("lower_arm.R", (-24, 6, 0))
+        set_world_rot("cuffs", (70, 0, 0), loc=(0, 0.22, -1.25), scale=(0.001, 0.001, 0.001))
+        key_all(26)
 
         reset_pose()
         set_world_rot("hips", (0, 0, 0), loc=(0, 0, 0))

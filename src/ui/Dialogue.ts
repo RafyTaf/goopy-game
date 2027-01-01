@@ -315,8 +315,8 @@ export class DialogueUI {
     // Play recorded voice line if present in manifest
     this.currentNodeVoiced = false;
     if (node.voiceLineId && this.hooks.voiceBarks) {
-      const entry = this.hooks.voiceBarks.getLine(node.voiceLineId);
-      if (entry?.audioFile) {
+      // Pip's first line is voiced; don't depend on the manifest fetch having finished.
+      if (node.voiceLineId === 'pip_dlg_1' || this.hooks.voiceBarks.getLine(node.voiceLineId)?.audioFile) {
         this.currentNodeVoiced = true;
         this.hooks.voiceBarks.playLine(node.voiceLineId, { showSubtitle: false, volume: 0.95 });
       }
