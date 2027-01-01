@@ -15,12 +15,13 @@ function getBaseUrl(): string {
   return (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
 }
 
-interface CutawayWall {
+interface OccluderFade {
   group: THREE.Object3D;
+  materials: THREE.Material[];
   x: number;
   z: number;
-  currentScaleY: number;
-  isDoorOrCorridor?: boolean;
+  halfWidth: number;
+  currentAlpha: number;
 }
 
 interface TeleportBeam {
@@ -40,7 +41,7 @@ export class ShipInterior {
   public readonly doors = new DoorManager();
   public loaded = false;
 
-  private southWalls: CutawayWall[] = [];
+  private occluders: OccluderFade[] = [];
   private lastCamZ = 130;
   private teleportBeams: TeleportBeam[] = [];
   private guideArrows: GuideArrow[] = [];
@@ -81,8 +82,33 @@ export class ShipInterior {
     shape.closePath();
     this.chevronGeo = new THREE.ShapeGeometry(shape);
     this.chevronGeo.rotateX(-Math.PI / 2);
+    this.chevronGeo.rotateY(Math.PI);
 
     this.loadAndAssemble();
+  }
+
+  private registerOccluder(group: THREE.Object3D, x: number, z: number, halfWidth: number): void {
+    const matMap = new Map<THREE.Material, THREE.Material>();
+    const materials: THREE.Material[] = [];
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const cloneMat = (m: THREE.Material): THREE.Material => {
+        let cloned = matMap.get(m);
+        if (!cloned) {
+          cloned = m.clone();
+          matMap.set(m, cloned);
+          materials.push(cloned);
+        }
+        return cloned;
+      };
+      if (Array.isArray(mesh.material)) {
+        mesh.material = mesh.material.map(cloneMat);
+      } else {
+        mesh.material = cloneMat(mesh.material);
+      }
+    });
+    this.occluders.push({ group, materials, x, z, halfWidth, currentAlpha: 1 });
   }
 
   private async loadAndAssemble(): Promise<void> {
@@ -192,10 +218,12 @@ export class ShipInterior {
         this.root.add(wall);
 
         if (nb.side === 'S') {
-          this.southWalls.push({ group: wall, x: wx, z: wz, currentScaleY: 1 });
-        } else if (!isRoomTile) {
-          // Corridor side walls (including airlock gangway) cut away smoothly when behind the player
-          this.southWalls.push({ group: wall, x: wx, z: wz, currentScaleY: 1, isDoorOrCorridor: true });
+          // Permanent low architectural cutaway on near (camera-side) walls so nothing pops or scales
+          wall.scale.y = 0.14;
+        } else if (isRoomTile && nb.side === 'N') {
+          // Room north walls stay solid inside the room, and only fade smoothly if they sit between
+          // the camera and player in a dogleg corridor behind them
+          this.registerOccluder(wall, wx, wz, 2.2);
         }
       }
     }
@@ -214,9 +242,9 @@ export class ShipInterior {
           const c = cornerTpl.clone(true);
           c.position.set(cx, 0, cz);
           this.root.add(c);
-          // South corners also cut away cleanly when near camera
+          // South corners match the permanent low cutaway on near-side walls
           if (cz > room.bounds.maxZ - 1.0) {
-            this.southWalls.push({ group: c, x: cx, z: cz, currentScaleY: 1 });
+            c.scale.y = 0.14;
           }
         }
       }
@@ -253,12 +281,17 @@ export class ShipInterior {
       doorRoot.add(leftLeaf);
       doorRoot.add(rightLeaf);
       this.root.add(doorRoot);
-      this.southWalls.push({
-        group: doorRoot,
-        x: doorDef.x,
-        z: doorDef.z,
-        currentScaleY: 1,
-        isDoorOrCorridor: true,
+      // Smoothly fade doorways only when behind the player between camera and player (no vertical squashing)
+      this.registerOccluder(doorRoot, doorDef.x, doorDef.z, 2.2);
+      // Re-bind statusMaterials to the cloned materials on the door frame
+      statusMaterials.length = 0;
+      doorRoot.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.name.startsWith('StatusLight')) {
+          const mesh = obj as THREE.Mesh;
+          if (!Array.isArray(mesh.material)) {
+            statusMaterials.push(mesh.material as THREE.MeshStandardMaterial);
+          }
+        }
       });
 
       this.doors.register({
@@ -405,21 +438,33 @@ export class ShipInterior {
     this.roomLight.color.lerp(this.targetLightColor, lightBlend);
     this.roomLight.position.lerp(this.targetLightPos, lightBlend);
 
-    // Crisp camera cutaway on South walls, South doors, and corridor walls behind the player
-    // Snaps immediately if camera jumped far (room warp / checkpoint), otherwise smoothly eases!
+    // Smooth opacity-only fade for doorways or room north walls that sit directly on the
+    // camera-to-player sightline (e.g. after passing a doorway or in an E-W dogleg corridor).
+    // Corridor side walls never move, scale, or fade.
     const camJumped = Math.abs(camPos.z - this.lastCamZ) > 6.0;
     this.lastCamZ = camPos.z;
-    const wallBlend = camJumped ? 1.0 : 1 - Math.exp(-20 * dt);
-    for (const sw of this.southWalls) {
-      const zMin = sw.isDoorOrCorridor ? playerPos.z + 0.25 : playerPos.z - 0.6;
-      const betweenCamAndPlayer =
-        sw.z >= zMin &&
-        sw.z <= camPos.z + 4.0 &&
-        Math.abs(sw.x - playerPos.x) < 14.0;
-      const targetScale = betweenCamAndPlayer ? (sw.isDoorOrCorridor ? 0.06 : 0.14) : 1.0;
-      sw.currentScaleY += (targetScale - sw.currentScaleY) * wallBlend;
-      sw.group.scale.y = sw.currentScaleY;
-      sw.group.visible = sw.currentScaleY > 0.08;
+    const fadeBlend = camJumped ? 1.0 : 1 - Math.exp(-16 * dt);
+    for (const occ of this.occluders) {
+      const dz = camPos.z - playerPos.z;
+      const betweenZ = occ.z > playerPos.z + 0.8 && occ.z < camPos.z - 0.2;
+      let blocksSight = false;
+      if (betweenZ && dz > 0.1) {
+        const t = (occ.z - playerPos.z) / dz;
+        const rayX = playerPos.x + (camPos.x - playerPos.x) * t;
+        blocksSight = Math.abs(occ.x - rayX) < occ.halfWidth + 1.1;
+      }
+      const targetAlpha = blocksSight ? 0.0 : 1.0;
+      if (Math.abs(occ.currentAlpha - targetAlpha) > 0.002) {
+        occ.currentAlpha += (targetAlpha - occ.currentAlpha) * fadeBlend;
+        if (Math.abs(occ.currentAlpha - targetAlpha) <= 0.002) occ.currentAlpha = targetAlpha;
+        const isOpaque = occ.currentAlpha > 0.98;
+        for (const mat of occ.materials) {
+          mat.transparent = !isOpaque;
+          mat.opacity = occ.currentAlpha;
+          mat.depthWrite = isOpaque;
+        }
+        occ.group.visible = occ.currentAlpha > 0.04;
+      }
     }
 
     // Pulse spawn pad cores subtly
