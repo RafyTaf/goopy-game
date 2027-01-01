@@ -627,18 +627,30 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
     this.modelGroup.scale.set(sx, sy, sz);
 
+    const isEnemyWindup = this.role === 'enemy' && state.state === 'attack_windup';
+    const isEnemyUnblockable =
+      this.role === 'enemy' &&
+      state.isUnblockable &&
+      (state.state === 'attack_windup' || state.state === 'attack_active');
+    const isEnemyParryableWindup = isEnemyWindup && !state.isUnblockable;
+    // Sharp early flash during wind-up that stays crisp and readable even on Zip Goop's 0.20s flurry wind-ups
+    const windupPop = isEnemyParryableWindup ? Math.max(0, 1 - state.stateProgress * 1.35) : 0;
+
     const emissiveHex =
       this.hitFlashTimer > 0 ? 0xffffff :
-      state.isUnblockable && (state.state === 'attack_windup' || state.state === 'attack_active') ? 0xdc2626 :
+      isEnemyUnblockable ? 0xdc2626 :
       state.isCounterVulnerable ? 0xca8a04 :
+      isEnemyParryableWindup ? (state.isFeint ? 0xfef08a : 0xfacc15) :
       state.isHyperArmored ? 0xd97706 :
       0x000000;
 
     const emissiveIntensity =
       this.hitFlashTimer > 0 ? 0.85 :
-      state.isUnblockable && (state.state === 'attack_windup' || state.state === 'attack_active')
-        ? 0.35 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
+      isEnemyUnblockable
+        ? 0.38 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
       state.isCounterVulnerable ? 0.22 + Math.abs(Math.sin(this.animTime * 12)) * 0.22 :
+      isEnemyParryableWindup
+        ? (state.isFeint ? 0.22 + windupPop * 0.32 : 0.26 + windupPop * 0.46) :
       state.isHyperArmored ? 0.22 :
       0.0;
 
@@ -657,7 +669,8 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.unblockableRing.visible =
       this.role === 'enemy' && state.isUnblockable && state.state === 'attack_windup';
     if (this.unblockableRing.visible) {
-      const p = 0.85 + Math.abs(Math.sin(this.animTime * 20)) * 0.32;
+      const sizeScale = this.modelScale / 1.38;
+      const p = (0.85 + Math.abs(Math.sin(this.animTime * 20)) * 0.32) * sizeScale;
       this.unblockableRing.scale.setScalar(p);
     }
 

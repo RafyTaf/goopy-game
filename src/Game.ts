@@ -494,8 +494,21 @@ export class Game {
     }
 
     // 3. Update All Enemies
-    const makeEnemyEvents = (): EnemyEvents => ({
-      onWindupStart: (step) => {
+    const makeEnemyEvents = (slot?: EnemySlot): EnemyEvents => ({
+      onWindupStart: (step, _isFirst, pos) => {
+        const scaleRatio = slot ? slot.ai.spec.modelScale / 1.38 : 1.0;
+        const glintY = 0.95 * scaleRatio + 0.18;
+        const glintScale = slot?.ai.archetypeId === 'trickster' ? 0.78 : scaleRatio;
+        const glintDur = Math.min(0.18, step.windup * 0.72);
+        this.effects.spawnWindupGlint(
+          pos.x,
+          glintY,
+          pos.z,
+          step.unblockable,
+          glintScale,
+          glintDur,
+          Boolean(step.isFeint),
+        );
         if (step.unblockable) {
           this.audio.playUnblockableWarning();
           this.showCallout('DODGE!', '#f87171');
@@ -534,7 +547,7 @@ export class Game {
         dt,
         { x: this.player.x, z: this.player.z },
         !this.player.isDead(),
-        makeEnemyEvents(),
+        makeEnemyEvents(slot),
         tokenHolders.has(slot.id),
       );
     }

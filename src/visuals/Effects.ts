@@ -255,6 +255,65 @@ export class EffectsManager {
     this.streaks.push({ mesh, life: duration, maxLife: duration });
   }
 
+  public spawnWindupGlint(
+    x: number,
+    y: number,
+    z: number,
+    isUnblockable: boolean,
+    scale = 1.0,
+    duration = 0.16,
+    isFeint = false,
+  ): void {
+    const color = isUnblockable ? 0xef4444 : isFeint ? 0xfef08a : 0xfacc15;
+    const coreColor = isUnblockable ? 0xfecaca : 0xffffff;
+    const dur = Math.max(0.09, Math.min(0.22, duration));
+
+    // Sharp 4-point cartoon glint star (ink outline + bright star + white core)
+    const inkMat = new THREE.MeshBasicMaterial({
+      color: 0x11151c,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const inkMesh = new THREE.Mesh(this.starGeo, inkMat);
+    inkMesh.position.set(x, y, z);
+    inkMesh.rotation.x = -Math.PI * 0.18;
+    inkMesh.scale.setScalar(scale * 2.05);
+    inkMesh.renderOrder = 11;
+    this.scene.add(inkMesh);
+    this.streaks.push({ mesh: inkMesh, life: dur, maxLife: dur });
+
+    const starMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const starMesh = new THREE.Mesh(this.starGeo, starMat);
+    starMesh.position.set(x, y + 0.01, z + 0.015);
+    starMesh.rotation.x = -Math.PI * 0.18;
+    starMesh.scale.setScalar(scale * 1.65);
+    starMesh.renderOrder = 12;
+    this.scene.add(starMesh);
+    this.streaks.push({ mesh: starMesh, life: dur, maxLife: dur });
+
+    this.spawnContactFlash(x, y + 0.015, z + 0.02, coreColor, scale * 0.55, dur * 0.65);
+
+    // Crisp tight expanding ring (does not linger)
+    this.spawnImpactRing(
+      x,
+      0.06,
+      z,
+      color,
+      scale * 0.35,
+      scale * (isUnblockable ? 1.45 : isFeint ? 0.95 : 1.15),
+      dur,
+      false,
+    );
+  }
+
   public spawnPerfectParryBurst(x: number, z: number): void {
     // Tight, crisp GoT-style contact flash + sharp fast-fading sparks + thin quick ring
     this.spawnContactFlash(x, 1.05, z, 0xfffbeb, 1.05, 0.10);
