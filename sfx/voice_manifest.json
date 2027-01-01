@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "notes": "Pip's first dialogue line is recorded with ElevenLabs (Liam, eleven_v4). Proximity barks, guard barks, and other lines have slots ready for recording and currently use subtitles + subtle murmur. Goopy vocal slots map to public/sfx/goopy/<name>.mp3 with silent fallback until Raphael picks Goopy's voice.",
+  "lines": [
+    {
+      "id": "pip_dlg_1",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Oh man—thank the stars! Those Goops jumped me by the reactor core and worked me over real bad. Whoa... you're the red guy who just flattened 'em all?!",
+      "audioFile": "sfx/voice_pip_dlg_1.mp3",
+      "category": "dialogue",
+      "recorded": true
+    },
+    {
+      "id": "pip_help_1",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Hey! Somebody! Help me!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_pip_help_1.mp3",
+      "category": "proximity_pip",
+      "recorded": false
+    },
+    {
+      "id": "pip_help_2",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Please! They've got me locked up in the Engine Bay!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_pip_help_2.mp3",
+      "category": "proximity_pip",
+      "recorded": false
+    },
+    {
+      "id": "pip_help_3",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Ow—get off me! Anybody out there?!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_pip_help_3.mp3",
+      "category": "proximity_pip",
+      "recorded": false
+    },
+    {
+      "id": "pip_intro",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Hey! Over here! Get these guys off me!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_pip_intro.mp3",
+      "category": "intro_pan",
+      "recorded": false
+    },
+    {
+      "id": "pip_freed",
+      "speaker": "Pip",
+      "role": "captive",
+      "text": "Whoa... you actually wrecked 'em! Thanks, little guy!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_pip_freed.mp3",
+      "category": "freed",
+      "recorded": false
+    },
+    {
+      "id": "guard_1",
+      "speaker": "Goop Guard",
+      "role": "guard",
+      "text": "Shut up, tin-head! Nobody's coming for you.",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_guard_1.mp3",
+      "category": "proximity_guard",
+      "recorded": false
+    },
+    {
+      "id": "guard_2",
+      "speaker": "Goop Guard",
+      "role": "guard",
+      "text": "Hey! We got a live one! Smash him!",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_guard_2.mp3",
+      "category": "room_taunt",
+      "recorded": false
+    },
+    {
+      "id": "guard_3",
+      "speaker": "Goop Guard",
+      "role": "guard",
+      "text": "Stay down, engineer, before I crack that helmet.",
+      "audioFile": null,
+      "plannedAudioFile": "sfx/voice_guard_3.mp3",
+      "category": "proximity_guard",
+      "recorded": false
+    }
+  ],
+  "goopyVocals": {
+    "goopy_vocal_hm": "sfx/goopy/goopy_vocal_hm.mp3",
+    "goopy_vocal_chirp": "sfx/goopy/goopy_vocal_chirp.mp3",
+    "goopy_vocal_grunt": "sfx/goopy/goopy_vocal_grunt.mp3",
+    "goopy_vocal_laugh": "sfx/goopy/goopy_vocal_laugh.mp3",
+    "goopy_vocal_sigh": "sfx/goopy/goopy_vocal_sigh.mp3"
+  }
+}
