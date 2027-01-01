@@ -1380,6 +1380,7 @@ export class Game {
       CONFIG.player.counterAttack.damage,
       forceVariant,
     );
+    slot.ai.finishSpawnAnim();
     slot.ai.isCounterVulnerable = false;
     this.playerRig.setCinematicClip(act.spec.goopyClip);
     slot.rig.setCinematicClip(act.spec.enemyClip);
@@ -1451,7 +1452,8 @@ export class Game {
     let lookY: number = CONFIG.camera.lookAtY;
     let lookZ = this.camTarget.z + this.camJoltZ * 0.45;
 
-    const cinCam = this.cinematicCounter.getCameraPose();
+    let targetFov: number = CONFIG.camera.fov;
+    const cinCam = this.cinematicCounter.getCameraPose(this.camera.aspect, CONFIG.camera.fov);
     if (cinCam && cinCam.blend > 0.001) {
       const b = cinCam.blend;
       camX = THREE.MathUtils.lerp(camX, cinCam.camX + shakeX * 0.65, b);
@@ -1460,6 +1462,12 @@ export class Game {
       lookX = THREE.MathUtils.lerp(lookX, cinCam.lookX, b);
       lookY = THREE.MathUtils.lerp(lookY, cinCam.lookY, b);
       lookZ = THREE.MathUtils.lerp(lookZ, cinCam.lookZ, b);
+      targetFov = THREE.MathUtils.lerp(CONFIG.camera.fov, cinCam.fov, b);
+    }
+
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
     }
 
     this.camera.position.set(camX, camY, camZ);

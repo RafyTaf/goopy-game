@@ -143,90 +143,54 @@ try {
   })()`);
   console.log('COMBO_CHECK:', JSON.stringify(comboLog));
 
-  // 1. Desktop Normal Counter mid-sequence (uppercut climax!)
-  await evalJS(`(() => {
-    const g = window.__goopyGame;
-    const e = g.enemies[0];
-    if (!e) return;
-    g.player.reset();
-    g.player.x = -0.8; g.player.z = 0.0;
-    e.ai.x = 0.9; e.ai.z = 0.0; e.ai.spawnScale = 1; e.ai.hp = e.ai.spec.maxHp;
-    g.triggerCinematicDemo(false, 'A');
-    // Advance to final hit contact (t ~ 0.76s -> frame ~23)
-    g.cinematicCounter.step(0.74, (px,pz,pr,ex,ez,er)=>{ g.player.x=px; g.player.z=pz; g.player.rotation=pr; e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er; }, ()=>{}, ()=>{});
-    g.playerRig.update(g.player.getVisualState(true), 0.74);
-    e.rig.update(e.ai.getVisualState(true), 0.74);
-    g.effects.spawnSparks(0.05, 1.15, 0.0, 0xfde047, 12, 3.2, 8.5, 0.85);
-    g.effects.spawnPunchStreak(-0.4, 1.1, 0.0, g.player.rotation, 0xfde047, 1.35);
-    g.updateCamera(1.0);
-    g.renderer.render(g.scene, g.camera);
-  })()`);
-  await new Promise((r) => setTimeout(r, 120));
-  await screenshot('cin_counter_desktop.png');
+  // Helper to stage a clean, full-scale mid-action cinematic still
+  async function captureStaged(filename, isExec, advanceSec) {
+    await evalJS(`(() => {
+      const g = window.__goopyGame;
+      const e = g.enemies[0];
+      if (!e) return;
+      g.cinematicCounter.clear();
+      g.playerRig.setCinematicClip(null);
+      e.rig.setCinematicClip(null);
+      g.player.reset();
+      g.player.x = -0.8; g.player.z = 0.0;
+      e.ai.x = 0.8; e.ai.z = 0.0;
+      e.ai.finishSpawnAnim();
+      e.ai.hp = ${isExec ? 40 : 'e.ai.spec.maxHp'};
+      e.ai.state = 'idle';
+      g.triggerCinematicDemo(${isExec}, 'A');
+      g.cinematicCounter.step(${advanceSec}, (px,pz,pr,ex,ez,er)=>{
+        g.player.x=px; g.player.z=pz; g.player.rotation=pr;
+        e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er;
+      }, ()=>{}, ()=>{});
+      g.playerRig.update(g.player.getVisualState(true), ${advanceSec});
+      e.rig.update(e.ai.getVisualState(true), ${advanceSec});
+      g.effects.spawnSparks(0.0, 1.15, 0.0, 0xfde047, ${isExec ? 14 : 11}, 3.2, ${isExec ? 9.5 : 8.0}, 0.85);
+      g.effects.spawnPunchStreak(-0.35, 1.1, 0.0, g.player.rotation, 0xfde047, ${isExec ? 1.45 : 1.25});
+      g.updateCamera(1.0);
+      g.renderer.render(g.scene, g.camera);
+    })()`);
+    await new Promise((r) => setTimeout(r, 80));
+    await screenshot(filename);
+  }
 
-  // 2. Desktop Execution mid-sequence (home-run launch climax!)
-  await evalJS(`(() => {
-    const g = window.__goopyGame;
-    const e = g.enemies[0];
-    if (!e) return;
-    g.cinematicCounter.clear();
-    g.playerRig.setCinematicClip(null);
-    e.rig.setCinematicClip(null);
-    g.player.x = -0.8; g.player.z = 0.0;
-    e.ai.x = 0.9; e.ai.z = 0.0; e.ai.spawnScale = 1; e.ai.hp = 40;
-    g.triggerCinematicDemo(true, 'A');
-    g.cinematicCounter.step(1.12, (px,pz,pr,ex,ez,er)=>{ g.player.x=px; g.player.z=pz; g.player.rotation=pr; e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er; }, ()=>{}, ()=>{});
-    g.playerRig.update(g.player.getVisualState(true), 1.12);
-    e.rig.update(e.ai.getVisualState(true), 1.12);
-    g.effects.spawnSparks(0.05, 1.25, 0.0, 0xfde047, 14, 3.5, 9.5, 0.90);
-    g.effects.spawnImpactRing(0.05, 0.15, 0.0, 0xfde047, 0.35, 2.2, 0.22);
-    g.updateCamera(1.0);
-    g.renderer.render(g.scene, g.camera);
-  })()`);
-  await new Promise((r) => setTimeout(r, 120));
-  await screenshot('cin_exec_desktop.png');
+  // 1. Desktop (1280x720) Counter & Execution
+  await captureStaged('cin_counter_desktop.png', false, 0.74);
+  await captureStaged('cin_exec_desktop.png', true, 1.08);
 
-  // 3. Phone landscape 844x390 Normal Counter
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  // 2. Phone Landscape (844x390) Counter & Execution
   await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
-  await evalJS(`(() => {
-    window.dispatchEvent(new Event('resize'));
-    document.body.classList.add('touch-device');
-    const tc = document.getElementById('touch-controls');
-    if (tc) tc.classList.remove('hidden');
-    const g = window.__goopyGame;
-    const e = g.enemies[0];
-    if (!e) return;
-    g.cinematicCounter.clear();
-    g.playerRig.setCinematicClip(null);
-    e.rig.setCinematicClip(null);
-    e.ai.spawnScale = 1; g.player.x = -0.8; g.player.z = 0; e.ai.x = 0.9; e.ai.z = 0; g.triggerCinematicDemo(false, 'B');
-    g.cinematicCounter.step(0.78, (px,pz,pr,ex,ez,er)=>{ g.player.x=px; g.player.z=pz; g.player.rotation=pr; e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er; }, ()=>{}, ()=>{});
-    g.playerRig.update(g.player.getVisualState(true), 0.78);
-    e.rig.update(e.ai.getVisualState(true), 0.78);
-    g.updateCamera(1.0);
-    g.renderer.render(g.scene, g.camera);
-  })()`);
-  await new Promise((r) => setTimeout(r, 120));
-  await screenshot('cin_counter_phone.png');
+  await evalJS('window.dispatchEvent(new Event("resize"))');
+  await new Promise((r) => setTimeout(r, 200));
+  await captureStaged('cin_counter_phone_landscape.png', false, 0.74);
+  await captureStaged('cin_exec_phone_landscape.png', true, 1.08);
 
-  // 4. Phone landscape 844x390 Execution Flatten
-  await evalJS(`(() => {
-    const g = window.__goopyGame;
-    const e = g.enemies[0];
-    if (!e) return;
-    g.cinematicCounter.clear();
-    g.playerRig.setCinematicClip(null);
-    e.rig.setCinematicClip(null);
-    e.ai.spawnScale = 1; g.player.x = -0.8; g.player.z = 0; e.ai.x = 0.9; e.ai.z = 0; g.triggerCinematicDemo(true, 'B');
-    g.cinematicCounter.step(1.12, (px,pz,pr,ex,ez,er)=>{ g.player.x=px; g.player.z=pz; g.player.rotation=pr; e.ai.x=ex; e.ai.z=ez; e.ai.rotation=er; }, ()=>{}, ()=>{});
-    g.playerRig.update(g.player.getVisualState(true), 1.12);
-    e.rig.update(e.ai.getVisualState(true), 1.12);
-    g.updateCamera(1.0);
-    g.renderer.render(g.scene, g.camera);
-  })()`);
-  await new Promise((r) => setTimeout(r, 120));
-  await screenshot('cin_exec_phone.png');
+  // 3. Phone Portrait (390x844) Counter & Execution
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await evalJS('window.dispatchEvent(new Event("resize"))');
+  await new Promise((r) => setTimeout(r, 200));
+  await captureStaged('cin_counter_phone.png', false, 0.74);
+  await captureStaged('cin_exec_phone.png', true, 1.08);
 
   console.log('CONSOLE_ERRORS:', JSON.stringify(consoleErrors));
 } finally {

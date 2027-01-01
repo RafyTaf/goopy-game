@@ -128,6 +128,10 @@ export class EnemyAI {
     this.spawnAnimTimer = 0.35;
   }
 
+  public finishSpawnAnim(): void {
+    this.spawnAnimTimer = 0;
+  }
+
   public isDead(): boolean {
     return this.state === 'dead';
   }

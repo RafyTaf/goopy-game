@@ -43,6 +43,7 @@ export interface CinematicCameraPose {
   lookX: number;
   lookY: number;
   lookZ: number;
+  fov: number;
 }
 
 const FPS = 30;
@@ -57,7 +58,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 2.18,
+    pairDist: 1.48,
     finishType: 'pushback',
     slowMoStart: 0.72,
     slowMoEnd: 0.88,
@@ -76,7 +77,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 2.18,
+    pairDist: 1.48,
     finishType: 'pushback',
     slowMoStart: 0.75,
     slowMoEnd: 0.92,
@@ -96,7 +97,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 2.18,
+    pairDist: 1.48,
     finishType: 'space_launch',
     slowMoStart: 1.04,
     slowMoEnd: 1.32,
@@ -117,7 +118,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 2.18,
+    pairDist: 1.48,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.28,
@@ -139,7 +140,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 2.55,
+    pairDist: 1.82,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -158,7 +159,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 2.55,
+    pairDist: 1.82,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -177,7 +178,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 2.55,
+    pairDist: 1.82,
     finishType: 'space_launch',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -198,7 +199,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 2.55,
+    pairDist: 1.82,
     finishType: 'flatten',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -220,7 +221,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.88,
+    pairDist: 1.30,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -240,7 +241,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.88,
+    pairDist: 1.30,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -260,7 +261,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.88,
+    pairDist: 1.30,
     finishType: 'space_launch',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -281,7 +282,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.88,
+    pairDist: 1.30,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -313,7 +314,10 @@ export interface ActiveCinematicCounter {
   playerRot: number;
   enemyRot: number;
   // Camera orbit direction (+1 or -1)
-  orbitSign: number;
+  dirX: number;
+  dirZ: number;
+  sideSign: number;
+  contactPunch: number;
   buffered: BufferedPostInput;
 }
 
@@ -346,6 +350,48 @@ export class CinematicCounterManager {
     return chosen;
   }
 
+  private scoreCameraSide(
+    midX: number,
+    midZ: number,
+    perpX: number,
+    perpZ: number,
+    dist: number,
+  ): number {
+    const camX = midX + perpX * dist;
+    const camZ = midZ + perpZ * dist;
+    let score = 0;
+
+    // 1. Prefer keeping the camera well inside the platform edge
+    const camR = Math.hypot(camX, camZ);
+    const safeR = CONFIG.arena.radius - 1.1;
+    if (camR > safeR) {
+      score -= (camR - safeR) * 18;
+    } else {
+      score += Math.min(3, (safeR - camR) * 0.45);
+    }
+
+    // 2. Avoid obstacles at camera position AND along the sightline to midpoint
+    for (const obs of CONFIG.arena.obstacles) {
+      const clearR = obs.radius + 0.95;
+      const dCam = Math.hypot(camX - obs.x, camZ - obs.z);
+      if (dCam < clearR) score -= (clearR - dCam) * 30;
+
+      // Closest point on segment (cam -> mid) to obstacle center
+      const sx = midX - camX;
+      const sz = midZ - camZ;
+      const lenSq = sx * sx + sz * sz || 1;
+      const t = Math.max(0, Math.min(1, ((obs.x - camX) * sx + (obs.z - camZ) * sz) / lenSq));
+      const cx = camX + sx * t;
+      const cz = camZ + sz * t;
+      const dRay = Math.hypot(cx - obs.x, cz - obs.z);
+      if (dRay < clearR) score -= (clearR - dRay) * 35;
+    }
+
+    // 3. Mild tie-breaker favoring the gameplay camera side (+Z) for smooth ease-in
+    score += perpZ * 1.4;
+    return score;
+  }
+
   public start(
     enemyId: number,
     enemyType: EnemyTypeId,
@@ -365,8 +411,14 @@ export class CinematicCounterManager {
     const dirZ = dz / dist;
 
     // Anchor around the midpoint, slightly biased toward the enemy so Goopy steps cleanly into range
-    const midX = playerX * 0.42 + enemyX * 0.58;
-    const midZ = playerZ * 0.42 + enemyZ * 0.58;
+    let midX = playerX * 0.44 + enemyX * 0.56;
+    let midZ = playerZ * 0.44 + enemyZ * 0.56;
+    const maxMidR = CONFIG.arena.radius - spec.pairDist * 0.5 - 0.9;
+    const midR = Math.hypot(midX, midZ);
+    if (midR > maxMidR && midR > 0.001) {
+      midX = (midX / midR) * maxMidR;
+      midZ = (midZ / midR) * maxMidR;
+    }
     const half = spec.pairDist * 0.5;
 
     const targetPlayerX = midX - dirX * half;
@@ -377,8 +429,12 @@ export class CinematicCounterManager {
     const playerRot = Math.atan2(dirX, dirZ);
     const enemyRot = Math.atan2(-dirX, -dirZ);
 
-    // Choose flattering camera orbit side (prefer side closer to center for open view)
-    const orbitSign = midX >= 0 ? -1 : 1;
+    // Pick whichever perpendicular side avoids obstacles and platform edge
+    const probeDist =
+      enemyType === 'heavy' ? 5.45 : enemyType === 'trickster' ? 4.65 : CONFIG.cinematicCounter.cameraDistance;
+    const rightScore = this.scoreCameraSide(midX, midZ, -dirZ, dirX, probeDist);
+    const leftScore = this.scoreCameraSide(midX, midZ, dirZ, -dirX, probeDist);
+    const sideSign = rightScore >= leftScore ? 1 : -1;
 
     this.active = {
       spec,
@@ -396,7 +452,10 @@ export class CinematicCounterManager {
       targetEnemyZ,
       playerRot,
       enemyRot,
-      orbitSign,
+      dirX,
+      dirZ,
+      sideSign,
+      contactPunch: 0,
       buffered: { attack: false, parry: false, dodge: false },
     };
     return this.active;
@@ -435,6 +494,8 @@ export class CinematicCounterManager {
     if (!act) return;
 
     act.elapsed += dt;
+    act.contactPunch *= Math.exp(-8.5 * dt);
+    if (act.contactPunch < 0.005) act.contactPunch = 0;
 
     // Quick 0.08s alignment slide into exact paired spacing
     const alignT = Math.min(1, act.elapsed / CONFIG.cinematicCounter.alignDuration);
@@ -452,8 +513,13 @@ export class CinematicCounterManager {
       const c = contacts[i];
       if (!act.firedContacts.has(i) && currentFrame >= c.frame) {
         act.firedContacts.add(i);
+        const isFinal = i === contacts.length - 1;
+        act.contactPunch = Math.max(
+          act.contactPunch,
+          isFinal ? CONFIG.cinematicCounter.contactPunchIn * 1.45 : CONFIG.cinematicCounter.contactPunchIn,
+        );
         const dmg = Math.max(1, Math.round(act.totalDamage * c.damageFrac));
-        onContact(c, dmg, i === contacts.length - 1, i);
+        onContact(c, dmg, isFinal, i);
       }
     }
 
@@ -465,15 +531,16 @@ export class CinematicCounterManager {
     }
   }
 
-  public getCameraPose(): CinematicCameraPose | null {
+  public getCameraPose(aspect = 16 / 9, baseFov = CONFIG.camera.fov): CinematicCameraPose | null {
     const act = this.active;
     if (!act) return null;
 
     const cc = CONFIG.cinematicCounter;
     const t = act.elapsed;
     const dur = act.spec.duration;
+    const progress = Math.min(1, t / dur);
 
-    // Smooth ease-in and ease-out blend weight (0 -> 1 -> 0)
+    // Smooth ease-in from gameplay camera and ease-out back to gameplay camera
     const inW = THREE.MathUtils.smoothstep(t, 0, cc.cameraEaseIn);
     const outW = 1 - THREE.MathUtils.smoothstep(t, dur - cc.cameraEaseOut, dur);
     const blend = Math.max(0, Math.min(1, inW * outW));
@@ -481,24 +548,66 @@ export class CinematicCounterManager {
     const midX = (act.targetPlayerX + act.targetEnemyX) * 0.5;
     const midZ = (act.targetPlayerZ + act.targetEnemyZ) * 0.5;
 
-    // Orbit ~28 deg to a flattering side angle + gentle push-in on final blow
-    const progress = Math.min(1, t / dur);
-    const orbitRad = THREE.MathUtils.degToRad(cc.cameraOrbitDeg) * act.orbitSign * (0.65 + 0.35 * progress);
-    const finalPush = t >= act.spec.slowMoStart ? cc.finalBlowPushIn : 0;
-    const dist = cc.cameraDistance - finalPush;
-    const height = cc.cameraHeight - finalPush * 0.35;
+    // Archetype-adapted framing: Titan is taller; Zip juggles high in the air
+    let baseDist: number = cc.cameraDistance;
+    let camY: number = cc.cameraHeight;
+    let lookY: number = cc.cameraLookAtY;
+    let spanW = act.spec.pairDist + 2.65;
 
-    const camX = midX + Math.sin(orbitRad) * dist;
-    const camZ = midZ + Math.cos(orbitRad) * dist;
+    if (act.spec.enemyType === 'heavy') {
+      baseDist = 5.4;
+      camY = 2.02;
+      lookY = 1.38;
+      spanW = act.spec.pairDist + 2.95;
+    } else if (act.spec.enemyType === 'trickster') {
+      baseDist = 4.6;
+      camY = 1.72;
+      lookY = 1.24;
+      spanW = act.spec.pairDist + 2.45;
+    }
+
+    // Slow push-in across sequence + per-contact punch-in + brief extra push on final blow
+    const slowPush = progress * cc.slowPushIn;
+    const finalRampIn = THREE.MathUtils.smoothstep(t, act.spec.slowMoStart - 0.06, act.spec.slowMoStart + 0.08);
+    const finalRampOut = 1 - THREE.MathUtils.smoothstep(t, act.spec.slowMoEnd + 0.04, act.spec.slowMoEnd + 0.24);
+    const finalPush = cc.finalBlowPushIn * finalRampIn * finalRampOut;
+
+    let dist = baseDist - slowPush - act.contactPunch - finalPush;
+
+    // Adapt FOV & distance for phone portrait / narrow screens so both fighters stay fully in frame
+    const safeAspect = Math.max(0.4, aspect);
+    const fov = safeAspect < 1.05 ? Math.min(54, baseFov + (1.05 - safeAspect) * 18) : baseFov;
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+    const minDistForWidth = (spanW * 0.5) / (tanHalfV * safeAspect);
+    if (dist < minDistForWidth) {
+      dist = minDistForWidth;
+    }
+
+    // Perpendicular side-on vector with slight heroic angle & gentle parallax drift
+    const perpX = -act.dirZ * act.sideSign;
+    const perpZ = act.dirX * act.sideSign;
+    const angleDeg = THREE.MathUtils.lerp(cc.cameraSideAngleStartDeg, cc.cameraSideAngleEndDeg, progress);
+    const angleRad = THREE.MathUtils.degToRad(angleDeg);
+    const cosA = Math.cos(angleRad);
+    const sinA = Math.sin(angleRad);
+
+    // Slight angle back toward Goopy's side at start, drifting gently across midpoint
+    const sideX = perpX * cosA - act.dirX * sinA;
+    const sideZ = perpZ * cosA - act.dirZ * sinA;
+
+    const camX = midX + sideX * dist;
+    const camZ = midZ + sideZ * dist;
+    const finalCamY = camY - (act.contactPunch + finalPush) * 0.14;
 
     return {
       blend,
       camX,
-      camY: height,
+      camY: finalCamY,
       camZ,
       lookX: midX,
-      lookY: cc.cameraLookAtY,
+      lookY,
       lookZ: midZ,
+      fov,
     };
   }
 }
