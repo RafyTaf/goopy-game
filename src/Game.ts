@@ -861,6 +861,11 @@ export class Game {
 
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
+      // Enemies stay frozen mid spawn-in (scale ~0) while the pan runs, so finish their spawn
+      // now: the guards flanking captive Pip must be visible in the intro shot.
+      if (this.captiveNpc.isPanActive()) {
+        for (const slot of this.enemies) slot.ai.finishSpawnAnim();
+      }
       this.audio.playGoopyEmote('goopy_vocal_gasp');
       if (this.captiveNpc.isPanActive()) {
         this.calloutEl.classList.remove('show', 'big');

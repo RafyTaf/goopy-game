@@ -92,6 +92,7 @@ export class CaptiveNpc {
 
   // Intro pan state
   private panActive = false;
+  private static readonly INTRO_PAN_FACING = 1.7;
   private panDone = false;
   private panElapsed = 0;
   private readonly panDuration = 3.85;
@@ -409,29 +410,19 @@ export class CaptiveNpc {
   public getIntroPanCamera(gameplayPos: THREE.Vector3, gameplayLook: THREE.Vector3, baseFov: number): CameraPose | null {
     if (!this.panActive || !this.panRoom) return null;
     const b = this.panRoom.bounds;
-    const cx = (b.minX + b.maxX) * 0.5;
-    const cz = (b.minZ + b.maxZ) * 0.5;
 
-    // Direction from Pip toward room center so camera sees Pip + both guards looming over him!
-    const toCx = cx - this.x;
-    const toCz = cz - this.z;
-    const len = Math.max(0.01, Math.hypot(toCx, toCz));
-    const dirX = toCx / len;
-    const dirZ = toCz / len;
-
-    // Place camera ~6.2m toward room center so kneeling Pip AND both flanking guards clearly fill the frame
-    const rawFocusPos = new THREE.Vector3(
-      this.x + dirX * 6.2 - dirZ * 0.85,
-      2.55,
-      this.z + dirZ * 6.2 + dirX * 0.85,
-    );
+    // Pip's model faces local +Z, and his captive spot faces the room centre, so a camera on the
+    // room-centre side sees his bowed head from above/behind. During the pan he is turned to face
+    // the outer corner instead, and the camera sits low on that side: a low 3/4 front view that
+    // looks up into his bruised face, with the chain behind him and both guards flanking him.
     const focusPos = new THREE.Vector3(
-      clamp(rawFocusPos.x, b.minX + 1.0, b.maxX - 1.0),
-      clamp(rawFocusPos.y, 1.8, 3.8),
-      clamp(rawFocusPos.z, b.minZ + 1.0, b.maxZ - 1.0),
+      clamp(this.x + 2.8, b.minX + 0.8, b.maxX - 0.8),
+      0.42,
+      clamp(this.z - 1.2, b.minZ + 0.8, b.maxZ - 0.8),
     );
-    // Look at the midpoint between kneeling Pip and the looming guards
-    const focusLook = new THREE.Vector3(this.x + dirX * 0.75, 0.92, this.z + dirZ * 0.75);
+    const focusLook = new THREE.Vector3(this.x - 1.4, 0.72, this.z + 0.3);
+    // Wide enough that the far guard on the left stays in frame on 16:9 as well as on wide phones.
+    const wideFov = Math.max(baseFov, 56);
 
     const t = this.panElapsed;
     const tInEnd = 0.85;
@@ -446,23 +437,23 @@ export class CaptiveNpc {
       const k = easeInOutCubic(t / tInEnd);
       pos.lerpVectors(this.panStartPos, focusPos, k);
       look.lerpVectors(this.panStartLook, focusLook, k);
-      fov = THREE.MathUtils.lerp(baseFov, baseFov - 5, k);
+      fov = THREE.MathUtils.lerp(baseFov, wideFov, k);
     } else if (t < tHoldEnd) {
       const h = (t - tInEnd) / (tHoldEnd - tInEnd);
-      const driftPos = focusPos.clone().add(new THREE.Vector3(-dirX * 0.55 * h, -0.14 * h, -dirZ * 0.55 * h));
-      driftPos.x = clamp(driftPos.x, b.minX + 1.0, b.maxX - 1.0);
-      driftPos.z = clamp(driftPos.z, b.minZ + 1.0, b.maxZ - 1.0);
+      const driftPos = focusPos.clone().add(new THREE.Vector3(-0.25 * h, -0.04 * h, 0.12 * h));
+      driftPos.x = clamp(driftPos.x, b.minX + 0.8, b.maxX - 0.8);
+      driftPos.z = clamp(driftPos.z, b.minZ + 0.8, b.maxZ - 0.8);
       pos.copy(driftPos);
       look.copy(focusLook);
-      fov = baseFov - 5 - 1.5 * h;
+      fov = wideFov;
     } else {
       const k = easeInOutCubic((t - tHoldEnd) / (tOutEnd - tHoldEnd));
-      const holdEndPos = focusPos.clone().add(new THREE.Vector3(-dirX * 0.55, -0.14, -dirZ * 0.55));
-      holdEndPos.x = clamp(holdEndPos.x, b.minX + 1.0, b.maxX - 1.0);
-      holdEndPos.z = clamp(holdEndPos.z, b.minZ + 1.0, b.maxZ - 1.0);
+      const holdEndPos = focusPos.clone().add(new THREE.Vector3(-0.25, -0.04, 0.12));
+      holdEndPos.x = clamp(holdEndPos.x, b.minX + 0.8, b.maxX - 0.8);
+      holdEndPos.z = clamp(holdEndPos.z, b.minZ + 0.8, b.maxZ - 0.8);
       pos.lerpVectors(holdEndPos, gameplayPos, k);
       look.lerpVectors(focusLook, gameplayLook, k);
-      fov = THREE.MathUtils.lerp(baseFov - 6.5, baseFov, k);
+      fov = THREE.MathUtils.lerp(wideFov, baseFov, k);
     }
 
     return { position: pos, lookAt: look, fov };
@@ -571,6 +562,10 @@ export class CaptiveNpc {
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     this.currentRotY += diff * (1 - Math.exp(-6 * dt));
+    if (this.panActive) {
+      // Turn to face the intro camera (outer corner) while the pan runs; eases back afterwards.
+      this.currentRotY = CaptiveNpc.INTRO_PAN_FACING;
+    }
     this.root.rotation.y = this.currentRotY;
 
     // Subtle visual interact cue when ready (and dimmer when already talked)
