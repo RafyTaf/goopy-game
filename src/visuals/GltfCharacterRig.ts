@@ -78,6 +78,9 @@ export class GltfCharacterVisual implements CharacterVisual {
   private blinkPhase = 0; // >0 while actively blinking (0..1)
   private doubleBlinkQueued = false;
   private eyeWideTimer = 0;
+  private decapStumpMeshes: THREE.Object3D[] = [];
+  private decapHeadMeshes: THREE.Object3D[] = [];
+  private decapitatedApplied = false;
 
   constructor(scene: THREE.Scene, opts: GltfCharacterOptions) {
     this.scene = scene;
@@ -292,6 +295,17 @@ export class GltfCharacterVisual implements CharacterVisual {
         this.playClip('Idle', { loop: true, fade: 0.0 });
         this.mixer.update(0);
         if (this.role === 'enemy') {
+          this.decapStumpMeshes = [];
+          this.decapHeadMeshes = [];
+          model.traverse((obj) => {
+            if (!(obj as THREE.Mesh).isMesh) return;
+            if (/^Decap_/i.test(obj.name)) {
+              obj.visible = false;
+              this.decapStumpMeshes.push(obj);
+            } else if (/Helmet|Cap|Horns|Visor|Goggle|Eyes_|Brow_|Face_Line/i.test(obj.name)) {
+              this.decapHeadMeshes.push(obj);
+            }
+          });
           this.damage = new EnemyDamageVisual();
           this.damage.attach(model, this.bodyMaterials);
           this.damage.setHealth(this.hpFrac);
@@ -717,6 +731,16 @@ export class GltfCharacterVisual implements CharacterVisual {
     this.modelGroup.scale.set(sx, sy, sz);
 
     let koFlash = 0;
+    if (this.role === 'enemy' && state.decapitated && !this.decapitatedApplied) {
+      this.decapitatedApplied = true;
+      for (const m of this.decapHeadMeshes) m.visible = false;
+      for (const m of this.decapStumpMeshes) m.visible = true;
+    } else if (this.role === 'enemy' && !state.decapitated && this.decapitatedApplied) {
+      this.decapitatedApplied = false;
+      for (const m of this.decapHeadMeshes) m.visible = true;
+      for (const m of this.decapStumpMeshes) m.visible = false;
+    }
+
     if (this.damage) {
       const d = this.damage.update(state.state, dt, this.scene.userData.camera ?? null);
       if (d.scale !== 1) this.modelGroup.scale.multiplyScalar(d.scale);
