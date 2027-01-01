@@ -6,16 +6,17 @@ import { PlayerController } from './combat/PlayerController';
 import { EnemyAI, type EnemyEvents } from './combat/EnemyAI';
 import {
   isHitInArc,
+  resolveArenaCollision,
   resolveEntitySeparation,
   setLevelCollisionResolver,
   setRingOutEdgeAwarenessEnabled,
 } from './combat/physics';
 import { ShipInterior } from './visuals/ShipInterior';
 import { MissionFlow, type MissionScreen, type MissionStats } from './level/MissionFlow';
-import { SHIP_ROOMS, resolveShipCollision, type RoomDef } from './level/ShipLayout';
+import { SHIP_ROOMS, getRoomContaining, resolveShipCollision, type RoomDef } from './level/ShipLayout';
 import { buildArena, type ArenaController } from './visuals/Arena';
 import { SpaceRingOutManager } from './combat/SpaceRingOut';
-import { CinematicCounterManager, type BufferedPostInput } from './combat/CinematicCounter';
+import { CinematicCounterManager, type BufferedPostInput, type CinematicBoundsContext } from './combat/CinematicCounter';
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
@@ -266,6 +267,7 @@ export class Game {
     this.parriedEnemyId = null;
     this.cinematicCounter.clear();
     this.pendingBufferedInput = null;
+    this.effects.setCinematicMode(false);
     this.playerRig.setCinematicClip(null);
     this.ringOut.clearPrefix('enemy:');
   }
@@ -760,9 +762,7 @@ export class Game {
       const cinAct = this.cinematicCounter.active!;
       const cinSlot = this.enemies.find((e) => e.id === cinAct.enemyId) ?? null;
       if (!cinSlot || cinSlot.ai.isDead()) {
-        this.cinematicCounter.clear();
-        this.effects.setCinematicMode(false);
-        this.playerRig.setCinematicClip(null);
+        this.cleanupCinematicState(cinSlot);
       } else {
         this.cinematicCounter.step(
           dt,
@@ -815,6 +815,12 @@ export class Game {
             this.effects.setCinematicMode(false);
             this.playerRig.setCinematicClip(null);
             cinSlot.rig.setCinematicClip(null);
+            this.slowMoTimer = 0;
+            this.slowMoScale = 1;
+            this.player.vx = 0;
+            this.player.vz = 0;
+            resolveArenaCollision(this.player, CONFIG.player.radius);
+
             if (buffered.attack || buffered.parry || buffered.dodge) {
               this.pendingBufferedInput = buffered;
             }
@@ -824,10 +830,14 @@ export class Game {
             const dir = { x: dx / d, z: dz / d };
 
             if (doneSpec.isExecution) {
+              if (this.lockedEnemyId === cinSlot.id) {
+                this.lockedEnemyId = null;
+              }
               // Trigger clean KO through standard enemy death flow
               const deathEvents: EnemyEvents = {
                 onDeath: (pos) => {
                   this.kills++;
+                  this.mission.recordKill();
                   this.audio.playEnemyDeath();
                   this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 16, 4, 11, 0.95);
                   this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
@@ -855,6 +865,7 @@ export class Game {
               cinSlot.ai.guard = Math.min(cinSlot.ai.spec.maxGuard * 0.65, cinSlot.ai.guard);
               cinSlot.ai.takeHit(1, 0, dir, 10.5, 'counter', {});
             }
+            this.onAllEnemiesDefeatedCheck();
           },
         );
       }
@@ -985,15 +996,14 @@ export class Game {
       },
       onDeath: (pos) => {
         this.kills++;
+        this.mission.recordKill();
         this.audio.playEnemyDeath();
         this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 20, 4, 12, 1.1);
         this.effects.spawnImpactRing(pos.x, 0.12, pos.z, 0x64748b, 0.4, 3.0, 0.35);
         this.effects.spawnDustPuff(pos.x, pos.z, 10, 0.6);
         const remaining = this.getLivingEnemies().length;
         if (remaining === 0) {
-          this.playerRig.triggerEvent?.('victory');
-          this.showCallout('WAVE ' + this.wave + ' CLEAR!', '#4ade80', true);
-          this.betweenWaveTimer = CONFIG.waves.betweenWaveDelay;
+          this.onAllEnemiesDefeatedCheck();
         } else {
           this.showCallout('KO!', '#4ade80');
         }
@@ -1015,6 +1025,7 @@ export class Game {
     const livingNow = this.getLivingEnemies();
     if (!this.player.isDead()) {
       for (const slot of livingNow) {
+        if (this.cinematicCounter.active?.enemyId === slot.id) continue;
         resolveEntitySeparation(this.player, CONFIG.player.radius, slot.ai, slot.ai.spec.radius);
       }
     }
@@ -1035,7 +1046,7 @@ export class Game {
     this.mission.update(dt, this.player.x, this.player.z);
 
     // 4b. Space Ring-Out checks (ONLY outdoors on the floating space platform!)
-    if (playerOutdoors && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
+    if (playerOutdoors && !this.cinematicCounter.isActive() && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
       this.ringOut.startDrift('player', this.player.x, this.player.z, this.player.vx, this.player.vz, this.player.rotation);
       this.audio.playRingOut();
       this.effects.spawnSparks(this.player.x, 0.5, this.player.z, 0x38bdf8, 16, 3, 9, 1.0);
@@ -1354,11 +1365,43 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private cleanupCinematicState(cinSlot?: EnemySlot | null): void {
+    this.cinematicCounter.clear();
+    this.pendingBufferedInput = null;
+    this.effects.setCinematicMode(false);
+    this.playerRig.setCinematicClip(null);
+    if (cinSlot) {
+      cinSlot.rig.setCinematicClip(null);
+    }
+    this.slowMoTimer = 0;
+    this.slowMoScale = 1;
+    this.player.vx = 0;
+    this.player.vz = 0;
+    resolveArenaCollision(this.player, CONFIG.player.radius);
+  }
+
   private startCinematicCounter(slot: EnemySlot, forceExec?: boolean, forceVariant?: 'A' | 'B'): void {
     const isExec =
       forceExec !== undefined
         ? forceExec
         : slot.ai.hp <= CONFIG.player.counterAttack.damage || slot.ai.guard >= slot.ai.spec.maxGuard;
+
+    const activeRoom = getRoomContaining(this.player.x, this.player.z) ?? this.mission.getCurrentRoom();
+    const roomCtx: CinematicBoundsContext = activeRoom.isOutdoor
+      ? {
+          isOutdoor: true,
+          bounds: activeRoom.bounds,
+          obstacles: CONFIG.arena.obstacles,
+          resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
+        }
+      : {
+          isOutdoor: false,
+          bounds: activeRoom.bounds,
+          obstacles: activeRoom.props.map((p) => ({ x: p.x, z: p.z, radius: p.radius })),
+          resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
+        };
+
+    this.pendingBufferedInput = null;
     const act = this.cinematicCounter.start(
       slot.id,
       slot.ai.spec.id,
@@ -1369,6 +1412,7 @@ export class Game {
       slot.ai.z,
       CONFIG.player.counterAttack.damage,
       forceVariant,
+      roomCtx,
     );
     slot.ai.finishSpawnAnim();
     slot.ai.isCounterVulnerable = false;
@@ -1382,12 +1426,10 @@ export class Game {
   }
 
   private onAllEnemiesDefeatedCheck(): void {
+    if (this.cinematicCounter.isActive()) return;
     const remaining = this.getLivingEnemies().length;
     if (remaining === 0) {
-      this.playerRig.triggerEvent?.('victory');
-      if (typeof (this as unknown as { onRoomCleared?: () => void }).onRoomCleared === 'function') {
-        (this as unknown as { onRoomCleared: () => void }).onRoomCleared();
-      }
+      this.mission.onAllEnemiesDefeated();
     }
   }
 

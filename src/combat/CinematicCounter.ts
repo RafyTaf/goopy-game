@@ -35,6 +35,30 @@ export interface BufferedPostInput {
   dodge: boolean;
 }
 
+export interface CinematicObstacle {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface CinematicBoundsContext {
+  isOutdoor: boolean;
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  obstacles: readonly CinematicObstacle[];
+  resolveCollision?: (pos: { x: number; z: number }, radius: number) => void;
+}
+
+const DEFAULT_OUTDOOR_CTX: CinematicBoundsContext = {
+  isOutdoor: true,
+  bounds: {
+    minX: -CONFIG.arena.radius,
+    maxX: CONFIG.arena.radius,
+    minZ: -CONFIG.arena.radius,
+    maxZ: CONFIG.arena.radius,
+  },
+  obstacles: CONFIG.arena.obstacles,
+};
+
 export interface CinematicCameraPose {
   blend: number; // 0..1 smooth blend weight
   camX: number;
@@ -318,6 +342,7 @@ export interface ActiveCinematicCounter {
   dirZ: number;
   sideSign: number;
   contactPunch: number;
+  roomCtx: CinematicBoundsContext;
   buffered: BufferedPostInput;
 }
 
@@ -356,22 +381,38 @@ export class CinematicCounterManager {
     perpX: number,
     perpZ: number,
     dist: number,
+    roomCtx: CinematicBoundsContext,
   ): number {
     const camX = midX + perpX * dist;
     const camZ = midZ + perpZ * dist;
     let score = 0;
 
-    // 1. Prefer keeping the camera well inside the platform edge
-    const camR = Math.hypot(camX, camZ);
-    const safeR = CONFIG.arena.radius - 1.1;
-    if (camR > safeR) {
-      score -= (camR - safeR) * 18;
+    if (roomCtx.isOutdoor) {
+      // 1. Prefer keeping the camera well inside the platform edge
+      const camR = Math.hypot(camX, camZ);
+      const safeR = CONFIG.arena.radius - 1.1;
+      if (camR > safeR) {
+        score -= (camR - safeR) * 18;
+      } else {
+        score += Math.min(3, (safeR - camR) * 0.45);
+      }
     } else {
-      score += Math.min(3, (safeR - camR) * 0.45);
+      // 1. Indoor room: strongly avoid placing camera behind solid West/East/North walls.
+      // South walls (+Z) cut away cleanly in ShipInterior, so slight South overhang is fine.
+      const b = roomCtx.bounds;
+      const pad = 0.75;
+      if (camX < b.minX + pad) score -= (b.minX + pad - camX) * 28;
+      if (camX > b.maxX - pad) score -= (camX - (b.maxX - pad)) * 28;
+      if (camZ < b.minZ + pad) score -= (b.minZ + pad - camZ) * 32;
+      if (camZ > b.maxZ + 2.2) score -= (camZ - (b.maxZ + 2.2)) * 12;
+
+      const clearanceX = Math.min(camX - b.minX, b.maxX - camX);
+      const clearanceN = camZ - b.minZ;
+      score += Math.min(2.5, Math.max(0, Math.min(clearanceX, clearanceN)) * 0.5);
     }
 
-    // 2. Avoid obstacles at camera position AND along the sightline to midpoint
-    for (const obs of CONFIG.arena.obstacles) {
+    // 2. Avoid obstacles/props at camera position AND along the sightline to midpoint
+    for (const obs of roomCtx.obstacles) {
       const clearR = obs.radius + 0.95;
       const dCam = Math.hypot(camX - obs.x, camZ - obs.z);
       if (dCam < clearR) score -= (clearR - dCam) * 30;
@@ -387,8 +428,8 @@ export class CinematicCounterManager {
       if (dRay < clearR) score -= (clearR - dRay) * 35;
     }
 
-    // 3. Mild tie-breaker favoring the gameplay camera side (+Z) for smooth ease-in
-    score += perpZ * 1.4;
+    // 3. Tie-breaker favoring the gameplay camera side (+Z) for smooth ease-in & South cutaway
+    score += perpZ * (roomCtx.isOutdoor ? 1.4 : 2.2);
     return score;
   }
 
@@ -402,38 +443,81 @@ export class CinematicCounterManager {
     enemyZ: number,
     totalDamage: number,
     forceVariant?: 'A' | 'B',
+    roomCtx: CinematicBoundsContext = DEFAULT_OUTDOOR_CTX,
   ): ActiveCinematicCounter {
     const spec = this.pickSpec(enemyType, isExecution, forceVariant);
     const dx = enemyX - playerX;
     const dz = enemyZ - playerZ;
     const dist = Math.hypot(dx, dz) || 1;
-    const dirX = dx / dist;
-    const dirZ = dz / dist;
+    let dirX = dx / dist;
+    let dirZ = dz / dist;
 
     // Anchor around the midpoint, slightly biased toward the enemy so Goopy steps cleanly into range
     let midX = playerX * 0.44 + enemyX * 0.56;
     let midZ = playerZ * 0.44 + enemyZ * 0.56;
-    const maxMidR = CONFIG.arena.radius - spec.pairDist * 0.5 - 0.9;
-    const midR = Math.hypot(midX, midZ);
-    if (midR > maxMidR && midR > 0.001) {
-      midX = (midX / midR) * maxMidR;
-      midZ = (midZ / midR) * maxMidR;
-    }
     const half = spec.pairDist * 0.5;
 
-    const targetPlayerX = midX - dirX * half;
-    const targetPlayerZ = midZ - dirZ * half;
-    const targetEnemyX = midX + dirX * half;
-    const targetEnemyZ = midZ + dirZ * half;
+    if (roomCtx.isOutdoor) {
+      const maxMidR = CONFIG.arena.radius - half - 0.9;
+      const midR = Math.hypot(midX, midZ);
+      if (midR > maxMidR && midR > 0.001) {
+        midX = (midX / midR) * maxMidR;
+        midZ = (midZ / midR) * maxMidR;
+      }
+    } else {
+      const b = roomCtx.bounds;
+      const roomW = b.maxX - b.minX;
+      const roomD = b.maxZ - b.minZ;
+      const padX = Math.min(half + 0.85, roomW * 0.42);
+      const padZ = Math.min(half + 0.85, roomD * 0.42);
+      midX = THREE.MathUtils.clamp(midX, b.minX + padX, b.maxX - padX);
+      midZ = THREE.MathUtils.clamp(midZ, b.minZ + padZ, b.maxZ - padZ);
+    }
 
+    const pTarget = { x: midX - dirX * half, z: midZ - dirZ * half };
+    const eTarget = { x: midX + dirX * half, z: midZ + dirZ * half };
+
+    if (!roomCtx.isOutdoor) {
+      const b = roomCtx.bounds;
+      const wallPad = 0.72;
+      pTarget.x = THREE.MathUtils.clamp(pTarget.x, b.minX + wallPad, b.maxX - wallPad);
+      pTarget.z = THREE.MathUtils.clamp(pTarget.z, b.minZ + wallPad, b.maxZ - wallPad);
+      eTarget.x = THREE.MathUtils.clamp(eTarget.x, b.minX + wallPad, b.maxX - wallPad);
+      eTarget.z = THREE.MathUtils.clamp(eTarget.z, b.minZ + wallPad, b.maxZ - wallPad);
+    }
+
+    if (roomCtx.resolveCollision) {
+      roomCtx.resolveCollision(pTarget, CONFIG.player.radius);
+      roomCtx.resolveCollision(eTarget, 0.62);
+      if (!roomCtx.isOutdoor) {
+        const b = roomCtx.bounds;
+        const wallPad = 0.68;
+        pTarget.x = THREE.MathUtils.clamp(pTarget.x, b.minX + wallPad, b.maxX - wallPad);
+        pTarget.z = THREE.MathUtils.clamp(pTarget.z, b.minZ + wallPad, b.maxZ - wallPad);
+        eTarget.x = THREE.MathUtils.clamp(eTarget.x, b.minX + wallPad, b.maxX - wallPad);
+        eTarget.z = THREE.MathUtils.clamp(eTarget.z, b.minZ + wallPad, b.maxZ - wallPad);
+      }
+    }
+
+    // Recompute clean facing axis from collision-safe target positions
+    const fdx = eTarget.x - pTarget.x;
+    const fdz = eTarget.z - pTarget.z;
+    const fDist = Math.hypot(fdx, fdz);
+    if (fDist > 0.05) {
+      dirX = fdx / fDist;
+      dirZ = fdz / fDist;
+    }
+
+    const finalMidX = (pTarget.x + eTarget.x) * 0.5;
+    const finalMidZ = (pTarget.z + eTarget.z) * 0.5;
     const playerRot = Math.atan2(dirX, dirZ);
     const enemyRot = Math.atan2(-dirX, -dirZ);
 
-    // Pick whichever perpendicular side avoids obstacles and platform edge
+    // Pick whichever perpendicular side avoids walls, props and platform edge
     const probeDist =
       enemyType === 'heavy' ? 5.45 : enemyType === 'trickster' ? 4.65 : CONFIG.cinematicCounter.cameraDistance;
-    const rightScore = this.scoreCameraSide(midX, midZ, -dirZ, dirX, probeDist);
-    const leftScore = this.scoreCameraSide(midX, midZ, dirZ, -dirX, probeDist);
+    const rightScore = this.scoreCameraSide(finalMidX, finalMidZ, -dirZ, dirX, probeDist, roomCtx);
+    const leftScore = this.scoreCameraSide(finalMidX, finalMidZ, dirZ, -dirX, probeDist, roomCtx);
     const sideSign = rightScore >= leftScore ? 1 : -1;
 
     this.active = {
@@ -446,16 +530,17 @@ export class CinematicCounterManager {
       startPlayerZ: playerZ,
       startEnemyX: enemyX,
       startEnemyZ: enemyZ,
-      targetPlayerX,
-      targetPlayerZ,
-      targetEnemyX,
-      targetEnemyZ,
+      targetPlayerX: pTarget.x,
+      targetPlayerZ: pTarget.z,
+      targetEnemyX: eTarget.x,
+      targetEnemyZ: eTarget.z,
       playerRot,
       enemyRot,
       dirX,
       dirZ,
       sideSign,
       contactPunch: 0,
+      roomCtx,
       buffered: { attack: false, parry: false, dodge: false },
     };
     return this.active;
@@ -595,9 +680,26 @@ export class CinematicCounterManager {
     const sideX = perpX * cosA - act.dirX * sinA;
     const sideZ = perpZ * cosA - act.dirZ * sinA;
 
-    const camX = midX + sideX * dist;
-    const camZ = midZ + sideZ * dist;
-    const finalCamY = camY - (act.contactPunch + finalPush) * 0.14;
+    let camX = midX + sideX * dist;
+    let camZ = midZ + sideZ * dist;
+    let finalCamY = camY - (act.contactPunch + finalPush) * 0.14;
+
+    if (!act.roomCtx.isOutdoor) {
+      const b = act.roomCtx.bounds;
+      const wallMargin = 0.65;
+      camX = THREE.MathUtils.clamp(camX, b.minX + wallMargin, b.maxX - wallMargin);
+      // Never go behind solid North wall; South wall (+Z) cuts away cleanly so allow slight overhang
+      camZ = THREE.MathUtils.clamp(camZ, b.minZ + wallMargin, b.maxZ + 3.2);
+
+      // If wall clamping squeezed the camera too close to the fighters, elevate to a clean higher 3/4 angle
+      const clampedDist = Math.hypot(camX - midX, camZ - midZ);
+      const minComfortDist = Math.min(dist, 3.1);
+      if (clampedDist < minComfortDist) {
+        const squeeze01 = 1 - clampedDist / minComfortDist;
+        finalCamY += squeeze01 * 1.45;
+        camZ = Math.min(b.maxZ + 3.2, camZ + squeeze01 * 1.35);
+      }
+    }
 
     return {
       blend,
