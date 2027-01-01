@@ -23,6 +23,10 @@ import { CinematicCounterManager, type BufferedPostInput, type CinematicBoundsCo
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
+import { CaptiveNpc } from './npc/CaptiveNpc';
+import { DialogueUI } from './ui/Dialogue';
+import { ENGINE_BAY_CAPTIVE_REPEAT_SCENE, ENGINE_BAY_CAPTIVE_SCENE, SPEAKERS } from './story/dialogues/engineBayCaptive';
+import { storyState } from './story/StoryState';
 
 interface EnemySlot {
   id: number;
@@ -61,6 +65,9 @@ export class Game {
   private mode: GameModeId = 'mission';
   private waves: WavesMode;
   private wavesBestBadgeEl = document.getElementById('waves-best-badge');
+  private captiveNpc: CaptiveNpc;
+  private dialogueUI: DialogueUI;
+  private dialogueCamBlend = 0;
   private lastDeathWasRingOut = false;
   private playerDeathSequenceTimer = 0;
   private enemyFistPos = new THREE.Vector3();
@@ -161,6 +168,32 @@ export class Game {
     });
 
     this.ship = new ShipInterior(this.scene);
+    this.captiveNpc = new CaptiveNpc(this.scene);
+    this.dialogueUI = new DialogueUI({
+      onPlayUiTap: () => this.audio.playUiTap(),
+      onNpcMood: (mood) => this.captiveNpc.setMood(mood),
+      onClose: () => this.handleDialogueClosed(),
+    });
+    this.dialogueUI.setInteractHandler(() => this.tryInteractWithNpc());
+    this.dialogueUI.setPanSkipHandler(() => this.captiveNpc.skipIntroPan());
+    window.addEventListener('keydown', (e) => {
+      if (this.mission.screen !== 'playing') return;
+      if (this.captiveNpc.canSkipPan()) {
+        e.preventDefault();
+        this.captiveNpc.skipIntroPan();
+        return;
+      }
+      if (this.dialogueUI.isActive()) {
+        if (this.dialogueUI.handleKeyDown(e.code)) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.code === 'KeyE' && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z)) {
+        e.preventDefault();
+        this.tryInteractWithNpc();
+      }
+    });
     setLevelCollisionResolver((pos, radius) => {
       resolveShipCollision(pos, radius, (doorId) => this.ship.doors.isBlocking(doorId));
     });
@@ -283,6 +316,19 @@ export class Game {
       start: () => this.startMission(),
       warpToRoom: (idx: number) => this.startMissionAtRoom(idx),
       clearCurrentRoom: () => this.debugClearCurrentRoom(),
+      getNpcState: () => ({
+        state: this.captiveNpc.state,
+        loaded: this.captiveNpc.loaded,
+        panActive: this.captiveNpc.isPanActive(),
+        panElapsed: this.captiveNpc.getPanElapsed(),
+        dialogueActive: this.dialogueUI.isActive(),
+        inRange: this.captiveNpc.isPlayerInRange(this.player.x, this.player.z),
+        x: this.captiveNpc.x,
+        z: this.captiveNpc.z,
+      }),
+      interactNpc: () => this.tryInteractWithNpc(),
+      skipPan: () => this.captiveNpc.skipIntroPan(),
+      getStoryState: () => storyState.snapshot(),
       getCombatLog: () => this.combatLog.slice(),
       clearCombatLog: () => { this.combatLog.length = 0; },
       setPlayerHp: (hp: number) => { this.player.hp = hp; },
@@ -428,6 +474,19 @@ export class Game {
   }
 
   private handleCanvasTap(clientX: number, clientY: number, isTouch: boolean): void {
+    if (this.captiveNpc.canSkipPan()) {
+      this.captiveNpc.skipIntroPan();
+      return;
+    }
+    if (this.dialogueUI.isActive()) return;
+
+    this.ndc.x = (clientX / window.innerWidth) * 2 - 1;
+    this.ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+    if (!this.player.isDead() && this.captiveNpc.hitTestScreenPoint(this.ndc.x, this.ndc.y, this.camera)) {
+      this.tryInteractWithNpc();
+      return;
+    }
+
     const living = this.getLivingEnemies();
     if (living.length === 0 || this.player.isDead()) return;
 
@@ -615,6 +674,8 @@ export class Game {
   public startMission(): void {
     this.flashFade();
     this.resetRuntimeVisualState();
+    this.dialogueUI.close();
+    this.captiveNpc.resetForNewMission();
     this.kills = 0;
     this.perfectParries = 0;
     const startRoom = this.mission.startNewMission();
@@ -628,6 +689,8 @@ export class Game {
   public startMissionAtRoom(roomIndex: number): void {
     const idx = Math.max(0, Math.min(SHIP_ROOMS.length - 1, roomIndex));
     this.resetRuntimeVisualState();
+    this.dialogueUI.close();
+    this.captiveNpc.resetForNewMission();
     this.kills = 0;
     this.perfectParries = 0;
     this.mission.startNewMission();
@@ -731,6 +794,10 @@ export class Game {
       ? 'FINAL STAND · OUTER HULL'
       : 'ROOM ' + room.id + '/' + SHIP_ROOMS.length + ' · ' + room.name;
     this.showCallout(label, room.isOutdoor ? '#fde047' : '#38bdf8', true);
+
+    if (room.index === this.captiveNpc.roomIndex) {
+      this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
+    }
   }
 
   private handleClearRoom(room: RoomDef, isFinal: boolean): void {
@@ -744,11 +811,31 @@ export class Game {
     this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + heal);
     this.effects.spawnSparks(this.player.x, 1.1, this.player.z, 0x34ff88, 14, 2, 6, 0.8);
     const isAirlock = room.exitDoorId === 'door_airlock';
+    if (room.index === this.captiveNpc.roomIndex) {
+      this.captiveNpc.onRoom3Cleared();
+    }
     this.showCallout(
       isAirlock ? 'AIRLOCK OPEN — HEAD OUTSIDE!' : 'DOOR UNLOCKED · +35 HP',
       isAirlock ? '#38f5ff' : '#4ade80',
       true,
     );
+  }
+
+  private tryInteractWithNpc(): void {
+    if (this.mission.screen !== 'playing' || this.dialogueUI.isActive() || this.captiveNpc.isPanActive()) return;
+    if (!this.captiveNpc.canInteract()) return;
+    const isFirstTalk = this.captiveNpc.state === 'ready';
+    this.player.rotation = Math.atan2(this.captiveNpc.x - this.player.x, this.captiveNpc.z - this.player.z);
+    this.captiveNpc.startDialogue(this.player.x, this.player.z);
+    this.touchControlsEl.classList.add('hidden');
+    this.dialogueUI.open(isFirstTalk ? ENGINE_BAY_CAPTIVE_SCENE : ENGINE_BAY_CAPTIVE_REPEAT_SCENE, SPEAKERS);
+  }
+
+  private handleDialogueClosed(): void {
+    this.captiveNpc.endDialogue();
+    if (this.mission.screen === 'playing') {
+      this.touchControlsEl.classList.remove('hidden');
+    }
   }
 
   private restart(): void {
@@ -804,6 +891,9 @@ export class Game {
         this.waves.update(rawDt, this.gameTime, this.player, this.camera.position);
       }
       this.gameTime += rawDt;
+      this.dialogueUI.setPanOverlayVisible(false);
+      this.dialogueUI.setInteractPromptVisible(false, false);
+      this.captiveNpc.update(rawDt, this.player.x, this.player.z, this.camera);
       this.playerRig.update(this.player.getVisualState(false), rawDt);
       for (const slot of this.enemies) {
         slot.rig.update(slot.ai.getVisualState(false), rawDt);
@@ -811,6 +901,32 @@ export class Game {
       this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
       this.updateCamera(rawDt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    this.captiveNpc.update(rawDt, this.player.x, this.player.z, this.camera);
+    this.dialogueUI.update(rawDt);
+    const panActive = this.captiveNpc.isPanActive();
+    const dlgActive = this.dialogueUI.isActive();
+    this.dialogueUI.setPanOverlayVisible(panActive);
+    this.controlsHintEl.classList.toggle('hidden', panActive || dlgActive);
+    this.dialogueUI.setInteractPromptVisible(
+      !panActive && !dlgActive && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z),
+      document.body.classList.contains('touch-device'),
+    );
+
+    if (panActive || dlgActive) {
+      this.gameTime += rawDt;
+      this.input.sampleFrame(); // drain buffered combat inputs while locked
+      this.playerRig.update(this.player.getVisualState(false), rawDt);
+      for (const slot of this.enemies) {
+        slot.rig.update(slot.ai.getVisualState(false), rawDt);
+      }
+      this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
+      this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
+      this.updateCamera(rawDt);
+      this.updateHUD();
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1817,6 +1933,40 @@ export class Game {
       lookY = THREE.MathUtils.lerp(lookY, cinCam.lookY, b);
       lookZ = THREE.MathUtils.lerp(lookZ, cinCam.lookZ, b);
       targetFov = THREE.MathUtils.lerp(CONFIG.camera.fov, cinCam.fov, b);
+    }
+
+    const panPose = this.captiveNpc.getIntroPanCamera(
+      new THREE.Vector3(camX, camY, camZ),
+      new THREE.Vector3(lookX, lookY, lookZ),
+      CONFIG.camera.fov,
+    );
+    if (panPose) {
+      camX = panPose.position.x;
+      camY = panPose.position.y;
+      camZ = panPose.position.z;
+      lookX = panPose.lookAt.x;
+      lookY = panPose.lookAt.y;
+      lookZ = panPose.lookAt.z;
+      targetFov = panPose.fov;
+    } else {
+      const targetDlgBlend = this.dialogueUI.isActive() ? 1 : 0;
+      this.dialogueCamBlend += (targetDlgBlend - this.dialogueCamBlend) * (1 - Math.exp(-7.5 * rawDt));
+      if (this.dialogueCamBlend > 0.002) {
+        const dlgPose = this.captiveNpc.getDialogueCamera(
+          this.player.x,
+          this.player.z,
+          SHIP_ROOMS[this.captiveNpc.roomIndex],
+          CONFIG.camera.fov,
+        );
+        const b = this.dialogueCamBlend;
+        camX = THREE.MathUtils.lerp(camX, dlgPose.position.x, b);
+        camY = THREE.MathUtils.lerp(camY, dlgPose.position.y, b);
+        camZ = THREE.MathUtils.lerp(camZ, dlgPose.position.z, b);
+        lookX = THREE.MathUtils.lerp(lookX, dlgPose.lookAt.x, b);
+        lookY = THREE.MathUtils.lerp(lookY, dlgPose.lookAt.y, b);
+        lookZ = THREE.MathUtils.lerp(lookZ, dlgPose.lookAt.z, b);
+        targetFov = THREE.MathUtils.lerp(targetFov, dlgPose.fov, b);
+      }
     }
 
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
