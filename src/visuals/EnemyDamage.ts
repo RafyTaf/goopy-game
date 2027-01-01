@@ -609,14 +609,8 @@ export class EnemyDamageVisual {
     if (isDead) {
       this.deathTimer += dt;
       const flash = this.deathTimer < 0.14 ? 1 - this.deathTimer / 0.14 : 0;
-      let scale = 1;
-      if (this.deathTimer > 0.95) {
-        const t = Math.min(1, (this.deathTimer - 0.95) / 0.3);
-        scale = t < 0.35 ? 1 + 0.18 * (t / 0.35) : Math.max(0.0001, 1.18 * (1 - (t - 0.35) / 0.65));
-        if (t >= 1) scale = 0.0001;
-      }
       this.hideFx();
-      return { scale, flash };
+      return { scale: 1, flash };
     }
 
     this.applyPosture(state);
@@ -853,7 +847,7 @@ export class EnemyDamageVisual {
   }
 
   public isGone(): boolean {
-    return this.dead && this.deathTimer > 1.25;
+    return false;
   }
 
   /** Slower idle at critical HP, and slower recovery animations (hitstun / attack recovery). */

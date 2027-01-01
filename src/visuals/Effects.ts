@@ -11,6 +11,15 @@ interface Particle {
   gravity: number;
   spin: number;
   isDust?: boolean;
+  isBlood?: boolean;
+  splatOnLand?: boolean;
+}
+
+interface BloodPool {
+  mesh: THREE.Mesh;
+  radius: number;
+  maxRadius: number;
+  growSpeed: number;
 }
 
 interface ExpandingRing {
@@ -53,9 +62,14 @@ export class EffectsManager {
   private rings: ExpandingRing[] = [];
   private streaks: PunchStreak[] = [];
   private telegraphs = new Map<string, GroundTelegraph>();
+  private bloodSplats: THREE.Mesh[] = [];
+  private bloodPools: BloodPool[] = [];
   private suppressFlatEffects = false;
 
   private sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
+  private bloodDropGeo = new THREE.SphereGeometry(0.085, 7, 6);
+  private bloodSplatGeo = this.createBloodSplatGeo();
+  private bloodPoolGeo = new THREE.CircleGeometry(1.0, 24);
   private starGeo = createStarGeo();
   private dustGeo = new THREE.SphereGeometry(0.24, 10, 8);
   private ringGeo = new THREE.RingGeometry(0.78, 1.0, 28);
@@ -65,6 +79,156 @@ export class EffectsManager {
   private flashGeo = new THREE.SphereGeometry(0.32, 12, 10);
   private streakGeo = new THREE.RingGeometry(0.95, 1.62, 20, 1, -Math.PI * 0.44, Math.PI * 0.88);
   private trailGeo = new THREE.PlaneGeometry(1, 1);
+
+  private createBloodSplatGeo(): THREE.BufferGeometry {
+    const shape = new THREE.Shape();
+    const lobes = 9;
+    for (let i = 0; i <= lobes * 4; i++) {
+      const a = (i / (lobes * 4)) * Math.PI * 2;
+      const r = 0.72 + Math.sin(a * lobes) * 0.22 + Math.cos(a * 4) * 0.12;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    }
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+  }
+
+  public clearBloodDecals(): void {
+    for (const m of this.bloodSplats) {
+      this.scene.remove(m);
+      (m.material as THREE.Material).dispose();
+    }
+    this.bloodSplats = [];
+    for (const p of this.bloodPools) {
+      this.scene.remove(p.mesh);
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    this.bloodPools = [];
+  }
+
+  public spawnFloorBloodSplat(x: number, z: number, scale = 0.42): void {
+    const maxSplats = 140;
+    if (this.bloodSplats.length >= maxSplats) {
+      const oldest = this.bloodSplats.shift()!;
+      this.scene.remove(oldest);
+      (oldest.material as THREE.Material).dispose();
+    }
+    const colors = [0x991b1b, 0xb91c1c, 0x7f1d1d, 0xdc2626];
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const mesh = new THREE.Mesh(this.bloodSplatGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+    const sx = scale * (0.75 + Math.random() * 0.55);
+    const sz = scale * (0.75 + Math.random() * 0.55);
+    mesh.scale.set(sx, sz, 1);
+    mesh.position.set(x, 0.024 + (this.bloodSplats.length % 7) * 0.0005, z);
+    this.scene.add(mesh);
+    this.bloodSplats.push(mesh);
+  }
+
+  public spawnBloodPool(x: number, z: number, maxRadius = 1.25): void {
+    const maxPools = 28;
+    if (this.bloodPools.length >= maxPools) {
+      const oldest = this.bloodPools.shift()!;
+      this.scene.remove(oldest.mesh);
+      (oldest.mesh.material as THREE.Material).dispose();
+    }
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x6b0f14,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const mesh = new THREE.Mesh(this.bloodPoolGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+    mesh.scale.set(0.18, 0.14, 1);
+    mesh.position.set(x, 0.021 + (this.bloodPools.length % 5) * 0.0004, z);
+    this.scene.add(mesh);
+    this.bloodPools.push({
+      mesh,
+      radius: 0.18,
+      maxRadius,
+      growSpeed: maxRadius * 0.55,
+    });
+  }
+
+  public spawnBloodSpurt(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    intensity: 'light' | 'heavy' | 'brutal' | 'fountain' = 'light',
+  ): void {
+    const count =
+      intensity === 'fountain' ? 28 :
+      intensity === 'brutal' ? 20 :
+      intensity === 'heavy' ? 14 : 8;
+    const speedBase =
+      intensity === 'fountain' ? 5.2 :
+      intensity === 'brutal' ? 6.8 :
+      intensity === 'heavy' ? 5.6 : 4.0;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const dx = dirX / len;
+    const dz = dirZ / len;
+    const palette = [0xdc2626, 0xb91c1c, 0x991b1b, 0xef4444];
+
+    for (let i = 0; i < count; i++) {
+      const spread = intensity === 'fountain' ? Math.PI * 2 : 1.05;
+      const baseAngle = Math.atan2(dx, dz);
+      const angle = baseAngle + (Math.random() - 0.5) * spread;
+      const spd = speedBase * (0.45 + Math.random() * 0.85);
+      const mat = new THREE.MeshBasicMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0.96,
+      });
+      const mesh = new THREE.Mesh(this.bloodDropGeo, mat);
+      const startScale = (intensity === 'brutal' || intensity === 'fountain' ? 1.15 : 0.85) * (0.65 + Math.random() * 0.75);
+      mesh.scale.set(startScale * 0.75, startScale * 1.45, startScale * 0.75);
+      mesh.position.set(
+        x + (Math.random() - 0.5) * 0.25,
+        y + (Math.random() - 0.5) * 0.25,
+        z + (Math.random() - 0.5) * 0.25,
+      );
+      this.scene.add(mesh);
+      const life = 0.34 + Math.random() * 0.28;
+      this.particles.push({
+        mesh,
+        vx: Math.sin(angle) * spd,
+        vy: (intensity === 'fountain' ? 4.8 : 2.2) + Math.random() * (intensity === 'fountain' ? 4.2 : 3.4),
+        vz: Math.cos(angle) * spd,
+        life,
+        maxLife: life,
+        startScale,
+        gravity: 16.5,
+        spin: (Math.random() - 0.5) * 14,
+        isBlood: true,
+        splatOnLand: i < (intensity === 'light' ? 2 : intensity === 'heavy' ? 4 : 6),
+      });
+    }
+  }
+
+  public spawnWallSlamImpact(x: number, y: number, z: number, nx: number, nz: number): void {
+    this.spawnDustPuff(x, z, 8, 0.52);
+    this.spawnSparks(x, y, z, 0xfde047, 12, 3.5, 8.5, 1.0);
+    this.spawnBloodSpurt(x, y, z, nx, nz, 'heavy');
+    this.spawnFloorBloodSplat(x + nx * 0.35, z + nz * 0.35, 0.58);
+    this.spawnImpactRing(x, 0.14, z, 0xfb923c, 0.35, 2.3, 0.24, false);
+  }
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -476,7 +640,17 @@ export class EffectsManager {
       }
       p.vy -= p.gravity * dt;
       p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.06, p.mesh.position.y + p.vy * dt);
+      const nextY = p.mesh.position.y + p.vy * dt;
+      if (p.isBlood && nextY <= 0.05) {
+        if (p.splatOnLand) {
+          this.spawnFloorBloodSplat(p.mesh.position.x, p.mesh.position.z, 0.22 + Math.random() * 0.26);
+        }
+        this.scene.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.mesh.position.y = Math.max(0.06, nextY);
       p.mesh.position.z += p.vz * dt;
       p.mesh.rotation.z += p.spin * dt;
       p.mesh.rotation.y += p.spin * 0.6 * dt;
@@ -523,6 +697,13 @@ export class EffectsManager {
       const t = s.life / s.maxLife;
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = t * 0.9;
       s.mesh.scale.multiplyScalar(1 + dt * 2.8);
+    }
+
+    for (const pool of this.bloodPools) {
+      if (pool.radius < pool.maxRadius) {
+        pool.radius = Math.min(pool.maxRadius, pool.radius + pool.growSpeed * dt);
+        pool.mesh.scale.set(pool.radius, pool.radius * 0.86, 1);
+      }
     }
   }
 }

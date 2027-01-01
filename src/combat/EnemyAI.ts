@@ -20,6 +20,8 @@ export interface EnemyEvents {
   onWindupStart?: (step: EnemyAttackStep, isFirstSwing: boolean, pos: Vec2) => void;
   onSwingActive?: (step: EnemyAttackStep, pos: Vec2, rot: number) => void;
   onDeath?: (pos: Vec2) => void;
+  onWallBounce?: (pos: Vec2, normal: Vec2, speed: number, y: number) => void;
+  onFloorSlam?: (pos: Vec2, speed: number) => void;
 }
 
 export class EnemyAI {
@@ -60,8 +62,20 @@ export class EnemyAI {
   public isCounterVulnerable = false;
   private respawnTimer = 0;
   private spawnAnimTimer = 0;
-  private kbVx = 0;
-  private kbVz = 0;
+  public kbVx = 0;
+  public kbVz = 0;
+  public y = 0;
+  public vy = 0;
+  public tumbleX = 0;
+  public tumbleZ = 0;
+  private tumbleVx = 0;
+  private tumbleVz = 0;
+  public isAirborne = false;
+  public wallBounceCount = 0;
+  public corpseAge = 0;
+  public corpseFade = 1;
+  public bloodPoolSpawned = false;
+  public decapitated = false;
 
   constructor(archetypeId: EnemyTypeId = 'brute') {
     this.archetypeId = archetypeId;
@@ -77,6 +91,18 @@ export class EnemyAI {
     this.vz = 0;
     this.kbVx = 0;
     this.kbVz = 0;
+    this.y = 0;
+    this.vy = 0;
+    this.tumbleX = 0;
+    this.tumbleZ = 0;
+    this.tumbleVx = 0;
+    this.tumbleVz = 0;
+    this.isAirborne = false;
+    this.wallBounceCount = 0;
+    this.corpseAge = 0;
+    this.corpseFade = 1;
+    this.bloodPoolSpawned = false;
+    this.decapitated = false;
     this.rotation = Math.atan2(faceTarget.x - this.x, faceTarget.z - this.z);
     this.hp = this.spec.maxHp;
     this.guard = 0;
@@ -153,6 +179,19 @@ export class EnemyAI {
     this.enterState('dead', this.spec.respawnDelay);
     this.respawnTimer = this.spec.respawnDelay;
     events.onDeath?.({ x: this.x, z: this.z });
+  }
+
+  /** Launch enemy with 3D rigid-body knockback velocity (supports wall bounce & tumble!). */
+  public launchPhysics(vx: number, vy: number, vz: number, spin = 7.5): void {
+    this.kbVx = vx;
+    this.kbVz = vz;
+    this.vy = Math.max(this.vy, vy);
+    if (vy > 0.5) {
+      this.isAirborne = true;
+      const spd = Math.hypot(vx, vz) || 1;
+      this.tumbleVx = (vz / spd) * spin * (0.7 + Math.random() * 0.5);
+      this.tumbleVz = -(vx / spd) * spin * (0.7 + Math.random() * 0.5);
+    }
   }
 
   public readyToRespawn(): boolean {
@@ -303,8 +342,13 @@ export class EnemyAI {
     // 3. Clean unblocked hit!
     this.hp = Math.max(0, this.hp - damage);
     this.guard = Math.min(this.spec.maxGuard, this.guard + guardDamage);
-    this.kbVx = knockbackDir.x * knockbackStrength * kbScale;
-    this.kbVz = knockbackDir.z * knockbackStrength * kbScale;
+    const launchSpeed = knockbackStrength * kbScale;
+    this.kbVx = knockbackDir.x * launchSpeed;
+    this.kbVz = knockbackDir.z * launchSpeed;
+    if (strength === 'heavy' || strength === 'counter' || (strength === 'finisher' && launchSpeed >= 8.5)) {
+      const upVel = strength === 'heavy' ? 4.4 : strength === 'counter' ? 4.0 : 2.9;
+      this.launchPhysics(this.kbVx, upVel * Math.min(1.25, Math.max(0.65, kbScale)), this.kbVz, strength === 'heavy' ? 9.0 : 6.2);
+    }
     this.isCounterVulnerable = false;
 
     if (this.hp <= 0) {
@@ -343,8 +387,13 @@ export class EnemyAI {
     this.isCounterVulnerable = false;
     this.activePattern = null;
     this.currentStep = null;
-    this.kbVx = knockbackDir.x * knockbackStrength * kbScale;
-    this.kbVz = knockbackDir.z * knockbackStrength * kbScale;
+    const launchSpeed = Math.max(knockbackStrength, 8.2) * kbScale;
+    this.launchPhysics(
+      knockbackDir.x * launchSpeed,
+      Math.min(5.8, Math.max(2.6, launchSpeed * 0.36)),
+      knockbackDir.z * launchSpeed,
+      8.5,
+    );
     this.enterState('dead', this.spec.respawnDelay);
     this.respawnTimer = this.spec.respawnDelay;
     events.onDeath?.({ x: this.x, z: this.z });
@@ -412,15 +461,15 @@ export class EnemyAI {
       this.guard = Math.max(0, this.guard - this.spec.guardRegenPerSec * dt);
     }
 
-    this.kbVx *= Math.exp(-6.5 * dt);
-    this.kbVz *= Math.exp(-6.5 * dt);
+    const dragRate = this.isAirborne ? 1.55 : 6.8;
+    this.kbVx *= Math.exp(-dragRate * dt);
+    this.kbVz *= Math.exp(-dragRate * dt);
 
     if (this.state === 'dead') {
       this.stateTimer += dt;
+      this.corpseAge += dt;
       this.respawnTimer -= dt;
-      this.x += this.kbVx * dt;
-      this.z += this.kbVz * dt;
-      resolveArenaCollision(this, this.spec.radius);
+      this.stepBodyPhysics(dt, 0, 0, events);
       return;
     }
 
@@ -649,9 +698,93 @@ export class EnemyAI {
       }
     }
 
-    this.x += (this.vx + this.kbVx) * dt;
-    this.z += (this.vz + this.kbVz) * dt;
+    this.stepBodyPhysics(dt, this.vx, this.vz, events);
+  }
+
+  private stepBodyPhysics(dt: number, moveVx: number, moveVz: number, events: EnemyEvents): void {
+    const totalVx = moveVx + this.kbVx;
+    const totalVz = moveVz + this.kbVz;
+    const expectedX = this.x + totalVx * dt;
+    const expectedZ = this.z + totalVz * dt;
+    this.x = expectedX;
+    this.z = expectedZ;
+
     resolveArenaCollision(this, this.spec.radius);
+
+    // Detect wall / pillar / prop / closed-door collision and reflect fast knockback!
+    const pushX = this.x - expectedX;
+    const pushZ = this.z - expectedZ;
+    const pushLen = Math.hypot(pushX, pushZ);
+    if (pushLen > 0.012) {
+      const nx = pushX / pushLen;
+      const nz = pushZ / pushLen;
+      const vDotN = this.kbVx * nx + this.kbVz * nz;
+      if (vDotN < -3.0) {
+        const impactSpeed = -vDotN;
+        const restitution = 0.56;
+        this.kbVx -= (1 + restitution) * vDotN * nx;
+        this.kbVz -= (1 + restitution) * vDotN * nz;
+        this.kbVx *= 0.88;
+        this.kbVz *= 0.88;
+        this.vy = Math.max(this.vy, Math.min(4.6, 1.8 + impactSpeed * 0.22));
+        this.isAirborne = true;
+        this.tumbleVx = -nz * 8.5;
+        this.tumbleVz = nx * 8.5;
+        this.wallBounceCount++;
+
+        if (this.state !== 'dead' && impactSpeed >= 4.2) {
+          const wallDmg = Math.round(Math.min(18, impactSpeed * 1.1));
+          this.hp = Math.max(0, this.hp - wallDmg);
+          if (this.hp <= 0) {
+            this.hp = 0;
+            this.isCounterVulnerable = false;
+            this.activePattern = null;
+            this.currentStep = null;
+            this.enterState('dead', this.spec.respawnDelay);
+            this.respawnTimer = this.spec.respawnDelay;
+            events.onDeath?.({ x: this.x, z: this.z });
+          } else {
+            this.enterState('stagger', Math.max(this.stateDuration - this.stateTimer, 0.55));
+          }
+        }
+        events.onWallBounce?.({ x: this.x, z: this.z }, { x: nx, z: nz }, impactSpeed, Math.max(0.55, this.y + 0.65));
+      } else if (vDotN < 0) {
+        this.kbVx -= vDotN * nx;
+        this.kbVz -= vDotN * nz;
+      }
+    }
+
+    if (this.isAirborne || this.y > 0 || this.vy !== 0) {
+      this.vy -= 18.5 * dt;
+      this.y += this.vy * dt;
+      this.tumbleX += this.tumbleVx * dt;
+      this.tumbleZ += this.tumbleVz * dt;
+      if (this.y <= 0) {
+        this.y = 0;
+        if (this.vy < -3.0) {
+          const impactVy = -this.vy;
+          this.vy = impactVy * 0.30;
+          this.kbVx *= 0.62;
+          this.kbVz *= 0.62;
+          this.tumbleVx *= 0.55;
+          this.tumbleVz *= 0.55;
+          events.onFloorSlam?.({ x: this.x, z: this.z }, impactVy);
+        } else {
+          this.vy = 0;
+          this.isAirborne = false;
+          this.tumbleVx = 0;
+          this.tumbleVz = 0;
+        }
+      }
+    }
+
+    if (!this.isAirborne) {
+      const settle = Math.exp(-10 * dt);
+      this.tumbleX *= settle;
+      this.tumbleZ *= settle;
+      if (Math.abs(this.tumbleX) < 0.01) this.tumbleX = 0;
+      if (Math.abs(this.tumbleZ) < 0.01) this.tumbleZ = 0;
+    }
   }
 
   private startRandomPattern(events: EnemyEvents, distToPlayer = 3.0): void {
@@ -719,6 +852,11 @@ export class EnemyAI {
       isLockedOn,
       isHyperArmored: this.hasHyperArmor(),
       spawnScale,
+      y: this.y,
+      tumbleX: this.tumbleX,
+      tumbleZ: this.tumbleZ,
+      corpseFade: this.corpseFade,
+      decapitated: this.decapitated,
     };
   }
 }

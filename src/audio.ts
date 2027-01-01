@@ -506,6 +506,30 @@ export class CombatAudio {
     this.procEnemySpawn();
   }
 
+  /** Synthesized crystalline pickup chime for mission collectibles (no ElevenLabs credits). */
+  public playCollectible(kind: 'star_shard' | 'goop_core' = 'star_shard'): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.muted || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    const notes = kind === 'goop_core' ? [587.33, 880, 1174.66, 1567.98] : [783.99, 1174.66, 1567.98];
+    notes.forEach((freq, idx) => {
+      const t = now + idx * (kind === 'goop_core' ? 0.055 : 0.045);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t + 0.18);
+      const peak = (kind === 'goop_core' ? 0.2 : 0.15) * (1 - idx * 0.12);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'goop_core' ? 0.34 : 0.22));
+      osc.connect(gain);
+      gain.connect(this.sfxBus!);
+      osc.start(t);
+      osc.stop(t + 0.38);
+    });
+  }
+
   // ==========================================================================
   // Music manager
   // ==========================================================================
@@ -958,4 +982,110 @@ export class CombatAudio {
     pop.start(now + 0.2);
     pop.stop(now + 0.36);
   }
+  public playWallThud(intensity = 1): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = this.sfxBus ?? ctx.destination;
+    const vol = Math.min(1.2, Math.max(0.4, intensity));
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.48 * vol, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(g).connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.22);
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.32 * vol, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(bp).connect(ng).connect(dest);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  public playBoneCrack(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = this.sfxBus ?? ctx.destination;
+
+    for (const offset of [0, 0.028]) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(offset === 0 ? 1850 : 2400, now + offset);
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(0.55, now + offset + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      src.connect(bp).connect(g).connect(dest);
+      src.start(now + offset);
+      src.stop(now + offset + 0.06);
+
+      const crunch = ctx.createOscillator();
+      crunch.type = 'sawtooth';
+      crunch.frequency.setValueAtTime(offset === 0 ? 320 : 240, now + offset);
+      crunch.frequency.exponentialRampToValueAtTime(85, now + offset + 0.05);
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.22, now + offset);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      crunch.connect(cg).connect(dest);
+      crunch.start(now + offset);
+      crunch.stop(now + offset + 0.06);
+    }
+  }
+
+  public playBloodBurst(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = this.sfxBus ?? ctx.destination;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.30, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    src.connect(bp).connect(g).connect(dest);
+    src.start(now);
+    src.stop(now + 0.17);
+  }
+
+  public playHeavyCharge(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dest = this.sfxBus ?? ctx.destination;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.24);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(g).connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
 }

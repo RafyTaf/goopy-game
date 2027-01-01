@@ -13,6 +13,7 @@ import {
   setRingOutEdgeAwarenessEnabled,
 } from './combat/physics';
 import { ShipInterior } from './visuals/ShipInterior';
+import { CollectibleManager, type CollectibleDef, type CollectibleStats } from './level/Collectibles';
 import { MissionFlow, type MissionScreen, type MissionStats } from './level/MissionFlow';
 import { WavesMode } from './modes/waves/WavesMode';
 import type { GameModeId } from './modes/waves/types';
@@ -61,6 +62,7 @@ export class Game {
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
   private ship: ShipInterior;
+  public collectibles: CollectibleManager;
   private mission: MissionFlow;
   private mode: GameModeId = 'mission';
   private waves: WavesMode;
@@ -105,6 +107,8 @@ export class Game {
   private statWaveEl = document.getElementById('stat-wave')!;
   private statKillsEl = document.getElementById('stat-kills')!;
   private statPerfectEl = document.getElementById('stat-perfect')!;
+  private statCollectiblesEl = document.getElementById('stat-collectibles');
+  private statCollectibleWrapEl = document.getElementById('stat-collectible-wrap');
   private lockBadgeEl = document.getElementById('lock-badge')!;
   private calloutEl = document.getElementById('callout')!;
   private deathOverlay = document.getElementById('death-overlay')!;
@@ -126,6 +130,7 @@ export class Game {
   private vicKillsEl = document.getElementById('vic-kills')!;
   private vicParriesEl = document.getElementById('vic-parries')!;
   private vicDamageEl = document.getElementById('vic-damage')!;
+  private vicCollectiblesEl = document.getElementById('vic-collectibles');
   private calloutTimeout: number | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -168,6 +173,7 @@ export class Game {
     });
 
     this.ship = new ShipInterior(this.scene);
+    this.collectibles = new CollectibleManager(this.scene);
     this.captiveNpc = new CaptiveNpc(this.scene);
     this.dialogueUI = new DialogueUI({
       onPlayUiTap: () => this.audio.playUiTap(),
@@ -626,6 +632,7 @@ export class Game {
 
   private resetRuntimeVisualState(): void {
     this.ringOut.clear();
+    this.effects.clearBloodDecals();
     this.clearEnemies();
     this.playerRig.root.visible = true;
     this.playerRig.root.rotation.set(0, 0, 0);
@@ -660,6 +667,7 @@ export class Game {
     this.kills = 0;
     this.perfectParries = 0;
     this.ship.root.visible = false;
+    this.collectibles.setVisible(false);
     this.deathOverlay.classList.add('hidden');
     this.victoryOverlay.classList.add('hidden');
     setRingOutEdgeAwarenessEnabled(false);
@@ -676,6 +684,9 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.collectibles.setVisible(true);
+    this.collectibles.resetForNewMission();
+    this.updateCollectibleHud(false);
     this.kills = 0;
     this.perfectParries = 0;
     const startRoom = this.mission.startNewMission();
@@ -691,6 +702,9 @@ export class Game {
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
     this.captiveNpc.resetForNewMission();
+    this.collectibles.setVisible(true);
+    this.collectibles.resetForNewMission();
+    this.updateCollectibleHud(false);
     this.kills = 0;
     this.perfectParries = 0;
     this.mission.startNewMission();
@@ -745,6 +759,32 @@ export class Game {
     this.mission.onAllEnemiesDefeated();
   }
 
+  private updateCollectibleHud(pop: boolean): void {
+    const cs = this.collectibles.getStats();
+    if (this.statCollectiblesEl) {
+      this.statCollectiblesEl.textContent = cs.missionCount + '/' + cs.totalMissionItems;
+    }
+    if (pop && this.statCollectibleWrapEl) {
+      this.statCollectibleWrapEl.classList.remove('pop');
+      void this.statCollectibleWrapEl.offsetWidth;
+      this.statCollectibleWrapEl.classList.add('pop');
+      window.setTimeout(() => this.statCollectibleWrapEl?.classList.remove('pop'), 260);
+    }
+  }
+
+  private handleCollectiblePickup(def: CollectibleDef, _stats: CollectibleStats): void {
+    const isCore = def.kind === 'goop_core';
+    this.audio.playCollectible(def.kind);
+    this.effects.spawnSparks(def.x, 0.9, def.z, isCore ? 0xf472b6 : 0x38bdf8, isCore ? 22 : 14, 2.2, 6.2, isCore ? 0.95 : 0.72);
+    this.effects.spawnImpactRing(def.x, 0.14, def.z, isCore ? 0xf472b6 : 0x38bdf8, 0.3, isCore ? 2.4 : 1.7, 0.35);
+    this.updateCollectibleHud(true);
+    this.showCallout(
+      isCore ? '+5 GOOP CORE!' : '+1 STAR SHARD',
+      isCore ? '#f472b6' : '#38bdf8',
+      false,
+    );
+  }
+
   private handleMissionScreenChange(screen: MissionScreen, stats: MissionStats): void {
     const playing = screen === 'playing';
     this.titleOverlay.classList.toggle('hidden', screen !== 'title');
@@ -766,6 +806,10 @@ export class Game {
       this.vicKillsEl.textContent = String(stats.kills);
       this.vicParriesEl.textContent = String(stats.perfectParries);
       this.vicDamageEl.textContent = String(stats.damageTaken);
+      if (this.vicCollectiblesEl) {
+        const cs = this.collectibles.getStats();
+        this.vicCollectiblesEl.textContent = cs.missionCount + '/' + cs.totalMissionItems + (cs.missionValue > 0 ? ' (' + cs.missionValue + ' pts)' : '');
+      }
     }
   }
 
@@ -1176,6 +1220,10 @@ export class Game {
       lockedSlot !== null,
       anyCounterVuln,
       {
+        onHeavyChargeStart: (pos) => {
+          this.audio.playHeavyCharge();
+          this.effects.spawnImpactRing(pos.x, 0.14, pos.z, 0xfb923c, 0.28, 1.35, 0.22, false);
+        },
         onSwing: (atk, pos, rot) => {
           const pitch =
             atk.name === 'COUNTER' ? 0.72 :
@@ -1270,6 +1318,19 @@ export class Game {
 
     // 3. Update All Enemies
     const makeEnemyEvents = (slot?: EnemySlot): EnemyEvents => ({
+      onWallBounce: (pos, normal, speed, y) => {
+        const intensity = Math.min(1.2, speed / 7.5);
+        this.audio.playWallThud(intensity);
+        this.audio.playBloodBurst();
+        this.effects.spawnWallSlamImpact(pos.x, y, pos.z, normal.x, normal.z);
+        this.triggerHitStop(0.042, 0.13 * intensity);
+        this.showCallout('WALL SLAM!', '#fb923c');
+      },
+      onFloorSlam: (pos, speed) => {
+        this.audio.playWallThud(Math.min(0.85, speed / 9));
+        this.effects.spawnDustPuff(pos.x, pos.z, 5, 0.38);
+        this.effects.spawnFloorBloodSplat(pos.x, pos.z, 0.45);
+      },
       onWindupStart: (step, _isFirst, pos) => {
         const scaleRatio = slot ? slot.ai.spec.modelScale / 1.38 : 1.0;
         const glintY = 0.95 * scaleRatio + 0.18;
@@ -1543,6 +1604,12 @@ export class Game {
           slot.rig.triggerHitFlash();
           this.audio.playPunchHit(strength);
           this.effects.spawnPunchImpact(impactX, impactZ, strength);
+          const bloodLevel =
+            outcome === 'killed' ? 'brutal' :
+            strength === 'heavy' || strength === 'counter' ? 'heavy' :
+            strength === 'finisher' ? 'heavy' : 'light';
+          this.effects.spawnBloodSpurt(slot.ai.x, 1.05, slot.ai.z, dir.x, dir.z, bloodLevel);
+          if (bloodLevel !== 'light') this.audio.playBloodBurst();
 
           if (strength === 'counter') {
             this.slowMoTimer = 0;
@@ -1733,10 +1800,26 @@ export class Game {
     if (!this.ringOut.applyToRoot('player', this.playerRig.root, this.gameTime)) {
       SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
     }
+    // Spawn persistent blood pool once a dead enemy settles on the floor
+    for (const s of this.enemies) {
+      if (s.ai.isDead() && !s.ai.bloodPoolSpawned && !s.ai.isAirborne && s.ai.y <= 0.05) {
+        s.ai.bloodPoolSpawned = true;
+        const poolRadius = s.ai.archetypeId === 'heavy' ? 1.55 : s.ai.archetypeId === 'trickster' ? 0.95 : 1.22;
+        this.effects.spawnBloodPool(s.ai.x, s.ai.z, poolRadius);
+      }
+    }
+    // In Waves mode, cap corpses at 12 and gently fade out the oldest
     if (this.mode === 'waves') {
+      const deadSlots = this.enemies
+        .filter((s) => s.ai.isDead())
+        .sort((a, b) => b.ai.corpseAge - a.ai.corpseAge);
+      const excess = deadSlots.length - 12;
+      for (let k = 0; k < excess; k++) {
+        deadSlots[k].ai.corpseFade = Math.max(0, deadSlots[k].ai.corpseFade - dt * 1.4);
+      }
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const s = this.enemies[i];
-        if (s.ai.readyToRespawn()) {
+        if (s.ai.isDead() && s.ai.corpseFade <= 0.01) {
           s.rig.dispose();
           if (this.lockedEnemyId === s.id) this.lockedEnemyId = null;
           this.enemies.splice(i, 1);
@@ -1788,6 +1871,7 @@ export class Game {
     this.updateScreenFeedback(rawDt);
     this.updateCamera(rawDt);
     this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
+    this.collectibles.update(rawDt, this.gameTime, this.player, (def, stats) => this.handleCollectiblePickup(def, stats));
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.updateHUD();
     this.renderer.render(this.scene, this.camera);

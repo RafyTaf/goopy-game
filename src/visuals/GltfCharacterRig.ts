@@ -449,6 +449,11 @@ export class GltfCharacterVisual implements CharacterVisual {
       return;
     }
 
+    if (state.state === 'heavy_charge') {
+      this.playClip('Heavy_Charge', { loop: true, fade: 0.05, timeScale: 1.0 });
+      return;
+    }
+
     const isAttacking =
       state.state === 'attack_windup' ||
       state.state === 'attack_active' ||
@@ -658,9 +663,14 @@ export class GltfCharacterVisual implements CharacterVisual {
       return;
     }
 
-    this.root.position.set(state.x, 0, state.z);
+    const chargeProg = state.heavyChargeProgress ?? 0;
+    const chargeShakeX = chargeProg > 0.05 ? (Math.sin(this.animTime * 55) * 0.035 * chargeProg) : 0;
+    const chargeShakeZ = chargeProg > 0.05 ? (Math.cos(this.animTime * 63) * 0.035 * chargeProg) : 0;
+    this.root.position.set(state.x + chargeShakeX, state.y ?? 0, state.z + chargeShakeZ);
     this.root.rotation.y = state.rotation;
     this.root.scale.setScalar(Math.max(0.01, state.spawnScale));
+    this.modelGroup.rotation.x = state.tumbleX ?? 0;
+    this.modelGroup.rotation.z = state.tumbleZ ?? 0;
 
     if (this.cinematicClip) {
       if (this.currentClip !== this.cinematicClip) {
@@ -723,8 +733,10 @@ export class GltfCharacterVisual implements CharacterVisual {
     // Sharp early flash during wind-up that stays crisp and readable even on Zip Goop's 0.20s flurry wind-ups
     const windupPop = isEnemyParryableWindup ? Math.max(0, 1 - state.stateProgress * 1.35) : 0;
 
+    const isHeavyCharging = this.role === 'player' && state.state === 'heavy_charge';
     const emissiveHex =
       this.hitFlashTimer > 0 ? 0xffffff :
+      isHeavyCharging ? 0xfb923c :
       isEnemyUnblockable ? 0xdc2626 :
       state.isCounterVulnerable ? 0xca8a04 :
       isEnemyParryableWindup ? (state.isFeint ? 0xfef08a : 0xfacc15) :
@@ -734,6 +746,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     const flashFrac = this.hitFlashTimer > 0 ? Math.max(0, this.hitFlashTimer / Math.max(0.01, this.hitFlashDuration)) : 0;
     const emissiveIntensity =
       this.hitFlashTimer > 0 ? this.hitFlashMaxIntensity * (0.35 + 0.65 * flashFrac) :
+      isHeavyCharging ? 0.14 + chargeProg * 0.42 + Math.abs(Math.sin(this.animTime * 24)) * 0.12 :
       isEnemyUnblockable
         ? 0.38 + Math.abs(Math.sin(this.animTime * 22)) * 0.45 :
       state.isCounterVulnerable ? 0.22 + Math.abs(Math.sin(this.animTime * 12)) * 0.22 :
@@ -742,6 +755,7 @@ export class GltfCharacterVisual implements CharacterVisual {
       state.isHyperArmored ? 0.22 :
       0.0;
 
+    const fadeAlpha = state.corpseFade !== undefined ? state.corpseFade : 1;
     for (const m of this.bodyMaterials) {
       if (koFlash > 0) {
         m.emissive.setHex(0xffffff);
@@ -749,6 +763,10 @@ export class GltfCharacterVisual implements CharacterVisual {
       } else {
         m.emissive.setHex(emissiveHex);
         m.emissiveIntensity = emissiveIntensity;
+      }
+      if (fadeAlpha < 0.99) {
+        m.transparent = true;
+        m.opacity = Math.max(0.01, fadeAlpha);
       }
     }
 
@@ -788,8 +806,7 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.guardArc.visible = false;
     }
 
-    this.shadowBlob.visible =
-      (state.state !== 'dead' || state.stateProgress < 0.9) && !(this.damage && this.damage.isGone());
+    this.shadowBlob.visible = fadeAlpha > 0.15;
   }
 
   private updateAliveEyes(state: EntityVisualState, dt: number): void {

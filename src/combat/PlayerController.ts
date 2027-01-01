@@ -15,6 +15,7 @@ export interface PlayerInputFrame {
 
 export interface PlayerEvents {
   onSwing?: (attack: AttackSpec, pos: Vec2, rot: number) => void;
+  onHeavyChargeStart?: (pos: Vec2) => void;
   onDodge?: (pos: Vec2, rot: number) => void;
   onParrySlap?: (pos: Vec2, rot: number) => void;
   onMashLockout?: () => void;
@@ -43,6 +44,8 @@ export class PlayerController {
   private attackHoldTime = 0;
   private heavyTriggeredOnHold = false;
   private pendingAttackOnRelease = false;
+  private heavyChargeTimer = 0;
+  public heavyChargeProgress = 0;
 
   private dodgeCooldown = 0;
   private dodgeDirX = 0;
@@ -85,6 +88,8 @@ export class PlayerController {
     this.attackHoldTime = 0;
     this.heavyTriggeredOnHold = false;
     this.pendingAttackOnRelease = false;
+    this.heavyChargeTimer = 0;
+    this.heavyChargeProgress = 0;
     this.dodgeCooldown = 0;
     this.parryPressGameTime = -999;
     this.parryPressTimestamps = [];
@@ -257,6 +262,7 @@ export class PlayerController {
 
   private isAttacking(): boolean {
     return (
+      this.state === 'heavy_charge' ||
       this.state === 'attack_windup' ||
       this.state === 'attack_active' ||
       this.state === 'attack_recovery'
@@ -322,24 +328,25 @@ export class PlayerController {
       this.heavyTriggeredOnHold = false;
       this.pendingAttackOnRelease = true;
 
+      // Counter fires immediately on press so perfect-parry punish stays instant!
       if (enemyCounterVulnerable && enemyPos) {
         const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
         if (dist <= CONFIG.player.counterAttack.range + 1.4) {
           this.pendingAttackOnRelease = false;
           this.startAttack(CONFIG.player.counterAttack, input, enemyPos, lockedOn, events);
         }
-      } else if (!this.isAttacking() && this.state !== 'dodge' && this.state !== 'hitstun' && this.state !== 'stagger') {
-        wantLight = true;
-        this.pendingAttackOnRelease = false;
-      } else {
-        this.attackBufferTimer = CONFIG.player.attackBufferTime;
       }
     }
 
     if (input.attackHeld) {
       this.attackHoldTime += dt;
-      if (!this.heavyTriggeredOnHold && this.attackHoldTime >= CONFIG.player.heavyHoldThreshold) {
+      if (
+        !this.heavyTriggeredOnHold &&
+        this.pendingAttackOnRelease &&
+        this.attackHoldTime >= CONFIG.player.heavyHoldThreshold
+      ) {
         this.heavyTriggeredOnHold = true;
+        this.pendingAttackOnRelease = false;
         wantHeavy = true;
       }
     }
@@ -347,6 +354,7 @@ export class PlayerController {
     if (input.attackJustReleased) {
       if (this.pendingAttackOnRelease && !this.heavyTriggeredOnHold) {
         wantLight = true;
+        this.attackBufferTimer = CONFIG.player.attackBufferTime;
       }
       this.pendingAttackOnRelease = false;
       this.attackHoldTime = 0;
@@ -390,12 +398,17 @@ export class PlayerController {
       (this.state === 'attack_recovery' && this.stateTimer >= this.stateDuration * 0.45);
 
     if (canStartAttack) {
-      if (wantHeavy) {
-        if (this.spendStamina(CONFIG.player.heavyAttack.staminaCost)) {
+      if (wantHeavy || (this.heavyTriggeredOnHold && input.attackHeld && this.state !== 'heavy_charge')) {
+        if (this.stamina > 0 && this.exhaustedTimer <= 0) {
           this.comboIndex = 0;
           this.attackBufferTimer = 0;
-          this.startAttack(CONFIG.player.heavyAttack, input, enemyPos, lockedOn, events);
+          this.currentAttack = null;
+          this.heavyChargeTimer = 0;
+          this.heavyChargeProgress = 0;
+          this.enterState('heavy_charge', CONFIG.player.heavyMaxChargeTime);
+          events.onHeavyChargeStart?.({ x: this.x, z: this.z });
         } else {
+          this.heavyTriggeredOnHold = false;
           events.onNoStamina?.();
         }
       } else if (wantLight || this.attackBufferTimer > 0) {
@@ -466,6 +479,41 @@ export class PlayerController {
         this.vz = this.dodgeDirZ * CONFIG.player.dodge.speed * ease;
         if (this.stateTimer >= this.stateDuration) {
           this.state = 'idle';
+        }
+        break;
+      }
+
+      case 'heavy_charge': {
+        this.vx *= Math.exp(-14 * dt);
+        this.vz *= Math.exp(-14 * dt);
+        this.heavyChargeTimer += dt;
+        this.heavyChargeProgress = Math.min(1, this.heavyChargeTimer / CONFIG.player.heavyMaxChargeTime);
+        if (enemyPos) {
+          const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
+          if (lockedOn || dist <= CONFIG.player.softTargetRange + 1.2) {
+            const targetAngle = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+            this.rotation = lerpAngle(this.rotation, targetAngle, 14 * dt);
+          }
+        }
+        const released = !input.attackHeld || input.attackJustReleased;
+        const maxCharged = this.heavyChargeTimer >= CONFIG.player.heavyMaxChargeTime;
+        if (released || maxCharged) {
+          const chargeFrac = this.heavyChargeProgress;
+          const chargeBonus = 1 + chargeFrac * 0.25;
+          this.heavyChargeProgress = 0;
+          this.heavyChargeTimer = 0;
+          this.heavyTriggeredOnHold = false;
+          if (this.spendStamina(CONFIG.player.heavyAttack.staminaCost)) {
+            const heavySpec: AttackSpec = {
+              ...CONFIG.player.heavyAttack,
+              damage: Math.round(CONFIG.player.heavyAttack.damage * chargeBonus),
+              knockback: CONFIG.player.heavyAttack.knockback * (0.9 + chargeFrac * 0.25),
+            };
+            this.startAttack(heavySpec, input, enemyPos, lockedOn, events);
+          } else {
+            this.state = 'idle';
+            events.onNoStamina?.();
+          }
         }
         break;
       }
@@ -616,6 +664,7 @@ export class PlayerController {
       isHyperArmored: false,
       isExhausted: this.isExhausted(),
       spawnScale: 1,
+      heavyChargeProgress: this.state === 'heavy_charge' ? this.heavyChargeProgress : 0,
     };
   }
 }

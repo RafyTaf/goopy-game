@@ -3,6 +3,7 @@ import type { EnemyTypeId, HandSide } from '../config';
 export type CombatState =
   | 'idle'
   | 'move'
+  | 'heavy_charge'
   | 'attack_windup'
   | 'attack_active'
   | 'attack_recovery'
@@ -45,6 +46,12 @@ export interface EntityVisualState {
   isHyperArmored: boolean;
   isExhausted?: boolean;
   spawnScale: number;
+  y?: number;
+  tumbleX?: number;
+  tumbleZ?: number;
+  heavyChargeProgress?: number;
+  corpseFade?: number;
+  decapitated?: boolean;
 }
 
 export interface Vec2 {

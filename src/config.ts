@@ -679,7 +679,7 @@ export const CONFIG = {
   feel: {
     hitStopLight: 0.036,
     hitStopComboFinisher: 0.058,
-    hitStopHeavy: 0.085,
+    hitStopHeavy: 0.108,
     hitStopBlock: 0.034,
     hitStopEnemyBlock: 0.032,
     hitStopParry: 0.045,
@@ -727,7 +727,8 @@ export const CONFIG = {
     softTargetRange: 4.6,
 
     attackBufferTime: 0.24,
-    heavyHoldThreshold: 0.24,
+    heavyHoldThreshold: 0.19,
+    heavyMaxChargeTime: 0.55,
 
     // Light 3-hit punch combo (all < 0.25s to impact)
     lightCombo: [
@@ -771,7 +772,7 @@ export const CONFIG = {
         range: 2.6,
         arcRad: Math.PI * 0.88,
         lungeSpeed: 8.2,
-        knockback: 6.8,
+        knockback: 10.4,
       },
     ],
     comboChainWindow: 0.42,
@@ -780,16 +781,16 @@ export const CONFIG = {
     heavyAttack: {
       name: 'HAYMAKER' as const,
       hand: 'right' as const,
-      windup: 0.22,
-      active: 0.12,
+      windup: 0.085,
+      active: 0.13,
       recovery: 0.26,
-      damage: 44,
-      guardDamage: 52,
+      damage: 48,
+      guardDamage: 56,
       staminaCost: 26,
-      range: 2.8,
+      range: 2.9,
       arcRad: Math.PI * 0.85,
-      lungeSpeed: 10.2,
-      knockback: 10.0,
+      lungeSpeed: 11.4,
+      knockback: 15.2,
     },
 
     // Deadly finishing punch triggered after Perfect Parry or Guard Break (0 stamina!)
