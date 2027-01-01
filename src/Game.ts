@@ -459,6 +459,11 @@ export class Game {
     this.cinematicCounter.clear();
     this.pendingBufferedInput = null;
     this.effects.setCinematicMode(false);
+    const keepHidden = this.captiveNpc.isPanActive() || this.dialogueUI.isActive();
+    this.hudEl.classList.toggle('hud-cutscene-hidden', keepHidden);
+    this.controlsHintEl.classList.toggle('hud-cutscene-hidden', keepHidden);
+    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', keepHidden);
+    document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', keepHidden);
     this.playerRig.setCinematicClip(null);
     this.ringOut.clearPrefix('enemy:');
   }
@@ -1005,11 +1010,13 @@ export class Game {
     this.dialogueUI.update(rawDt);
     const panActive = this.captiveNpc.isPanActive();
     const dlgActive = this.dialogueUI.isActive();
-    const cutsceneHideHud = panActive || dlgActive;
+    const cinActive = this.cinematicCounter.isActive();
+    const cutsceneHideHud = panActive || dlgActive || cinActive;
     this.dialogueUI.setPanOverlayVisible(panActive);
     this.hudEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     this.controlsHintEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     this.touchControlsEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
+    document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
     const isTouch = document.body.classList.contains('touch-device');
     const pipInRange = !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z);
     const nearContainer =
@@ -2067,6 +2074,10 @@ export class Game {
     slot.ai.finishSpawnAnim();
     slot.ai.isCounterVulnerable = false;
     this.effects.setCinematicMode(true);
+    this.hudEl.classList.add('hud-cutscene-hidden');
+    this.controlsHintEl.classList.add('hud-cutscene-hidden');
+    this.touchControlsEl.classList.add('hud-cutscene-hidden');
+    document.getElementById('waves-hud')?.classList.add('hud-cutscene-hidden');
     this.playerRig.setCinematicClip(act.spec.goopyClip);
     slot.rig.setCinematicClip(act.spec.enemyClip);
     this.slowMoTimer = 0;

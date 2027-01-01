@@ -609,10 +609,10 @@ export const CONFIG = {
   cinematicCounter: {
     alignDuration: 0.08, // quick snap/slide into paired choreography offset
     cameraDistance: 4.65, // close side-on two-shot framing (~50-65% frame height)
-    cameraHeight: 1.62,   // low heroic side-angle height
-    cameraLookAtY: 1.05,  // centered on fighters' torsos/heads
-    cameraSideAngleStartDeg: 8, // slight 3/4 side angle off perpendicular at start
-    cameraSideAngleEndDeg: -6,   // gentle parallax drift across the sequence
+    cameraHeight: 1.38,   // low heroic side-angle height
+    cameraLookAtY: 1.10,  // centered on fighters' torsos/heads
+    cameraSideAngleStartDeg: 4, // crisp side-on two-shot within 4° of perpendicular
+    cameraSideAngleEndDeg: -4,   // gentle side-on parallax drift
     cameraEaseIn: 0.18,
     cameraEaseOut: 0.26,
     slowPushIn: 0.42,      // continuous subtle push-in over the sequence

@@ -84,7 +84,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.32,
+    pairDist: 1.48,
     finishType: 'pushback',
     slowMoStart: 0.72,
     slowMoEnd: 0.88,
@@ -103,7 +103,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 34,
     duration: 34 / FPS,
-    pairDist: 1.32,
+    pairDist: 1.48,
     finishType: 'pushback',
     slowMoStart: 0.75,
     slowMoEnd: 0.92,
@@ -123,7 +123,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.32,
+    pairDist: 1.48,
     finishType: 'space_launch',
     slowMoStart: 1.04,
     slowMoEnd: 1.32,
@@ -144,7 +144,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 50,
     duration: 50 / FPS,
-    pairDist: 1.32,
+    pairDist: 1.48,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.28,
@@ -166,7 +166,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 1.58,
+    pairDist: 1.92,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -185,7 +185,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 36,
     duration: 36 / FPS,
-    pairDist: 1.58,
+    pairDist: 1.92,
     finishType: 'pushback',
     slowMoStart: 0.78,
     slowMoEnd: 0.94,
@@ -204,7 +204,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 1.58,
+    pairDist: 1.92,
     finishType: 'space_launch',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -225,7 +225,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 54,
     duration: 54 / FPS,
-    pairDist: 1.58,
+    pairDist: 1.92,
     finishType: 'flatten',
     slowMoStart: 1.18,
     slowMoEnd: 1.46,
@@ -247,7 +247,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.16,
+    pairDist: 1.30,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -267,7 +267,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.16,
+    pairDist: 1.30,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
@@ -287,7 +287,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.16,
+    pairDist: 1.30,
     finishType: 'space_launch',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -308,7 +308,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.16,
+    pairDist: 1.30,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
@@ -324,7 +324,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
   // ---- NEW BRUTAL PAIRED SEQUENCES (SpinToss, FlurryUpper, DuckSlam) across Brute, Titan & Zip ----
   ...(['brute', 'heavy', 'trickster'] as EnemyTypeId[]).flatMap((enemyType): CinematicSeqSpec[] => {
     const isTitan = enemyType === 'heavy';
-    const pairDist = isTitan ? 1.66 : enemyType === 'trickster' ? 1.22 : 1.38;
+    const pairDist = isTitan ? 1.94 : enemyType === 'trickster' ? 1.38 : 1.72;
     const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
     return [
       // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
@@ -717,10 +717,20 @@ export class CinematicCounterManager {
     // Quick 0.08s alignment slide into exact paired spacing
     const alignT = Math.min(1, act.elapsed / CONFIG.cinematicCounter.alignDuration);
     const ease = 1 - Math.pow(1 - alignT, 3);
-    const px = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX, ease);
-    const pz = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ, ease);
-    const ex = THREE.MathUtils.lerp(act.startEnemyX, act.targetEnemyX, ease);
-    const ez = THREE.MathUtils.lerp(act.startEnemyZ, act.targetEnemyZ, ease);
+    // Phase-aware separation for meteor ground-slam sequences (Exec_B & DuckSlam) so bodies never merge while fists land cleanly
+    const prog = Math.min(1, act.elapsed / act.spec.duration);
+    let phaseExtraHalf = 0;
+    if (act.spec.id.endsWith('_exec_b')) {
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.28 : act.spec.enemyType === 'trickster' ? 0.14 : 0.26;
+      phaseExtraHalf = THREE.MathUtils.smoothstep(prog, 0.42, 0.62) * slamSpan;
+    } else if (act.spec.id.includes('_duckslam')) {
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.40 : act.spec.enemyType === 'trickster' ? 0.26 : 0.36;
+      phaseExtraHalf = THREE.MathUtils.smoothstep(prog, 0.50, 0.72) * slamSpan;
+    }
+    const px = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX - act.dirX * phaseExtraHalf, ease);
+    const pz = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ - act.dirZ * phaseExtraHalf, ease);
+    const ex = THREE.MathUtils.lerp(act.startEnemyX, act.targetEnemyX + act.dirX * phaseExtraHalf, ease);
+    const ez = THREE.MathUtils.lerp(act.startEnemyZ, act.targetEnemyZ + act.dirZ * phaseExtraHalf, ease);
     onPose(px, pz, act.playerRot, ex, ez, act.enemyRot);
 
     // Fire any contact frames crossed at 30 FPS
@@ -768,21 +778,21 @@ export class CinematicCounterManager {
     // Archetype-adapted framing: ensure BOTH fighters (including Titan 1.5x and high launches) stay 100% in frame
     const launchExpand = act.spec.isExecution ? THREE.MathUtils.smoothstep(progress, 0.55, 0.95) * 0.95 : 0;
     let baseDist: number = cc.cameraDistance + 0.55;
-    let camY: number = cc.cameraHeight + 0.08;
+    let camY: number = cc.cameraHeight;
     let lookY: number = cc.cameraLookAtY;
     let spanW = act.spec.pairDist + 3.45 + launchExpand;
     let spanH = 2.65 + launchExpand * 0.45;
 
     if (act.spec.enemyType === 'heavy') {
       baseDist = 7.15;
-      camY = 2.28;
-      lookY = 1.48;
+      camY = 1.92;
+      lookY = 1.44;
       spanW = act.spec.pairDist + 5.10 + launchExpand * 1.35;
       spanH = 3.95 + launchExpand * 0.65;
     } else if (act.spec.enemyType === 'trickster') {
       baseDist = 5.05;
-      camY = 1.76;
-      lookY = 1.24;
+      camY = 1.32;
+      lookY = 1.04;
       spanW = act.spec.pairDist + 3.15 + launchExpand;
       spanH = 2.55 + launchExpand * 0.45;
     }

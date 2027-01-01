@@ -225,7 +225,7 @@ def goopy_coil(arm, hand, fwd=0.04, up=-0.035, yaw=26):
 # ============================================================
 def build_goopy_spin_toss(arm, high_reach=False):
     z_up = 0.52 if high_reach else 0.30
-    fwd_reach = 0.26 if high_reach else 0.22
+    fwd_reach = 0.10 if high_reach else 0.08
 
     # f0: tight guard
     goopy_guard(arm, tight=True, fwd=0.02, up=-0.01)
@@ -258,7 +258,7 @@ def build_goopy_spin_toss(arm, high_reach=False):
 
     # f12: CRISP RIGHT JAW PUNCH while holding with left! (Contact 1)
     reset_pose(arm)
-    set_hips_world(arm, fwd=fwd_reach + 0.08, up=0.0)
+    set_hips_world(arm, fwd=fwd_reach + 0.04, up=0.0)
     set_rot_deg(arm, "hips", (10, 24, -4))
     set_rot_deg(arm, "body", (12, 28, -5))
     set_squash(arm, "body", 1.10)
@@ -296,7 +296,7 @@ def build_goopy_spin_toss(arm, high_reach=False):
     ]
     for f, yaw_deg in spin_steps:
         reset_pose(arm)
-        set_hips_world(arm, fwd=0.12, up=0.01)
+        set_hips_world(arm, fwd=0.02, up=0.01)
         set_rot_deg(arm, "hips", (-10, yaw_deg, 0))
         set_rot_deg(arm, "body", (-10, 12, 0))
         set_squash(arm, "body", 1.06)
@@ -318,7 +318,7 @@ def build_goopy_spin_toss(arm, high_reach=False):
 
     # f42: EXPLOSIVE RELEASE & TOSS FORWARD! (Contact 2)
     reset_pose(arm)
-    set_hips_world(arm, fwd=fwd_reach + 0.10, up=0.04)
+    set_hips_world(arm, fwd=fwd_reach + 0.06, up=0.04)
     set_rot_deg(arm, "hips", (16, 360 + 22, 0))
     set_rot_deg(arm, "body", (18, 20, 0))
     set_squash(arm, "body", 1.14)
@@ -345,7 +345,7 @@ def build_goopy_spin_toss(arm, high_reach=False):
 def build_goopy_flurry_upper(arm, high_reach=False):
     z_mid = 0.56 if high_reach else 0.34
     z_hi = 0.78 if high_reach else 0.62
-    fwd_base = 0.24 if high_reach else 0.20
+    fwd_base = 0.09 if high_reach else 0.07
 
     goopy_guard(arm, tight=True, fwd=0.04)
     key_all(arm, 0)
@@ -382,7 +382,7 @@ def build_goopy_flurry_upper(arm, high_reach=False):
 
     # f33: SKY-SPLITTING RISING UPPERCUT! (Contact 5)
     reset_pose(arm)
-    set_hips_world(arm, fwd=fwd_base + 0.12, up=0.26)
+    set_hips_world(arm, fwd=fwd_base + 0.02, up=0.28)
     set_rot_deg(arm, "hips", (-12, 34, -8))
     set_rot_deg(arm, "body", (-14, 28, -8))
     set_squash(arm, "body", 1.18)
@@ -412,7 +412,7 @@ def build_goopy_flurry_upper(arm, high_reach=False):
 # ============================================================
 def build_goopy_duck_slam(arm, high_reach=False):
     z_mid = 0.56 if high_reach else 0.36
-    fwd_base = 0.24 if high_reach else 0.20
+    fwd_base = 0.09 if high_reach else 0.07
     leap_up = 0.52 if high_reach else 0.42
 
     goopy_guard(arm, tight=True, fwd=0.02)
@@ -490,7 +490,7 @@ def build_goopy_duck_slam(arm, high_reach=False):
 
     # f35: TWO-HAND METEOR GROUND SLAM! (Contact 2)
     reset_pose(arm)
-    set_hips_world(arm, fwd=fwd_base + 0.14, up=-0.045)
+    set_hips_world(arm, fwd=fwd_base + 0.04, up=-0.045)
     set_rot_deg(arm, "hips", (18, 360, 0))
     set_rot_deg(arm, "body", (18, 0, 0))
     set_squash(arm, "body", 0.84)
@@ -536,31 +536,31 @@ def build_enemy_spin_toss(arm):
     key_all(arm, 0)
 
     # f7: grabbed by Goopy & yanked slightly forward!
-    enemy_stagger_pose(arm, fwd=0.14, up=0.0, rx=14, ry=-8, arms_up=True)
+    enemy_stagger_pose(arm, fwd=-0.02, up=0.0, rx=12, ry=-8, arms_up=True)
     key_all(arm, 7)
 
     # f11: bracing right before punch
-    enemy_stagger_pose(arm, fwd=0.12, up=0.0, rx=10, ry=-6, arms_up=True)
+    enemy_stagger_pose(arm, fwd=-0.04, up=0.0, rx=10, ry=-6, arms_up=True)
     key_all(arm, 11)
 
     # f12-14: JAW SNAPS BACK from right punch! (Contact 1)
-    enemy_stagger_pose(arm, fwd=-0.04, up=0.04, rx=-34, ry=-28, rz=10, arms_up=True)
+    enemy_stagger_pose(arm, fwd=-0.16, up=0.04, rx=-34, ry=-28, rz=10, arms_up=True)
     set_squash(arm, "body", 0.90)
     key_all(arm, 12)
     key_all(arm, 14)
 
     # f18: yanked into two-hand grip & lifted slightly off feet
-    enemy_stagger_pose(arm, fwd=0.12, up=0.14, rx=16, ry=35, arms_up=True)
+    enemy_stagger_pose(arm, fwd=-0.04, up=0.14, rx=14, ry=35, arms_up=True)
     key_all(arm, 18)
 
     # f22, f26, f30, f34, f38: WHIPPED AROUND IN AIR (always up >= +0.20, NEVER underground!)
     # Enemy orbits cleanly in front/around Goopy as Goopy spins
     orbit_steps = [
-        (22,  0.18,  0.04, 0.22,  95),
-        (26,  0.04, -0.14, 0.26, 185),
-        (30, -0.18,  0.02, 0.28, 275),
-        (34,  0.02,  0.14, 0.26, 365),
-        (38,  0.12,  0.04, 0.24, 435),
+        (22,  0.22, -0.10, 0.22,  95),
+        (26,  0.06, -0.22, 0.26, 185),
+        (30, -0.22, -0.10, 0.28, 275),
+        (34,  0.04, -0.06, 0.26, 365),
+        (38,  0.16, -0.10, 0.24, 435),
     ]
     for f, left_o, fwd_o, up_o, yaw_deg in orbit_steps:
         reset_pose(arm)
@@ -592,144 +592,9 @@ def build_enemy_spin_toss(arm):
 
 
 def build_enemy_flurry_upper(arm):
-    enemy_stagger_pose(arm, fwd=0.06, up=0.0, rx=-4, ry=0, arms_up=False)
+    enemy_stagger_pose(arm, fwd=-0.04, up=0.0, rx=-4, ry=0, arms_up=False)
     key_all(arm, 0)
 
     # 4 crisp alternating head/body snaps synced to f6(L), f11(R), f16(L), f21(R)
     # Keep enemy close (fwd between +0.06 and -0.04) so every punch connects cleanly!
     snaps = [
-        (6,   0.04,  24, -18, -8),
-        (11,  0.02, -26, -20,  8),
-        (16,  0.00,  30, -24, -10),
-        (21, -0.02, -32, -26,  10),
-    ]
-    for f, fwd_v, ry_v, rx_v, rz_v in snaps:
-        enemy_stagger_pose(arm, fwd=fwd_v + 0.04, up=0.0, rx=-6, ry=0, arms_up=False)
-        key_all(arm, f - 2)
-        enemy_stagger_pose(arm, fwd=fwd_v, up=0.01, rx=rx_v, ry=ry_v, rz=rz_v, arms_up=True)
-        set_squash(arm, "body", 0.92)
-        key_all(arm, f)
-
-    # f28: folded forward DAZED, chin right in front of Goopy's coiled uppercut!
-    enemy_stagger_pose(arm, fwd=0.10, up=-0.03, rx=26, ry=0, arms_up=False)
-    key_all(arm, 28)
-
-    # f33-35: LAUNCHED SKYWARD BY RISING UPPERCUT! (Contact 5)
-    reset_pose(arm)
-    set_hips_world(arm, fwd=-0.16, up=0.46)
-    set_rot_deg(arm, "hips", (-44, -16, 10))
-    set_rot_deg(arm, "body", (-28, -10, 6))
-    set_squash(arm, "body", 1.14)
-    set_leg(arm, "L", -24, 38, splay_deg=18)
-    set_leg(arm, "R", -18, 44, splay_deg=18)
-    pose_arm(arm, "L", (0.86, 0.24, 0.42), (0.76, 0.36, 0.50), 1.0, 1.0, 1.0)
-    pose_arm(arm, "R", (-0.86, 0.24, 0.42), (-0.76, 0.36, 0.50), 1.0, 1.0, 1.0)
-    key_all(arm, 33)
-    key_all(arm, 35)
-
-    # f46: descending cleanly (hands off to uppercut_launch physics!)
-    set_hips_world(arm, fwd=-0.34, up=0.32)
-    set_rot_deg(arm, "hips", (-58, -20, 14))
-    key_all(arm, 46)
-
-
-def build_enemy_duck_slam(arm):
-    enemy_stagger_pose(arm, fwd=0.04, up=0.0, rx=0, ry=0, arms_up=False)
-    key_all(arm, 0)
-
-    # f4: enemy winds up wild wide right haymaker
-    reset_pose(arm)
-    set_hips_world(arm, fwd=0.02, up=-0.02)
-    set_rot_deg(arm, "hips", (6, -30, 0))
-    set_rot_deg(arm, "body", (8, -26, 0))
-    set_leg(arm, "L", 22, 22, splay_deg=10)
-    set_leg(arm, "R", -22, 22, splay_deg=10)
-    pose_arm(arm, "R", (-0.88, 0.42, 0.34), (-0.64, 0.14, 0.58), 1.0, 1.0, 1.0)
-    pose_arm(arm, "L", (0.64, -0.56, 0.22), (0.28, -0.72, 0.52), 1.0, 1.0, 1.0)
-    key_all(arm, 4)
-
-    # f8-11: enemy swings WIDE RIGHT OVER Goopy's ducking head!
-    reset_pose(arm)
-    set_hips_world(arm, fwd=0.14, up=0.0)
-    set_rot_deg(arm, "hips", (10, 38, 0))
-    set_rot_deg(arm, "body", (12, 34, 0))
-    set_leg(arm, "L", -24, 18, splay_deg=10)
-    set_leg(arm, "R", 30, 24, splay_deg=10)
-    pose_arm(arm, "R", (0.38, -0.78, 0.48), (0.68, -0.52, 0.46), 1.0, 1.0, 1.0)
-    pose_arm(arm, "L", (0.72, 0.36, 0.18), (0.54, 0.20, 0.42), 1.0, 1.0, 1.0)
-    key_all(arm, 9)
-    key_all(arm, 12)
-
-    # f17-19: CRACKED BY SPINNING BACK-FIST! (Contact 1)
-    enemy_stagger_pose(arm, fwd=-0.02, up=0.03, rx=-28, ry=-38, rz=12, arms_up=True)
-    set_squash(arm, "body", 0.90)
-    key_all(arm, 17)
-    key_all(arm, 19)
-
-    # f28: stumbling forward dizzy right underneath Goopy's leap!
-    enemy_stagger_pose(arm, fwd=0.08, up=-0.02, rx=22, ry=8, arms_up=False)
-    key_all(arm, 28)
-
-    # f35-38: CRUSHED FLAT ON FLOOR BY METEOR SLAM! (Contact 2 - clamped >= floor!)
-    reset_pose(arm)
-    set_hips_world(arm, fwd=0.04, up=-0.04)
-    set_rot_deg(arm, "hips", (58, 0, 8))
-    set_rot_deg(arm, "body", (24, 0, 0))
-    set_squash(arm, "body", 0.64)
-    set_leg(arm, "L", 40, 56, splay_deg=24)
-    set_leg(arm, "R", 36, 56, splay_deg=24)
-    pose_arm(arm, "L", (0.86, -0.28, -0.34), (0.74, -0.44, -0.42), 1.0, 1.0, 1.0)
-    pose_arm(arm, "R", (-0.86, -0.28, -0.34), (-0.74, -0.44, -0.42), 1.0, 1.0, 1.0)
-    key_all(arm, 35)
-    key_all(arm, 48)
-
-
-# ============================================================
-# EXPORT ALL 4 MODELS (preserving ALL existing clips!)
-# ============================================================
-goopy_path = "/workspace/goopy-game/public/models/goopy.glb"
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=goopy_path)
-g_arm = get_armature()
-ensure_quaternion_mode(g_arm)
-make_action(g_arm, "Counter_Seq_SpinToss", 52, lambda a: build_goopy_spin_toss(a, False))
-make_action(g_arm, "Counter_Seq_Titan_SpinToss", 52, lambda a: build_goopy_spin_toss(a, True))
-make_action(g_arm, "Counter_Seq_FlurryUpper", 46, lambda a: build_goopy_flurry_upper(a, False))
-make_action(g_arm, "Counter_Seq_Titan_FlurryUpper", 46, lambda a: build_goopy_flurry_upper(a, True))
-make_action(g_arm, "Counter_Seq_DuckSlam", 48, lambda a: build_goopy_duck_slam(a, False))
-make_action(g_arm, "Counter_Seq_Titan_DuckSlam", 48, lambda a: build_goopy_duck_slam(a, True))
-bpy.ops.export_scene.gltf(
-    filepath=goopy_path,
-    export_format="GLB",
-    export_animations=True,
-    export_nla_strips=False,
-    export_force_sampling=True,
-    export_texcoords=True,
-    export_normals=True,
-    export_materials="EXPORT",
-)
-print(f"GOOPY EXPORTED: {len(bpy.data.actions)} actions")
-
-for ename, epath, suffix in [
-    ("brute", "/workspace/goopy-game/public/models/enemy.glb", "Enemy_Rig"),
-    ("titan", "/workspace/goopy-game/public/models/enemy_heavy.glb", "Heavy_Rig"),
-    ("zip", "/workspace/goopy-game/public/models/enemy_trickster.glb", "Trickster_Rig"),
-]:
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=epath)
-    arm = get_armature()
-    ensure_quaternion_mode(arm)
-    make_action(arm, "Countered_SpinToss", 52, build_enemy_spin_toss)
-    make_action(arm, "Countered_FlurryUpper", 46, build_enemy_flurry_upper)
-    make_action(arm, "Countered_DuckSlam", 48, build_enemy_duck_slam)
-    bpy.ops.export_scene.gltf(
-        filepath=epath,
-        export_format="GLB",
-        export_animations=True,
-        export_nla_strips=False,
-        export_force_sampling=True,
-        export_texcoords=True,
-        export_normals=True,
-        export_materials="EXPORT",
-    )
-    print(f"{ename.upper()} EXPORTED: {len(bpy.data.actions)} actions")
