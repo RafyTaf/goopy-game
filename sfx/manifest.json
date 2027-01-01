@@ -293,7 +293,7 @@
     "generation_id": "iYiMacUPb9D5UiKBocOd",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.42
     ]
   },
@@ -311,7 +311,7 @@
     "generation_id": "cdJP1rVsJ7ScVGxkLFw0",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       1.42
     ]
   },
@@ -329,7 +329,7 @@
     "generation_id": "w9C9pWzagTbI1UgJVZlI",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.14
     ]
   },
@@ -380,7 +380,7 @@
     "generation_id": "saNphrSPhy8CIeNwb2GM",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       1.19
     ]
   },
@@ -389,7 +389,7 @@
     "generation_id": "Qs7RUz7MZukLknWH0tLC",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.87
     ]
   },
@@ -443,7 +443,7 @@
     "generation_id": "62miS4wELPgcwrGwJAua",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.63
     ]
   },
@@ -452,7 +452,7 @@
     "generation_id": "vCO1afOsw4T0gghS238t",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.55
     ]
   },
@@ -497,7 +497,7 @@
     "generation_id": "lDkp81SmjeQYGPNccM1G",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.75
     ]
   },
@@ -515,7 +515,7 @@
     "generation_id": "XqaBaOZjmc5k5HUC7eqW",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       1.34
     ]
   },
@@ -524,7 +524,7 @@
     "generation_id": "QxbBCrgqnxTy7CjvSVvw",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.48
     ]
   },
@@ -533,7 +533,7 @@
     "generation_id": "lyz1xhliQzvFfqtPcNzt",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.49
     ]
   },
@@ -542,7 +542,7 @@
     "generation_id": "pyrHv954r4ibCPmJVtiM",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.36
     ]
   },
@@ -551,7 +551,7 @@
     "generation_id": "nLUqQioDGI8ZV481RmRx",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.37
     ]
   },
@@ -560,7 +560,7 @@
     "generation_id": "SdaWLhzGM3mr1xwHCsXb",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.31
     ]
   },
@@ -587,7 +587,7 @@
     "generation_id": "5TTjyD6aPSWsfFCM2vmL",
     "source": "elevenlabs",
     "trim": [
-      0.0,
+      0,
       0.53
     ]
   },
@@ -605,5 +605,7 @@
     "name": "Goopy Game SFX",
     "model_sfx": "eleven_text_to_sound_v3",
     "model_music": "eleven_music_v2_5"
-  }
+  },
+  "container_crate_open": "container_crate_open.mp3",
+  "container_bin_open": "container_bin_open.mp3"
 }
