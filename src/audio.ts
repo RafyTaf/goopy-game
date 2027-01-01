@@ -48,9 +48,9 @@ const SFX_FILES: Record<string, string> = {
   perfect_parry: 'perfect_parry.mp3',
   guard_break: 'guard_break.mp3',
   stagger: 'stagger.mp3',
-  player_hurt_light: 'goopy_hurt_1.mp3',
-  player_hurt_heavy: 'goopy_hurt_2.mp3',
-  player_death: 'player_death.mp3',
+  player_hurt_light: 'goopy/goopy_hurt_1.mp3',
+  player_hurt_heavy: 'goopy/goopy_hurt_2.mp3',
+  player_death: 'goopy/goopy_death.mp3',
   enemy_ko: 'enemy_ko.mp3',
   dodge: 'dodge.mp3',
   footstep: 'footstep.mp3',
@@ -93,10 +93,34 @@ const SFX_FILES: Record<string, string> = {
   zip_impact: 'zip_impact.mp3',
   zip_hurt_1: 'zip_hurt_1.mp3',
   zip_ko: 'zip_ko.mp3',
-  goopy_hurt_1: 'goopy_hurt_1.mp3',
+  goopy_hurt_1: 'goopy/goopy_hurt_1.mp3',
   zip_hurt_2: 'zip_hurt_2.mp3',
-  goopy_hurt_2: 'goopy_hurt_2.mp3',
+  goopy_hurt_2: 'goopy/goopy_hurt_2.mp3',
   heartbeat: 'heartbeat.mp3',
+  goopy_vocal_laugh: 'goopy/goopy_vocal_laugh.mp3',
+  goopy_vocal_hm: 'goopy/goopy_vocal_hm.mp3',
+  goopy_vocal_hm_2: 'goopy/goopy_vocal_hm_2.mp3',
+  goopy_vocal_chirp: 'goopy/goopy_vocal_chirp.mp3',
+  goopy_vocal_grunt: 'goopy/goopy_vocal_grunt.mp3',
+  goopy_vocal_chirp_2: 'goopy/goopy_vocal_chirp_2.mp3',
+  goopy_vocal_gasp: 'goopy/goopy_vocal_gasp.mp3',
+  goopy_vocal_hup: 'goopy/goopy_vocal_hup.mp3',
+  goopy_vocal_sigh: 'goopy/goopy_vocal_sigh.mp3',
+  goopy_jab_2: 'goopy/goopy_jab_2.mp3',
+  goopy_jab_1: 'goopy/goopy_jab_1.mp3',
+  goopy_jab_3: 'goopy/goopy_jab_3.mp3',
+  goopy_cross_2: 'goopy/goopy_cross_2.mp3',
+  goopy_cross_1: 'goopy/goopy_cross_1.mp3',
+  goopy_cross_3: 'goopy/goopy_cross_3.mp3',
+  goopy_heavy_charge: 'goopy/goopy_heavy_charge.mp3',
+  goopy_heavy_release: 'goopy/goopy_heavy_release.mp3',
+  goopy_parry: 'goopy/goopy_parry.mp3',
+  goopy_dodge: 'goopy/goopy_dodge.mp3',
+  goopy_perfect_parry: 'goopy/goopy_perfect_parry.mp3',
+  goopy_hurt_3: 'goopy/goopy_hurt_3.mp3',
+  goopy_knockdown: 'goopy/goopy_knockdown.mp3',
+  goopy_death: 'goopy/goopy_death.mp3',
+  goopy_victory: 'goopy/goopy_victory.mp3',
 };
 
 const ALIASES: Record<string, string> = {
@@ -422,14 +446,10 @@ export class CombatAudio {
         volume: prefix === 'titan' ? 0.9 : 0.8, dry: true, vary: 0.04,
       });
     }
-    const i = this.playerHurtToggle;
-    this.playerHurtToggle = (i + 1) % 2;
-    // Both variants are soft, warbly young-alien sounds; alternate them on every hit.
-    let ok = this.sample('goopy_hurt_' + (i + 1), {
-      volume: heavy ? 0.85 : 0.75, rate: heavy ? 0.97 : 1, vary: 0.02, dry: true, maxVoices: 2,
-    });
-    if (!ok) ok = this.sample('goopy_hurt_' + (2 - i), { volume: 0.75, vary: 0.02, dry: true, maxVoices: 2 });
-    if (!ok) this.procPlayerHurt(heavy);
+    const ok = heavy
+      ? this.goopySay('knockdown', ['goopy_knockdown'], { volume: 0.7, priority: 4 })
+      : this.goopySay('hurt', ['goopy_hurt_1', 'goopy_hurt_2', 'goopy_hurt_3'], { volume: 0.66, priority: 4 });
+    if (!ok && !this.buffers.has('goopy_hurt_1')) this.procPlayerHurt(heavy);
     this.duckMusic(0.55, 0.45);
   }
 
@@ -510,7 +530,9 @@ export class CombatAudio {
   }
 
   public playPlayerDeath(): void {
-    if (!this.sample('player_death', { volume: 1.0, vary: 0.02, dry: true })) this.procEnemyDeath();
+    if (!this.goopySay('death', ['goopy_death'], { volume: 0.74, priority: 5, cooldown: 0.5 })) {
+      if (!this.buffers.has('goopy_death')) this.procEnemyDeath();
+    }
     this.duckMusic(0.3, 1.5);
   }
 
@@ -596,6 +618,114 @@ export class CombatAudio {
       osc.start(t);
       osc.stop(t + 0.38);
     });
+  }
+
+  // ==========================================================================
+  // Goopy vocals (selected voice E). One voice at a time; impacts stay separate.
+  // ==========================================================================
+  private goopyVoice: { src: AudioBufferSourceNode; gain: GainNode; priority: number; name: string; end: number } | null = null;
+  private goopyLastVariant: Record<string, string> = {};
+  private goopyLastAt: Record<string, number> = {};
+  private goopyLastPunchAt = -10;
+  private goopyLastVictoryAt = -10;
+
+  private goopySay(group: string, variants: string[], o: {
+    volume?: number; priority?: number; cooldown?: number; chance?: number; delay?: number; rate?: number;
+  } = {}): boolean {
+    const ctx = this.ready();
+    if (!ctx) return false;
+    const now = ctx.currentTime;
+    if (now - (this.goopyLastAt[group] ?? -10) < (o.cooldown ?? 0)) return false;
+    if (o.chance !== undefined && Math.random() > o.chance) return false;
+    const priority = o.priority ?? 1;
+    const current = this.goopyVoice;
+    if (current && current.end > now) {
+      if (priority < current.priority) return false;
+      // Don't stack light punch grunts over any other ongoing Goopy vocal.
+      if (priority === 1 && group !== 'dialogue') return false;
+    }
+    const loaded = variants.filter((n) => this.buffers.has(n));
+    if (!loaded.length) return false;
+    const alternatives = loaded.filter((n) => n !== this.goopyLastVariant[group]);
+    const pool = alternatives.length ? alternatives : loaded;
+    const name = pool[Math.floor(Math.random() * pool.length)];
+    const buf = this.buffers.get(name)!;
+    const delay = o.delay ?? 0;
+    if (current && current.end > now) {
+      try {
+        current.gain.gain.cancelScheduledValues(now);
+        current.gain.gain.setValueAtTime(current.gain.gain.value, now);
+        current.gain.gain.linearRampToValueAtTime(0, now + 0.025);
+        current.src.stop(now + 0.03);
+      } catch { /* already stopped */ }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * 0.015);
+    const gain = ctx.createGain();
+    gain.gain.value = o.volume ?? 0.55;
+    // Dry so the voice stays clear and consistent through hit muffling.
+    src.connect(gain).connect(this.masterGain ?? ctx.destination);
+    const voice = { src, gain, priority, name, end: now + delay + buf.duration / src.playbackRate.value };
+    this.goopyVoice = voice;
+    src.onended = () => {
+      if (this.goopyVoice === voice) this.goopyVoice = null;
+      src.disconnect();
+      gain.disconnect();
+    };
+    src.start(now + delay);
+    this.goopyLastVariant[group] = name;
+    this.goopyLastAt[group] = now;
+    return true;
+  }
+
+  public playGoopyAttack(attack: string): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (attack === 'HAYMAKER') {
+      this.goopySay('heavy_release', ['goopy_heavy_release'], { volume: 0.68, priority: 3, cooldown: 0.3 });
+      this.goopyLastPunchAt = now;
+      return;
+    }
+    if (now - this.goopyLastPunchAt < 0.65) return;
+    const jab = attack === 'JAB';
+    const variants = jab
+      ? ['goopy_jab_1', 'goopy_jab_2', 'goopy_jab_3']
+      : ['goopy_cross_1', 'goopy_cross_2', 'goopy_cross_3'];
+    if (this.goopySay(jab ? 'jab' : 'cross', variants, { volume: jab ? 0.46 : 0.52, priority: 1, chance: 0.65 })) {
+      this.goopyLastPunchAt = now;
+    }
+  }
+
+  public playGoopyCharge(): void {
+    this.goopySay('charge', ['goopy_heavy_charge'], { volume: 0.45, priority: 2, cooldown: 0.5 });
+  }
+
+  public playGoopyDodge(): void {
+    this.goopySay('dodge', ['goopy_dodge'], { volume: 0.46, priority: 2, cooldown: 1.2, chance: 0.7 });
+  }
+
+  public playGoopyParry(perfect = false): void {
+    if (perfect) this.goopySay('perfect_parry', ['goopy_perfect_parry'], { volume: 0.64, priority: 3, cooldown: 0.4 });
+    else this.goopySay('parry', ['goopy_parry'], { volume: 0.54, priority: 2, cooldown: 0.7, chance: 0.75 });
+  }
+
+  public playGoopyVictory(mission = false): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    if (!mission && ctx.currentTime - this.goopyLastVictoryAt < 1.5) return;
+    if (this.goopySay('victory', ['goopy_victory'], { volume: 0.64, priority: 4, delay: mission ? 0.15 : 0.2 })) {
+      this.goopyLastVictoryAt = ctx.currentTime;
+    }
+  }
+
+  /** Dialogue/emote vocal slot, e.g. goopy_vocal_hm. */
+  public playGoopyEmote(slot: string): boolean {
+    const base = slot.startsWith('goopy_vocal_') ? slot : 'goopy_vocal_' + slot;
+    const variants = [base];
+    if (this.buffers.has(base + '_2')) variants.push(base + '_2');
+    return this.goopySay(base, variants, { volume: 0.72, priority: 4 });
   }
 
   // ==========================================================================

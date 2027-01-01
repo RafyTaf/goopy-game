@@ -225,23 +225,19 @@
     ]
   },
   "player_death": {
-    "file": "player_death.mp3",
-    "generation_id": "w2cyexckqkYiB7meDLz3",
-    "source": "elevenlabs",
-    "trim": [
-      0.288,
-      0.97
-    ]
+    "file": "goopy/goopy_death.mp3",
+    "generation_id": "tiqQpVp6vUwEzBzLuueT",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
   },
   "player_hurt_heavy": {
-    "file": "goopy_hurt_2.mp3",
-    "generation_id": "OO3FzPKv2OpcrqJqYA27",
-    "source": "elevenlabs (replaced by soft, distorted young alien hurt sound)"
+    "file": "goopy/goopy_hurt_2.mp3",
+    "generation_id": "YP6Cv10uFci5pb70pvs5",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
   },
   "player_hurt_light": {
-    "file": "goopy_hurt_1.mp3",
-    "generation_id": "mp9a41oHEd6M3ky175zO",
-    "source": "elevenlabs (replaced by soft, distorted young alien hurt sound)"
+    "file": "goopy/goopy_hurt_1.mp3",
+    "generation_id": "T5vlaVOarkGQUjhix41J",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
   },
   "lock_on": {
     "file": "lock_on.mp3",
@@ -574,13 +570,9 @@
     ]
   },
   "goopy_hurt_1": {
-    "file": "goopy_hurt_1.mp3",
-    "generation_id": "mp9a41oHEd6M3ky175zO",
-    "source": "elevenlabs + lowered pitch and warbly alien filter",
-    "trim": [
-      0.015,
-      0.38
-    ]
+    "file": "goopy/goopy_hurt_1.mp3",
+    "generation_id": "T5vlaVOarkGQUjhix41J",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
   },
   "zip_hurt_2": {
     "file": "zip_hurt_2.mp3",
@@ -592,13 +584,129 @@
     ]
   },
   "goopy_hurt_2": {
-    "file": "goopy_hurt_2.mp3",
-    "generation_id": "OO3FzPKv2OpcrqJqYA27",
-    "source": "elevenlabs + lowered pitch and warbly alien filter",
-    "trim": [
-      0.025,
-      0.46
-    ]
+    "file": "goopy/goopy_hurt_2.mp3",
+    "generation_id": "YP6Cv10uFci5pb70pvs5",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_hm": {
+    "file": "goopy/goopy_vocal_hm.mp3",
+    "generation_id": "ELH15ccbWSmoAyHP6FPL",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_hm_2": {
+    "file": "goopy/goopy_vocal_hm_2.mp3",
+    "generation_id": "p6Zz4YQkFRYmYgzCw2lQ",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_chirp": {
+    "file": "goopy/goopy_vocal_chirp.mp3",
+    "generation_id": "YQFlscZetgsFsZzhf80n",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_grunt": {
+    "file": "goopy/goopy_vocal_grunt.mp3",
+    "generation_id": "WCpWkwhiB7WN1gzZRYMZ",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_chirp_2": {
+    "file": "goopy/goopy_vocal_chirp_2.mp3",
+    "generation_id": "sc7vr8cdqphGmxQtiPNe",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_gasp": {
+    "file": "goopy/goopy_vocal_gasp.mp3",
+    "generation_id": "HgMGOnqTiizMn7hnDCMu",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_hup": {
+    "file": "goopy/goopy_vocal_hup.mp3",
+    "generation_id": "v7TxSiT18sYcj9Tm8FjD",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_sigh": {
+    "file": "goopy/goopy_vocal_sigh.mp3",
+    "generation_id": "OQ6Rdxay1zdWnQSUDm70",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_jab_2": {
+    "file": "goopy/goopy_jab_2.mp3",
+    "generation_id": "ZbDTQypPl419fTj847QU",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_jab_1": {
+    "file": "goopy/goopy_jab_1.mp3",
+    "generation_id": "AOX9wXT7tVz14uoLj8mk",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_jab_3": {
+    "file": "goopy/goopy_jab_3.mp3",
+    "generation_id": "SBmYWuQK9vSosoVqLCMB",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_cross_2": {
+    "file": "goopy/goopy_cross_2.mp3",
+    "generation_id": "6nu8IEiH3gCL6AFmXjoG",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_cross_1": {
+    "file": "goopy/goopy_cross_1.mp3",
+    "generation_id": "wuXeggg84xw5IKb2wUnB",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_cross_3": {
+    "file": "goopy/goopy_cross_3.mp3",
+    "generation_id": "B6OeVksxCmqrc4rOq9G0",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_heavy_charge": {
+    "file": "goopy/goopy_heavy_charge.mp3",
+    "generation_id": "GJeNTpw7NzXgdVnZ1Pfw",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_heavy_release": {
+    "file": "goopy/goopy_heavy_release.mp3",
+    "generation_id": "fU4TBzzvPQKzdKvjnpN8",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_parry": {
+    "file": "goopy/goopy_parry.mp3",
+    "generation_id": "C58UT7I8mZgkoskA5dqE",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_dodge": {
+    "file": "goopy/goopy_dodge.mp3",
+    "generation_id": "O8GFQ12aGX59pT4zwuuk",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_perfect_parry": {
+    "file": "goopy/goopy_perfect_parry.mp3",
+    "generation_id": "yeWa5XqT1CrvKO730BhJ",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_hurt_3": {
+    "file": "goopy/goopy_hurt_3.mp3",
+    "generation_id": "Kakly0B9F8wcwanqXoCd",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_knockdown": {
+    "file": "goopy/goopy_knockdown.mp3",
+    "generation_id": "CrLPrQcM5Q21HP8NnZJe",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_death": {
+    "file": "goopy/goopy_death.mp3",
+    "generation_id": "tiqQpVp6vUwEzBzLuueT",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_victory": {
+    "file": "goopy/goopy_victory.mp3",
+    "generation_id": "ef7rLA8oW3bKick56Ozm",
+    "source": "elevenlabs (Goopy voice E: pitch 0.72 + subtle warble)"
+  },
+  "goopy_vocal_laugh": {
+    "file": "goopy/goopy_vocal_laugh.mp3",
+    "generation_id": "om0rMTmvCukOusZekw4e",
+    "source": "elevenlabs (selected Goopy giggle E)"
   },
   "_flow": {
     "flow_id": "PEOguq5VJbSxweOlah7U",

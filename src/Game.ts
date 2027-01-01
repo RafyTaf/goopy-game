@@ -177,6 +177,7 @@ export class Game {
     this.captiveNpc = new CaptiveNpc(this.scene);
     this.dialogueUI = new DialogueUI({
       onPlayUiTap: () => this.audio.playUiTap(),
+      onGoopyVocal: (slot) => { this.audio.playGoopyEmote(slot); },
       onNpcMood: (mood) => this.captiveNpc.setMood(mood),
       onClose: () => this.handleDialogueClosed(),
     });
@@ -842,9 +843,11 @@ export class Game {
       : 'ROOM ' + room.id + '/' + SHIP_ROOMS.length + ' · ' + room.name;
     this.showCallout(label, room.isOutdoor ? '#fde047' : '#38bdf8', true);
     this.audio.playWaveStart();
+    if (room.isOutdoor) this.audio.playGoopyEmote('goopy_vocal_hup');
 
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
+      this.audio.playGoopyEmote('goopy_vocal_gasp');
     }
   }
 
@@ -852,6 +855,7 @@ export class Game {
     this.playerRig.triggerEvent?.('victory');
     if (!isFinal) this.audio.playWaveClear();
     if (isFinal) {
+      this.audio.playGoopyVictory(true);
       this.showCallout('MISSION ACCOMPLISHED!', '#fde047', true);
       return;
     }
@@ -1171,9 +1175,11 @@ export class Game {
             this.audio.playWhoosh(isFinal ? 0.72 : 1.12, isFinal ? 0.2 : 0.14);
             if (isFinal) {
               this.audio.playCounterFinal();
+              this.audio.playGoopyAttack('HAYMAKER');
             } else {
               this.audio.playCounterHit(contactIndex);
               this.audio.playEnemyHurt(cinSlot.ai.archetypeId);
+              this.audio.playGoopyAttack(contactIndex % 2 === 0 ? 'JAB' : 'CROSS');
             }
             cinSlot.rig.triggerHitFlash(0.055, 0.18);
             this.effects.spawnSparks(
@@ -1299,6 +1305,7 @@ export class Game {
               }
             }
             this.onAllEnemiesDefeatedCheck();
+            if (!this.player.isDead()) this.audio.playGoopyVictory();
           },
         );
       }
@@ -1312,6 +1319,7 @@ export class Game {
       {
         onHeavyChargeStart: (pos) => {
           this.audio.playHeavyCharge();
+          this.audio.playGoopyCharge();
           this.effects.spawnImpactRing(pos.x, 0.14, pos.z, 0xfb923c, 0.28, 1.35, 0.22, false);
         },
         onSwing: (atk, pos, rot) => {
@@ -1320,6 +1328,7 @@ export class Game {
             atk.name === 'HAYMAKER' ? 0.8 :
             atk.name === 'HOOK' ? 0.95 : 1.18;
           this.audio.playWhoosh(pitch, atk.name === 'COUNTER' ? 0.3 : 0.2);
+          this.audio.playGoopyAttack(atk.name);
           const color =
             atk.name === 'COUNTER' ? 0xfde047 :
             atk.name === 'HAYMAKER' ? 0xfb923c :
@@ -1335,6 +1344,7 @@ export class Game {
         },
         onDodge: (pos) => {
           this.audio.playDodge();
+          this.audio.playGoopyDodge();
           this.effects.spawnImpactRing(pos.x, 0.1, pos.z, 0x94a3b8, 0.3, 1.15, 0.18);
           this.effects.spawnDustPuff(pos.x, pos.z, 7, 0.35);
         },
@@ -1558,6 +1568,7 @@ export class Game {
     if (playerOutdoors && !this.cinematicCounter.isActive() && !this.player.isInvulnerable() && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
       this.ringOut.startDrift('player', this.player.x, this.player.z, this.player.vx, this.player.vz, this.player.rotation);
       this.audio.playRingOut();
+      this.audio.playPlayerDeath();
       this.effects.spawnSparks(this.player.x, 0.5, this.player.z, 0x38bdf8, 16, 3, 9, 1.0);
       this.showCallout('LOST IN SPACE!', '#38bdf8', true);
     }
@@ -1775,6 +1786,7 @@ export class Game {
             slot.rig.triggerEvent?.('parried');
             this.audio.playPerfectParry();
             this.audio.playSlowMoWhoosh();
+            this.audio.playGoopyParry(true);
             this.effects.spawnPerfectParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopPerfectParry, CONFIG.feel.shakePerfectParry);
             this.slowMoScale = CONFIG.feel.perfectParrySlowMoScale;
@@ -1792,6 +1804,7 @@ export class Game {
             this.playerRig.triggerEvent?.('parry');
             slot.rig.triggerEvent?.('parried');
             this.audio.playParry();
+            this.audio.playGoopyParry(false);
             this.audio.playStagger();
             this.effects.spawnParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);

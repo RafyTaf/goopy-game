@@ -3,6 +3,7 @@ import { storyState } from '../story/StoryState';
 
 export interface DialogueUIHooks {
   onPlayUiTap?: () => void;
+  onGoopyVocal?: (slot: string) => void;
   onNpcMood?: (mood: NpcAnimMood) => void;
   onClose?: () => void;
 }
@@ -294,6 +295,25 @@ export class DialogueUI {
     if (node.npcMood) {
       this.hooks.onNpcMood?.(node.npcMood);
     }
+    // Nodes with an explicit goopyVocal are played by the voice-bark system.
+    const explicit = (node as DialogueNode & { goopyVocal?: string }).goopyVocal;
+    if (node.speaker === 'goopy' && !explicit && !this.goopyChoiceVocal) {
+      this.hooks.onGoopyVocal?.(DialogueUI.goopyVocalForText(node.text));
+    }
+    this.goopyChoiceVocal = false;
+  }
+
+  private goopyChoiceVocal = false;
+
+  private static goopyVocalForText(text: string): string {
+    const t = text.toLowerCase();
+    if (/\b(bye|goodbye|walk away)\b/.test(t)) return 'goopy_vocal_sigh';
+    if (/\b(whoa|what\?!)\b/.test(t)) return 'goopy_vocal_gasp';
+    if (t.includes('?')) return 'goopy_vocal_hm';
+    if (/\b(clear|take|fight|got this|let's go)\b/.test(t)) return 'goopy_vocal_hup';
+    if (/\b(haha|laugh)\b/.test(t)) return 'goopy_vocal_laugh';
+    if (/\b(no|not|whatever|scoff)\b/.test(t)) return 'goopy_vocal_grunt';
+    return 'goopy_vocal_chirp';
   }
 
   private getVisibleChoices(node: DialogueNode): DialogueChoice[] {
@@ -341,6 +361,15 @@ export class DialogueUI {
       label: choice.label,
       major: Boolean(choice.major),
     });
+
+    const nextNode = choice.next ? this.scene.nodes[choice.next] as (DialogueNode & { goopyVocal?: string }) | undefined : undefined;
+    this.goopyChoiceVocal = false;
+    if (!nextNode?.goopyVocal) {
+      const t = (choice as DialogueChoice & { tone?: string }).tone;
+      const slot = t === 'helpful' ? 'chirp' : t === 'jerk' ? 'grunt' : t === 'bye' ? 'sigh' : DialogueUI.goopyVocalForText(choice.label);
+      this.hooks.onGoopyVocal?.('goopy_vocal_' + slot.replace('goopy_vocal_', ''));
+      this.goopyChoiceVocal = Boolean(choice.next);
+    }
 
     if (choice.major) {
       this.showMajorToast();
