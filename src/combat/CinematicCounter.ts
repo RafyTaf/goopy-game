@@ -90,8 +90,8 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 0.88,
     slowMoScale: 0.44,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.22, strength: 'light',    hitStop: 0.032, shake: 0.10, sparkColor: 0xffffff },
-      { frame: 13, hand: 'right', damageFrac: 0.30, strength: 'finisher', hitStop: 0.042, shake: 0.16, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.22, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+      { frame: 13, hand: 'right', damageFrac: 0.30, strength: 'finisher', hitStop: 0.048, shake: 0.16, sparkColor: 0xffd166 },
       { frame: 23, hand: 'left',  damageFrac: 0.48, strength: 'counter',  hitStop: 0.082, shake: 0.28, sparkColor: 0xfde047 },
     ],
   },
@@ -109,9 +109,9 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 0.92,
     slowMoScale: 0.44,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.028, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 10, hand: 'right', damageFrac: 0.18, strength: 'light',    hitStop: 0.028, shake: 0.10, sparkColor: 0xffffff },
-      { frame: 16, hand: 'left',  damageFrac: 0.24, strength: 'finisher', hitStop: 0.040, shake: 0.15, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 10, hand: 'right', damageFrac: 0.18, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+      { frame: 16, hand: 'left',  damageFrac: 0.24, strength: 'finisher', hitStop: 0.048, shake: 0.15, sparkColor: 0xffd166 },
       { frame: 24, hand: 'right', damageFrac: 0.42, strength: 'counter',  hitStop: 0.085, shake: 0.30, sparkColor: 0xfde047 },
     ],
   },
@@ -129,10 +129,10 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 1.32,
     slowMoScale: 0.36,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.08, sparkColor: 0xffffff },
-      { frame: 10, hand: 'right', damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 15, hand: 'left',  damageFrac: 0.15, strength: 'finisher', hitStop: 0.036, shake: 0.13, sparkColor: 0xffd166 },
-      { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.040, shake: 0.15, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.048, shake: 0.08, sparkColor: 0xffffff },
+      { frame: 10, hand: 'right', damageFrac: 0.12, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 15, hand: 'left',  damageFrac: 0.15, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
+      { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.048, shake: 0.15, sparkColor: 0xffd166 },
       { frame: 34, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.098, shake: 0.34, sparkColor: 0xfde047 },
     ],
   },
@@ -150,9 +150,9 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 1.28,
     slowMoScale: 0.36,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.030, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 12, hand: 'right', damageFrac: 0.19, strength: 'finisher', hitStop: 0.038, shake: 0.14, sparkColor: 0xffd166 },
-      { frame: 19, hand: 'left',  damageFrac: 0.20, strength: 'finisher', hitStop: 0.042, shake: 0.16, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 12, hand: 'right', damageFrac: 0.19, strength: 'finisher', hitStop: 0.048, shake: 0.14, sparkColor: 0xffd166 },
+      { frame: 19, hand: 'left',  damageFrac: 0.20, strength: 'finisher', hitStop: 0.048, shake: 0.16, sparkColor: 0xffd166 },
       { frame: 33, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.098, shake: 0.36, sparkColor: 0xfb923c },
     ],
   },
@@ -172,8 +172,8 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 0.94,
     slowMoScale: 0.42,
     contacts: [
-      { frame: 6,  hand: 'left',  damageFrac: 0.22, strength: 'light',    hitStop: 0.036, shake: 0.12, sparkColor: 0xffffff },
-      { frame: 16, hand: 'right', damageFrac: 0.34, strength: 'heavy',    hitStop: 0.052, shake: 0.20, sparkColor: 0xffd166 },
+      { frame: 6,  hand: 'left',  damageFrac: 0.22, strength: 'light',    hitStop: 0.048, shake: 0.12, sparkColor: 0xffffff },
+      { frame: 16, hand: 'right', damageFrac: 0.34, strength: 'heavy',    hitStop: 0.058, shake: 0.20, sparkColor: 0xffd166 },
       { frame: 25, hand: 'left',  damageFrac: 0.44, strength: 'counter',  hitStop: 0.088, shake: 0.32, sparkColor: 0xfde047 },
     ],
   },
@@ -191,8 +191,8 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 0.94,
     slowMoScale: 0.42,
     contacts: [
-      { frame: 6,  hand: 'right', damageFrac: 0.22, strength: 'light',    hitStop: 0.036, shake: 0.12, sparkColor: 0xffffff },
-      { frame: 15, hand: 'left',  damageFrac: 0.34, strength: 'heavy',    hitStop: 0.050, shake: 0.20, sparkColor: 0xffd166 },
+      { frame: 6,  hand: 'right', damageFrac: 0.22, strength: 'light',    hitStop: 0.048, shake: 0.12, sparkColor: 0xffffff },
+      { frame: 15, hand: 'left',  damageFrac: 0.34, strength: 'heavy',    hitStop: 0.058, shake: 0.20, sparkColor: 0xffd166 },
       { frame: 25, hand: 'right', damageFrac: 0.44, strength: 'counter',  hitStop: 0.088, shake: 0.32, sparkColor: 0xfde047 },
     ],
   },
@@ -210,10 +210,10 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 1.46,
     slowMoScale: 0.35,
     contacts: [
-      { frame: 6,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.030, shake: 0.10, sparkColor: 0xffffff },
-      { frame: 14, hand: 'right', damageFrac: 0.14, strength: 'finisher', hitStop: 0.036, shake: 0.14, sparkColor: 0xffd166 },
-      { frame: 20, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.036, shake: 0.14, sparkColor: 0xffd166 },
-      { frame: 26, hand: 'right', damageFrac: 0.15, strength: 'heavy',    hitStop: 0.044, shake: 0.18, sparkColor: 0xfb923c },
+      { frame: 6,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+      { frame: 14, hand: 'right', damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.14, sparkColor: 0xffd166 },
+      { frame: 20, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.14, sparkColor: 0xffd166 },
+      { frame: 26, hand: 'right', damageFrac: 0.15, strength: 'heavy',    hitStop: 0.048, shake: 0.18, sparkColor: 0xfb923c },
       { frame: 38, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.105, shake: 0.38, sparkColor: 0xfde047 },
     ],
   },
@@ -231,9 +231,9 @@ const SEQUENCES: CinematicSeqSpec[] = [
     slowMoEnd: 1.46,
     slowMoScale: 0.35,
     contacts: [
-      { frame: 6,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.032, shake: 0.11, sparkColor: 0xffffff },
-      { frame: 14, hand: 'right', damageFrac: 0.19, strength: 'finisher', hitStop: 0.040, shake: 0.16, sparkColor: 0xffd166 },
-      { frame: 22, hand: 'left',  damageFrac: 0.20, strength: 'heavy',    hitStop: 0.046, shake: 0.18, sparkColor: 0xffd166 },
+      { frame: 6,  hand: 'left',  damageFrac: 0.16, strength: 'light',    hitStop: 0.048, shake: 0.11, sparkColor: 0xffffff },
+      { frame: 14, hand: 'right', damageFrac: 0.19, strength: 'finisher', hitStop: 0.048, shake: 0.16, sparkColor: 0xffd166 },
+      { frame: 22, hand: 'left',  damageFrac: 0.20, strength: 'heavy',    hitStop: 0.048, shake: 0.18, sparkColor: 0xffd166 },
       { frame: 38, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.105, shake: 0.40, sparkColor: 0xfb923c },
     ],
   },
@@ -247,15 +247,15 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_A',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.76,
+    pairDist: 1.74,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
     slowMoScale: 0.45,
     contacts: [
-      { frame: 5,  hand: 'right', damageFrac: 0.20, strength: 'light',    hitStop: 0.026, shake: 0.08, sparkColor: 0xffffff },
-      { frame: 11, hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 16, hand: 'right', damageFrac: 0.20, strength: 'finisher', hitStop: 0.034, shake: 0.13, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'right', damageFrac: 0.20, strength: 'light',    hitStop: 0.048, shake: 0.08, sparkColor: 0xffffff },
+      { frame: 11, hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 16, hand: 'right', damageFrac: 0.20, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
       { frame: 23, hand: 'left',  damageFrac: 0.42, strength: 'counter',  hitStop: 0.078, shake: 0.26, sparkColor: 0xfde047 },
     ],
   },
@@ -267,15 +267,15 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Countered_B',
     frames: 32,
     duration: 32 / FPS,
-    pairDist: 1.76,
+    pairDist: 1.74,
     finishType: 'pushback',
     slowMoStart: 0.70,
     slowMoEnd: 0.86,
     slowMoScale: 0.45,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.026, shake: 0.08, sparkColor: 0xffffff },
-      { frame: 11, hand: 'right', damageFrac: 0.20, strength: 'light',    hitStop: 0.028, shake: 0.10, sparkColor: 0xffffff },
-      { frame: 17, hand: 'left',  damageFrac: 0.20, strength: 'finisher', hitStop: 0.034, shake: 0.13, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.048, shake: 0.08, sparkColor: 0xffffff },
+      { frame: 11, hand: 'right', damageFrac: 0.20, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+      { frame: 17, hand: 'left',  damageFrac: 0.20, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
       { frame: 23, hand: 'right', damageFrac: 0.42, strength: 'counter',  hitStop: 0.078, shake: 0.26, sparkColor: 0xfde047 },
     ],
   },
@@ -287,16 +287,16 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_A',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.76,
+    pairDist: 1.74,
     finishType: 'space_launch',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
     slowMoScale: 0.36,
     contacts: [
-      { frame: 5,  hand: 'right', damageFrac: 0.14, strength: 'light',    hitStop: 0.024, shake: 0.08, sparkColor: 0xffffff },
-      { frame: 11, hand: 'left',  damageFrac: 0.13, strength: 'light',    hitStop: 0.024, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 16, hand: 'right', damageFrac: 0.14, strength: 'finisher', hitStop: 0.030, shake: 0.12, sparkColor: 0xffd166 },
-      { frame: 21, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.034, shake: 0.14, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'right', damageFrac: 0.14, strength: 'light',    hitStop: 0.048, shake: 0.08, sparkColor: 0xffffff },
+      { frame: 11, hand: 'left',  damageFrac: 0.13, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 16, hand: 'right', damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.12, sparkColor: 0xffd166 },
+      { frame: 21, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.14, sparkColor: 0xffd166 },
       { frame: 33, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.094, shake: 0.32, sparkColor: 0xfde047 },
     ],
   },
@@ -308,15 +308,15 @@ const SEQUENCES: CinematicSeqSpec[] = [
     enemyClip: 'Executed_B',
     frames: 48,
     duration: 48 / FPS,
-    pairDist: 1.76,
+    pairDist: 1.74,
     finishType: 'flatten',
     slowMoStart: 1.00,
     slowMoEnd: 1.26,
     slowMoScale: 0.36,
     contacts: [
-      { frame: 5,  hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
-      { frame: 11, hand: 'right', damageFrac: 0.18, strength: 'finisher', hitStop: 0.034, shake: 0.13, sparkColor: 0xffd166 },
-      { frame: 17, hand: 'left',  damageFrac: 0.19, strength: 'finisher', hitStop: 0.038, shake: 0.15, sparkColor: 0xffd166 },
+      { frame: 5,  hand: 'left',  damageFrac: 0.18, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+      { frame: 11, hand: 'right', damageFrac: 0.18, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
+      { frame: 17, hand: 'left',  damageFrac: 0.19, strength: 'finisher', hitStop: 0.048, shake: 0.15, sparkColor: 0xffd166 },
       { frame: 33, hand: 'right', damageFrac: 0.45, strength: 'counter',  hitStop: 0.094, shake: 0.34, sparkColor: 0xfb923c },
     ],
   },
@@ -324,7 +324,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
   // ---- NEW BRUTAL PAIRED SEQUENCES (SpinToss, FlurryUpper, DuckSlam) across Brute, Titan & Zip ----
   ...(['brute', 'heavy', 'trickster'] as EnemyTypeId[]).flatMap((enemyType): CinematicSeqSpec[] => {
     const isTitan = enemyType === 'heavy';
-    const pairDist = isTitan ? 2.62 : enemyType === 'trickster' ? 1.98 : 2.36;
+    const pairDist = isTitan ? 2.48 : enemyType === 'trickster' ? 1.86 : 2.12;
     const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
     return [
       // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
@@ -342,7 +342,7 @@ const SEQUENCES: CinematicSeqSpec[] = [
         slowMoEnd: 1.54,
         slowMoScale: 0.42,
         contacts: [
-          { frame: 12, hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.055, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
+          { frame: 12, hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.058, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
           { frame: 42, hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
         ],
       },
@@ -379,10 +379,10 @@ const SEQUENCES: CinematicSeqSpec[] = [
         slowMoEnd: 1.28,
         slowMoScale: 0.40,
         contacts: [
-          { frame: 6,  hand: 'left',  damageFrac: 0.13, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
-          { frame: 11, hand: 'right', damageFrac: 0.13, strength: 'light',    hitStop: 0.026, shake: 0.10, sparkColor: 0xffffff },
-          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.032, shake: 0.13, sparkColor: 0xffd166 },
-          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.036, shake: 0.15, sparkColor: 0xffd166 },
+          { frame: 6,  hand: 'left',  damageFrac: 0.13, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+          { frame: 11, hand: 'right', damageFrac: 0.13, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
+          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.048, shake: 0.15, sparkColor: 0xffd166 },
           { frame: 33, hand: 'right', damageFrac: 0.44, strength: 'counter',  hitStop: 0.095, shake: 0.36, sparkColor: 0xfde047, boneCrack: true },
         ],
       },
@@ -400,10 +400,10 @@ const SEQUENCES: CinematicSeqSpec[] = [
         slowMoEnd: 1.32,
         slowMoScale: 0.34,
         contacts: [
-          { frame: 6,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.09, sparkColor: 0xffffff },
-          { frame: 11, hand: 'right', damageFrac: 0.12, strength: 'light',    hitStop: 0.026, shake: 0.10, sparkColor: 0xffffff },
-          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.032, shake: 0.13, sparkColor: 0xffd166 },
-          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.036, shake: 0.15, sparkColor: 0xffd166 },
+          { frame: 6,  hand: 'left',  damageFrac: 0.12, strength: 'light',    hitStop: 0.048, shake: 0.09, sparkColor: 0xffffff },
+          { frame: 11, hand: 'right', damageFrac: 0.12, strength: 'light',    hitStop: 0.048, shake: 0.10, sparkColor: 0xffffff },
+          { frame: 16, hand: 'left',  damageFrac: 0.14, strength: 'finisher', hitStop: 0.048, shake: 0.13, sparkColor: 0xffd166 },
+          { frame: 21, hand: 'right', damageFrac: 0.16, strength: 'finisher', hitStop: 0.048, shake: 0.15, sparkColor: 0xffd166 },
           { frame: 33, hand: 'right', damageFrac: 0.46, strength: 'counter',  hitStop: 0.105, shake: 0.40, sparkColor: 0xef4444, boneCrack: true, decapitate: true },
         ],
       },
@@ -454,6 +454,7 @@ export interface ActiveCinematicCounter {
   elapsed: number;
   totalDamage: number;
   firedContacts: Set<number>;
+  firedWindups: Set<number>;
   // Alignment lerp (0.08s quick slide)
   startPlayerX: number;
   startPlayerZ: number;
@@ -658,6 +659,7 @@ export class CinematicCounterManager {
       elapsed: 0,
       totalDamage,
       firedContacts: new Set<number>(),
+      firedWindups: new Set<number>(),
       startPlayerX: playerX,
       startPlayerZ: playerZ,
       startEnemyX: enemyX,
@@ -701,11 +703,77 @@ export class CinematicCounterManager {
     return 1.0;
   }
 
+  /** Returns smooth strike/grab contact weight for runtime fist-to-surface aiming. */
+  public getActiveStrikeContact(): {
+    hand: 'left' | 'right' | 'both';
+    weight: number;
+    isGrab: boolean;
+    isFinal: boolean;
+    heightBias: number;
+  } | null {
+    const act = this.active;
+    if (!act) return null;
+    const f = act.elapsed * FPS;
+    const id = act.spec.id;
+
+    // SpinToss grab & two-hand spin window (f5..f39): hands stay ON the enemy, then release on toss f42!
+    if (id.includes('_spintoss')) {
+      // Check contact punch f12 first (right fist lands on jaw while left grips)
+      const c0 = act.spec.contacts[0];
+      if (c0 && Math.abs(f - c0.frame) <= 3.5) {
+        const w = Math.max(0, 1 - Math.abs(f - c0.frame) / 3.5);
+        const smoothW = w * w * (3 - 2 * w);
+        return { hand: 'right', weight: smoothW, isGrab: false, isFinal: false, heightBias: 0.16 };
+      }
+      // Toss release f42: both hands push through enemy
+      const c1 = act.spec.contacts[1];
+      if (c1 && Math.abs(f - c1.frame) <= 3.5) {
+        const w = Math.max(0, 1 - Math.abs(f - c1.frame) / 3.5);
+        const smoothW = w * w * (3 - 2 * w);
+        return { hand: 'both', weight: smoothW, isGrab: false, isFinal: true, heightBias: 0.12 };
+      }
+      // Collar grab f6..f9 and two-hand spin f16..f38
+      if (f >= 5.5 && f <= 9.5) {
+        const w = Math.min(1, (f - 5.5) / 1.5, (9.5 - f) / 1.5);
+        return { hand: 'left', weight: Math.max(0, w) * 0.92, isGrab: true, isFinal: false, heightBias: 0.10 };
+      }
+      if (f >= 16 && f <= 38) {
+        const w = Math.min(1, (f - 16) / 2.0, (38 - f) / 2.0);
+        return { hand: 'both', weight: Math.max(0, w) * 0.88, isGrab: true, isFinal: false, heightBias: 0.08 };
+      }
+      return null;
+    }
+
+    // All other sequences: smooth bell around every contact frame (peaking at 1.0 right on c.frame)
+    let best: { hand: 'left' | 'right' | 'both'; weight: number; isGrab: boolean; isFinal: boolean; heightBias: number } | null = null;
+    const contacts = act.spec.contacts;
+    for (let i = 0; i < contacts.length; i++) {
+      const c = contacts[i];
+      const df = f - c.frame;
+      const winPre = 2.8;
+      const winPost = 2.2;
+      if (df >= -winPre && df <= winPost) {
+        const norm = df < 0 ? 1 + df / winPre : 1 - df / winPost;
+        const w = norm * norm * (3 - 2 * norm);
+        const isFinal = i === contacts.length - 1;
+        const isSlam = isFinal && (id.endsWith('_exec_b') || id.includes('_duckslam'));
+        const isUpper = isFinal && id.includes('_flurryupper');
+        const hand: 'left' | 'right' | 'both' = isSlam ? 'both' : c.hand;
+        const heightBias = isSlam ? -0.08 : isUpper ? 0.22 : isFinal ? 0.14 : 0.06;
+        if (!best || w > best.weight) {
+          best = { hand, weight: w, isGrab: false, isFinal, heightBias };
+        }
+      }
+    }
+    return best;
+  }
+
   public step(
     dt: number,
     onPose: (px: number, pz: number, pRot: number, ex: number, ez: number, eRot: number) => void,
     onContact: (contact: CinematicContact, damageAmount: number, isFinal: boolean, contactIndex: number) => void,
     onFinish: (spec: CinematicSeqSpec, buffered: BufferedPostInput) => void,
+    onWindup?: (contact: CinematicContact, isFinal: boolean, contactIndex: number) => void,
   ): void {
     const act = this.active;
     if (!act) return;
@@ -717,38 +785,77 @@ export class CinematicCounterManager {
     // Quick 0.08s alignment slide into exact paired spacing
     const alignT = Math.min(1, act.elapsed / CONFIG.cinematicCounter.alignDuration);
     const ease = 1 - Math.pow(1 - alignT, 3);
-    // Phase-aware separation for meteor ground-slam sequences (Exec_B & DuckSlam) so bodies never merge while fists land cleanly
+    const currentFrame = act.elapsed * FPS;
     const prog = Math.min(1, act.elapsed / act.spec.duration);
+
+    // Phase-aware spacing:
+    //  - Subtle forward lunge step-in on each strike window (keeps torsos clean, brings fist right in!)
+    //  - Close pull-in during SpinToss grab/spin
+    //  - Smooth separation AFTER meteor slams (Exec_B / DuckSlam) and tosses so fallen bodies never merge
     let phaseExtraHalf = 0;
-    if (act.spec.id.endsWith('_exec_b')) {
-      const slamSpan = act.spec.enemyType === 'heavy' ? 0.46 : act.spec.enemyType === 'trickster' ? 0.22 : 0.42;
-      phaseExtraHalf = THREE.MathUtils.smoothstep(prog, 0.42, 0.62) * slamSpan;
-    } else if (act.spec.id.includes('_duckslam')) {
-      const slamSpan = act.spec.enemyType === 'heavy' ? 0.40 : act.spec.enemyType === 'trickster' ? 0.26 : 0.36;
-      phaseExtraHalf = THREE.MathUtils.smoothstep(prog, 0.50, 0.72) * slamSpan;
+
+    // 1. Strike step-in pulse (negative = step slightly closer during the punch, never merging torsos)
+    let strikeStepIn = 0;
+    for (const c of act.spec.contacts) {
+      const df = Math.abs(currentFrame - c.frame);
+      if (df < 3.5) {
+        const w = 1 - df / 3.5;
+        strikeStepIn = Math.max(strikeStepIn, w * w * (3 - 2 * w));
+      }
     }
+    const maxStepInHalf = act.spec.enemyType === 'heavy' ? 0.035 : act.spec.enemyType === 'trickster' ? 0.03 : 0.035;
+    phaseExtraHalf -= strikeStepIn * maxStepInHalf;
+
+    // 2. SpinToss: keep clean non-merging torso space during spin (f16..f38) while both arms stay ON enemy, then toss sep
+    if (act.spec.id.includes('_spintoss')) {
+      const spinPad = THREE.MathUtils.smoothstep(currentFrame, 14, 22) * (1 - THREE.MathUtils.smoothstep(currentFrame, 40, 46));
+      phaseExtraHalf += spinPad * (act.spec.enemyType === 'heavy' ? 0.14 : 0.10);
+      const tossSep = THREE.MathUtils.smoothstep(currentFrame, 43, 49);
+      phaseExtraHalf += tossSep * 0.22;
+    }
+
+    // 3. Exec_B & DuckSlam: open clean torso breathing room as Goopy leaps up for the meteor slam so torsos NEVER merge,
+    //    while Goopy's runtime arm IK slams both fists directly onto the enemy's surface!
+    if (act.spec.id.endsWith('_exec_b')) {
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.44 : act.spec.enemyType === 'trickster' ? 0.22 : 0.40;
+      phaseExtraHalf += THREE.MathUtils.smoothstep(prog, 0.42, 0.62) * slamSpan;
+    } else if (act.spec.id.includes('_duckslam')) {
+      const slamSpan = act.spec.enemyType === 'heavy' ? 0.36 : act.spec.enemyType === 'trickster' ? 0.22 : 0.34;
+      phaseExtraHalf += THREE.MathUtils.smoothstep(prog, 0.36, 0.62) * slamSpan;
+    } else if (act.spec.id.includes('_flurryupper') || act.spec.id.endsWith('_exec_a')) {
+      const finalF = act.spec.contacts[act.spec.contacts.length - 1]?.frame ?? 33;
+      phaseExtraHalf += THREE.MathUtils.smoothstep(currentFrame, finalF + 3, finalF + 11) * 0.18;
+    }
+
     const px = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX - act.dirX * phaseExtraHalf, ease);
     const pz = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ - act.dirZ * phaseExtraHalf, ease);
     const ex = THREE.MathUtils.lerp(act.startEnemyX, act.targetEnemyX + act.dirX * phaseExtraHalf, ease);
     const ez = THREE.MathUtils.lerp(act.startEnemyZ, act.targetEnemyZ + act.dirZ * phaseExtraHalf, ease);
     onPose(px, pz, act.playerRot, ex, ez, act.enemyRot);
 
-    // Fire any contact frames crossed at 30 FPS
-    const currentFrame = act.elapsed * FPS + 1;
+    // Fire anticipation windups (3 frames before contact) and exact-frame contacts (<= 0.5 frame error!)
     const contacts = act.spec.contacts;
     for (let i = 0; i < contacts.length; i++) {
       const c = contacts[i];
-      if (!act.firedContacts.has(i) && currentFrame >= c.frame) {
+      const isFinal = i === contacts.length - 1;
+      const windupFrame = Math.max(0.5, c.frame - 3.0);
+      if (onWindup && !act.firedWindups.has(i) && currentFrame >= windupFrame) {
+        act.firedWindups.add(i);
+        onWindup(c, isFinal, i);
+      }
+      if (!act.firedContacts.has(i) && currentFrame >= c.frame - 0.15) {
         act.firedContacts.add(i);
-        const isFinal = i === contacts.length - 1;
         act.contactPunch = Math.max(
           act.contactPunch,
-          isFinal ? CONFIG.cinematicCounter.contactPunchIn * 1.45 : CONFIG.cinematicCounter.contactPunchIn,
+          isFinal ? CONFIG.cinematicCounter.contactPunchIn * 1.55 : CONFIG.cinematicCounter.contactPunchIn * 1.1,
         );
         const dmg = Math.max(1, Math.round(act.totalDamage * c.damageFrac));
         onContact(c, dmg, isFinal, i);
       }
     }
+
+    // Keep prog used to avoid unused-local warning
+    void prog;
 
     if (act.elapsed >= act.spec.duration) {
       const doneSpec = act.spec;

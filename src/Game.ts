@@ -61,6 +61,8 @@ export class Game {
   private footstepAccum = 0;
   private lastFootstepTime = -1;
   private wasPlayerDodging = false;
+  public cinematicAudioLog: Array<{ frame: number; elapsed: number; event: string; hand?: string }> = [];
+  private cinStrikeTargetTmp = new THREE.Vector3();
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
   private ship: ShipInterior;
@@ -1206,33 +1208,38 @@ export class Game {
             const dx = cinSlot.ai.x - this.player.x;
             const dz = cinSlot.ai.z - this.player.z;
             const d = Math.hypot(dx, dz) || 1;
-            const impactX = (this.player.x + cinSlot.ai.x) * 0.5;
-            const impactZ = (this.player.z + cinSlot.ai.z) * 0.5;
-            const impactY = cinSlot.ai.spec.id === 'heavy' ? 1.45 : 1.05;
-            this.audio.playWhoosh(isFinal ? 0.72 : 1.12, isFinal ? 0.2 : 0.14);
+            // Spawn impact VFX & blood right AT Goopy's actual striking fist world contact point!
+            this.playerRig.getFistWorldPos(contact.hand, this.curFistPos);
+            const impactX = this.curFistPos.x;
+            const impactY = Math.max(0.45, this.curFistPos.y);
+            const impactZ = this.curFistPos.z;
+            const logFrame = Number((cinAct.elapsed * 30).toFixed(2));
             if (isFinal) {
               this.audio.playCounterFinal();
               this.audio.playGoopyAttack('HAYMAKER');
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'counter_final', hand: contact.hand });
             } else {
               this.audio.playCounterHit(contactIndex);
               this.audio.playEnemyHurt(cinSlot.ai.archetypeId);
               this.audio.playGoopyAttack(contactIndex % 2 === 0 ? 'JAB' : 'CROSS');
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'counter_hit', hand: contact.hand });
             }
-            cinSlot.rig.triggerHitFlash(0.055, 0.18);
+            cinSlot.rig.triggerHitFlash(0.075, 0.28);
+            cinSlot.rig.triggerCinematicImpact(dx / d, dz / d, contact.strength);
             this.effects.spawnSparks(
               impactX,
               impactY,
               impactZ,
               contact.sparkColor,
-              isFinal ? 9 : 5,
-              2.6,
-              isFinal ? 7.5 : 5.2,
-              isFinal ? 0.62 : 0.46,
+              isFinal ? 12 : 7,
+              2.8,
+              isFinal ? 8.2 : 5.8,
+              isFinal ? 0.68 : 0.50,
             );
             this.effects.spawnBloodSpurt(
-              cinSlot.ai.x,
+              impactX,
               impactY,
-              cinSlot.ai.z,
+              impactZ,
               dx / d,
               dz / d,
               contact.decapitate ? 'fountain' : isFinal ? 'brutal' : 'heavy',
@@ -1240,16 +1247,18 @@ export class Game {
             if (contact.boneCrack) {
               this.audio.playBoneCrack();
               this.audio.playBloodBurst();
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'bone_crack', hand: contact.hand });
             }
             if (contact.decapitate && !cinSlot.ai.decapitated) {
               cinSlot.ai.decapitated = true;
               this.audio.playDecapitation();
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'decapitation', hand: contact.hand });
               const headClone = cinSlot.rig.cloneDetachedHead();
               this.effects.spawnDecapitatedHead(
                 headClone,
-                cinSlot.ai.x,
-                impactY + 0.35,
-                cinSlot.ai.z,
+                impactX,
+                impactY + 0.25,
+                impactZ,
                 (dx / d) * 7.8 + (Math.random() - 0.5) * 2.8,
                 6.8,
                 (dz / d) * 7.8 + (Math.random() - 0.5) * 2.8,
@@ -1261,8 +1270,8 @@ export class Game {
             const floorHp = cinAct.spec.isExecution && isFinal ? 1 : 1;
             cinSlot.ai.hp = Math.max(floorHp, cinSlot.ai.hp - dmg);
             this.triggerHitStop(contact.hitStop, contact.shake);
-            this.camJoltX = (dx / d) * (isFinal ? 0.38 : 0.14);
-            this.camJoltZ = (dz / d) * (isFinal ? 0.38 : 0.14);
+            this.camJoltX = (dx / d) * (isFinal ? 0.42 : 0.18);
+            this.camJoltZ = (dz / d) * (isFinal ? 0.42 : 0.18);
           },
           (doneSpec, buffered) => {
             this.player.setCinematicInvulnerable(false, CONFIG.cinematicCounter.postInvulnGrace);
@@ -1342,6 +1351,12 @@ export class Game {
             }
             this.onAllEnemiesDefeatedCheck();
             if (!this.player.isDead()) this.audio.playGoopyVictory();
+          },
+          (contact, isFinal) => {
+            // Anticipation whoosh 3 frames before impact!
+            this.audio.playWhoosh(isFinal ? 0.72 : 1.15, isFinal ? 0.24 : 0.16);
+            const logFrame = Number((cinAct.elapsed * 30).toFixed(2));
+            this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'windup_whoosh', hand: contact.hand });
           },
         );
       }
@@ -1948,6 +1963,7 @@ export class Game {
     this.arena.setPlayerEdgeDanger(edgeDanger, this.player.x, this.player.z);
 
     this.playerRig.setEyeLookTarget(targetPos ? targetPos.x : null, targetPos ? targetPos.z : null);
+    this.syncCinematicStrikeTarget();
     this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), dt);
     if (!this.ringOut.applyToRoot('player', this.playerRig.root, this.gameTime)) {
       SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
@@ -2045,6 +2061,26 @@ export class Game {
     resolveArenaCollision(this.player, CONFIG.player.radius);
   }
 
+  public syncCinematicStrikeTarget(): void {
+    if (this.cinematicCounter.isActive()) {
+      const cinActNow = this.cinematicCounter.active!;
+      const cinTarget = this.enemies.find((e) => e.id === cinActNow.enemyId);
+      const strike = this.cinematicCounter.getActiveStrikeContact();
+      if (cinTarget && strike && strike.weight > 0.01) {
+        this.cinStrikeTargetTmp.set(this.player.x, 1.0, this.player.z);
+        cinTarget.rig.getContactSurfaceWorldPos(this.cinStrikeTargetTmp, this.cinStrikeTargetTmp, strike.heightBias);
+        this.playerRig.setCinematicStrikeTarget(
+          strike.hand,
+          this.cinStrikeTargetTmp,
+          strike.weight,
+          strike.isFinal ? 0.24 : strike.isGrab ? 0.06 : 0.16,
+        );
+        return;
+      }
+    }
+    this.playerRig.setCinematicStrikeTarget(null, null, 0);
+  }
+
   private startCinematicCounter(slot: EnemySlot, forceExec?: boolean, forceVariant?: string): void {
     const isExec =
       forceExec !== undefined
@@ -2090,6 +2126,7 @@ export class Game {
     slot.ai.finishSpawnAnim();
     slot.ai.isCounterVulnerable = false;
     this.effects.setCinematicMode(true);
+    this.cinematicAudioLog = [];
     this.hudEl.classList.add('hud-cutscene-hidden');
     this.controlsHintEl.classList.add('hud-cutscene-hidden');
     this.touchControlsEl.classList.add('hud-cutscene-hidden');

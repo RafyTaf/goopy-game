@@ -47,6 +47,25 @@ export class GltfCharacterVisual implements CharacterVisual {
   private bodyMaterials: THREE.MeshStandardMaterial[] = [];
   private leftSocket: THREE.Object3D | null = null;
   private rightSocket: THREE.Object3D | null = null;
+  private upperArmL: THREE.Object3D | null = null;
+  private upperArmR: THREE.Object3D | null = null;
+  private lowerArmL: THREE.Object3D | null = null;
+  private lowerArmR: THREE.Object3D | null = null;
+  private handBoneL: THREE.Object3D | null = null;
+  private handBoneR: THREE.Object3D | null = null;
+  private bodyBone: THREE.Object3D | null = null;
+  private bodySurfaceSamples: Array<{ mesh: THREE.Mesh; idx: number }> = [];
+
+  // Runtime cinematic striking-arm contact IK + enemy impact snap recoil
+  private cinStrikeHand: 'left' | 'right' | 'both' | null = null;
+  private cinStrikeTarget = new THREE.Vector3();
+  private cinStrikeWeight = 0;
+  private cinStrikeMittBoost = 0;
+  private cinImpactTimer = 0;
+  private cinImpactDuration = 0.16;
+  private cinImpactStrength = 0;
+  private cinImpactDirX = 0;
+  private cinImpactDirZ = 1;
 
   private shadowBlob: THREE.Mesh;
   private lockRingGroup = new THREE.Group();
@@ -224,8 +243,181 @@ export class GltfCharacterVisual implements CharacterVisual {
     return this.currentClip;
   }
 
+  public setCinematicStrikeTarget(
+    hand: 'left' | 'right' | 'both' | null,
+    targetWorld: THREE.Vector3 | null,
+    weight: number,
+    mittBoost = 0.18,
+  ): void {
+    if (!hand || !targetWorld || weight <= 0.005) {
+      this.cinStrikeHand = null;
+      this.cinStrikeWeight = 0;
+      this.cinStrikeMittBoost = 0;
+      return;
+    }
+    this.cinStrikeHand = hand;
+    this.cinStrikeTarget.copy(targetWorld);
+    this.cinStrikeWeight = THREE.MathUtils.clamp(weight, 0, 1);
+    this.cinStrikeMittBoost = mittBoost;
+  }
+
+  public triggerCinematicImpact(dirX: number, dirZ: number, strength: 'light' | 'finisher' | 'heavy' | 'counter'): void {
+    this.cinImpactDirX = dirX;
+    this.cinImpactDirZ = dirZ;
+    this.cinImpactDuration = strength === 'counter' ? 0.20 : strength === 'heavy' ? 0.17 : 0.14;
+    this.cinImpactTimer = this.cinImpactDuration;
+    this.cinImpactStrength = strength === 'counter' ? 1.0 : strength === 'heavy' ? 0.8 : strength === 'finisher' ? 0.68 : 0.52;
+  }
+
+  /** Returns the exact front-facing surface point on this character's body/head toward `fromWorld`. */
+  public getContactSurfaceWorldPos(fromWorld: THREE.Vector3, out: THREE.Vector3, heightBias = 0.08): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const bodyCenter = new THREE.Vector3();
+    if (this.bodyBone) {
+      this.bodyBone.getWorldPosition(bodyCenter);
+    } else {
+      bodyCenter.set(this.root.position.x, this.root.position.y + 0.95, this.root.position.z);
+    }
+    const targetY = bodyCenter.y + heightBias;
+    const toAttacker = new THREE.Vector3(fromWorld.x - bodyCenter.x, 0, fromWorld.z - bodyCenter.z);
+    if (toAttacker.lengthSq() < 1e-6) toAttacker.set(0, 0, 1);
+    toAttacker.normalize();
+
+    if (this.bodySurfaceSamples.length > 0) {
+      const v = new THREE.Vector3();
+      let bestScore = -Infinity;
+      let bestPt: THREE.Vector3 | null = null;
+      for (const s of this.bodySurfaceSamples) {
+        if (!s.mesh.visible) continue;
+        const pos = s.mesh.geometry.attributes.position;
+        v.fromBufferAttribute(pos, s.idx);
+        if (s.mesh instanceof THREE.SkinnedMesh) {
+          s.mesh.applyBoneTransform(s.idx, v);
+        }
+        v.applyMatrix4(s.mesh.matrixWorld);
+        // Prefer vertices on the front face toward the attacker near targetY
+        const frontDot = (v.x - bodyCenter.x) * toAttacker.x + (v.z - bodyCenter.z) * toAttacker.z;
+        const dy = Math.abs(v.y - targetY);
+        const score = frontDot - dy * 0.55;
+        if (score > bestScore) {
+          bestScore = score;
+          if (!bestPt) bestPt = v.clone();
+          else bestPt.copy(v);
+        }
+      }
+      if (bestPt) {
+        // Pull back 0.07m along toAttacker so Goopy's ~0.13m boxing glove kisses/slightly indents the surface (0-2cm!)
+        out.copy(bestPt).addScaledVector(toAttacker, 0.07);
+        return out;
+      }
+    }
+    out.copy(bodyCenter).addScaledVector(toAttacker, 0.44);
+    out.y = targetY;
+    return out;
+  }
+
+  private applyCinematicArmAim(side: 'L' | 'R', targetWorld: THREE.Vector3, weight: number, mittBoost: number): void {
+    const upper = side === 'L' ? this.upperArmL : this.upperArmR;
+    const lower = side === 'L' ? this.lowerArmL : this.lowerArmR;
+    const hand = side === 'L' ? this.handBoneL : this.handBoneR;
+    const sock = side === 'L' ? this.leftSocket : this.rightSocket;
+    if (!upper || !lower || !upper.parent) return;
+
+    this.root.updateMatrixWorld(true);
+    const pSh = new THREE.Vector3();
+    const pEnd = new THREE.Vector3();
+    upper.getWorldPosition(pSh);
+    if (sock) sock.getWorldPosition(pEnd);
+    else if (hand) hand.getWorldPosition(pEnd);
+    else lower.getWorldPosition(pEnd);
+
+    const vCur = pEnd.clone().sub(pSh);
+    const curLen = vCur.length();
+    const vTgt = targetWorld.clone().sub(pSh);
+    const tgtLen = vTgt.length();
+    if (curLen < 0.05 || tgtLen < 0.05) return;
+
+    // 1. Aim upperArm cleanly toward targetWorld in world space, blended by weight
+    const dirCur = vCur.clone().divideScalar(curLen);
+    const dirTgt = vTgt.clone().divideScalar(tgtLen);
+    const qDeltaWorld = new THREE.Quaternion().setFromUnitVectors(dirCur, dirTgt);
+    const qAimWorld = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), qDeltaWorld, weight);
+
+    const parentWorldQ = new THREE.Quaternion();
+    upper.parent.getWorldQuaternion(parentWorldQ);
+    const upperWorldQ = new THREE.Quaternion();
+    upper.getWorldQuaternion(upperWorldQ);
+    upperWorldQ.premultiply(qAimWorld);
+    upper.quaternion.copy(parentWorldQ.invert().multiply(upperWorldQ));
+
+    // 2. Smoothly stretch upper+lower arm along local Y so the glove surface reaches targetWorld cleanly
+    //    Keep slight lateral bulk so stretched punches stay chunky & cartoon-solid (never thin noodles!)
+    const ratio = THREE.MathUtils.clamp(tgtLen / curLen, 0.75, 3.10);
+    const perBoneStretch = Math.sqrt(ratio);
+    const blendStretch = THREE.MathUtils.lerp(1.0, perBoneStretch, weight);
+    const bulk = 1 + Math.max(0, blendStretch - 1) * 0.22;
+    upper.scale.set(upper.scale.x * bulk, upper.scale.y * blendStretch, upper.scale.z * bulk);
+    lower.scale.set(lower.scale.x * bulk, lower.scale.y * blendStretch, lower.scale.z * bulk);
+
+    // 3. Subtle cartoon fist enlargement on impact peak
+    if (hand && mittBoost > 0 && weight > 0.35) {
+      const m = 1 + mittBoost * ((weight - 0.35) / 0.65);
+      hand.scale.multiplyScalar(m);
+    }
+
+    // 4. Fine-tune residual offset by nudging lowerArm aim on peak contact so socket lands within ~1cm
+    if (weight > 0.5 && lower.parent) {
+      this.root.updateMatrixWorld(true);
+      const pElb = new THREE.Vector3();
+      lower.getWorldPosition(pElb);
+      if (sock) sock.getWorldPosition(pEnd);
+      else if (hand) hand.getWorldPosition(pEnd);
+      const fCur = pEnd.clone().sub(pElb);
+      const fTgt = targetWorld.clone().sub(pElb);
+      if (fCur.lengthSq() > 0.002 && fTgt.lengthSq() > 0.002) {
+        const qForeDelta = new THREE.Quaternion().setFromUnitVectors(fCur.clone().normalize(), fTgt.clone().normalize());
+        const qForeBlend = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), qForeDelta, (weight - 0.5) * 2.0);
+        const lParQ = new THREE.Quaternion();
+        lower.parent.getWorldQuaternion(lParQ);
+        const lWldQ = new THREE.Quaternion();
+        lower.getWorldQuaternion(lWldQ);
+        lWldQ.premultiply(qForeBlend);
+        lower.quaternion.copy(lParQ.invert().multiply(lWldQ));
+        // Final length match on lowerArm so fist surface is dead-on 0..2cm even on bent-elbow hooks vs 1.5x Titan
+        const fRatio = THREE.MathUtils.clamp(fTgt.length() / Math.max(0.04, fCur.length()), 0.75, 3.60);
+        const fBlend = (weight - 0.5) * 2.0;
+        lower.scale.y *= THREE.MathUtils.lerp(1.0, fRatio, fBlend);
+        // Second quick alignment pass after forearm stretch so hand_socket lands flush on the surface
+        if (weight > 0.85) {
+          this.root.updateMatrixWorld(true);
+          if (sock) sock.getWorldPosition(pEnd);
+          else if (hand) hand.getWorldPosition(pEnd);
+          const residual = targetWorld.clone().sub(pEnd);
+          if (residual.length() > 0.03) {
+            const pElb2 = new THREE.Vector3();
+            lower.getWorldPosition(pElb2);
+            const fCur2 = pEnd.clone().sub(pElb2);
+            const fTgt2 = targetWorld.clone().sub(pElb2);
+            if (fCur2.length() > 0.04 && fTgt2.length() > 0.04) {
+              const qFix = new THREE.Quaternion().setFromUnitVectors(fCur2.clone().normalize(), fTgt2.clone().normalize());
+              const lParQ2 = new THREE.Quaternion();
+              lower.parent.getWorldQuaternion(lParQ2);
+              const lWldQ2 = new THREE.Quaternion();
+              lower.getWorldQuaternion(lWldQ2);
+              lWldQ2.premultiply(qFix);
+              lower.quaternion.copy(lParQ2.invert().multiply(lWldQ2));
+              lower.scale.y *= THREE.MathUtils.clamp(fTgt2.length() / fCur2.length(), 0.8, 2.2);
+            }
+          }
+        }
+      }
+    }
+    this.root.updateMatrixWorld(true);
+  }
+
   public setCinematicClip(clipName: string | null): void {
     this.cinematicClip = clipName;
+    if (!clipName) { this.cinStrikeHand = null; this.cinStrikeWeight = 0; this.cinImpactTimer = 0; }
     if (clipName && this.loaded) {
       this.oneShotTimer = 0;
       this.playClip(clipName, { loop: false, fade: 0.015, timeScale: 1.0, clamp: true, forceRestart: true });
@@ -288,6 +480,25 @@ export class GltfCharacterVisual implements CharacterVisual {
           }
           if (obj.name === 'hand_socket.L' || obj.name === 'hand_socketL') this.leftSocket = obj;
           if (obj.name === 'hand_socket.R' || obj.name === 'hand_socketR') this.rightSocket = obj;
+          if (obj.name === 'upper_arm.L' || obj.name === 'upper_armL') this.upperArmL = obj;
+          if (obj.name === 'upper_arm.R' || obj.name === 'upper_armR') this.upperArmR = obj;
+          if (obj.name === 'lower_arm.L' || obj.name === 'lower_armL') this.lowerArmL = obj;
+          if (obj.name === 'lower_arm.R' || obj.name === 'lower_armR') this.lowerArmR = obj;
+          if (obj.name === 'hand.L' || obj.name === 'handL') this.handBoneL = obj;
+          if (obj.name === 'hand.R' || obj.name === 'handR') this.handBoneR = obj;
+          if (obj.name === 'body') this.bodyBone = obj;
+          if (
+            obj instanceof THREE.Mesh &&
+            obj.geometry?.attributes?.position &&
+            /(Body|Hat|Helmet|Head|Torso|Chest|Cap|Visor)/i.test(obj.name) &&
+            !/(Arm|Hand|Mitt|Gauntlet|Wrist|Decap)/i.test(obj.name)
+          ) {
+            const posAttr = obj.geometry.attributes.position;
+            const stride = Math.max(1, Math.floor(posAttr.count / 64));
+            for (let vi = 0; vi < posAttr.count; vi += stride) {
+              this.bodySurfaceSamples.push({ mesh: obj, idx: vi });
+            }
+          }
           if (this.role === 'player') {
             if (obj.name === 'eyelid.L' || obj.name === 'eyelidL') this.eyelidL = obj;
             if (obj.name === 'eyelid.R' || obj.name === 'eyelidR') this.eyelidR = obj;
@@ -775,6 +986,41 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
     if (this.role === 'player') {
       this.updateAliveEyes(state, dt);
+      if (this.cinematicClip && this.cinStrikeHand && this.cinStrikeWeight > 0.005) {
+        if (this.cinStrikeHand === 'both') {
+          const leftTgt = this.cinStrikeTarget.clone();
+          const rightTgt = this.cinStrikeTarget.clone();
+          // Slight lateral spread for two-hand grabs/slams
+          const rightAxis = new THREE.Vector3(Math.cos(state.rotation), 0, -Math.sin(state.rotation));
+          leftTgt.addScaledVector(rightAxis, -0.14);
+          rightTgt.addScaledVector(rightAxis, 0.14);
+          this.applyCinematicArmAim('L', leftTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
+          this.applyCinematicArmAim('R', rightTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
+        } else {
+          this.applyCinematicArmAim(
+            this.cinStrikeHand === 'left' ? 'L' : 'R',
+            this.cinStrikeTarget,
+            this.cinStrikeWeight,
+            this.cinStrikeMittBoost,
+          );
+        }
+      }
+    }
+    // Crisp enemy head/body snap-away recoil on cinematic hit frames!
+    if (this.role === 'enemy' && this.cinImpactTimer > 0) {
+      this.cinImpactTimer = Math.max(0, this.cinImpactTimer - dt);
+      const t = this.cinImpactTimer / Math.max(0.01, this.cinImpactDuration);
+      const snap = Math.sin(Math.min(1, (1 - t) * 2.2) * Math.PI * 0.5) * t;
+      if (this.bodyBone) {
+        // Snap body backward away from incoming strike (local -X pitch tilts head back in glTF)
+        const recoilAngle = -0.34 * this.cinImpactStrength * snap;
+        const qRecoil = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), recoilAngle);
+        this.bodyBone.quaternion.multiply(qRecoil);
+      }
+      // Subtle root push-back micro-jolt that decays back smoothly
+      const pushDist = 0.09 * this.cinImpactStrength * snap;
+      this.root.position.x += this.cinImpactDirX * pushDist;
+      this.root.position.z += this.cinImpactDirZ * pushDist;
     }
 
 
@@ -785,7 +1031,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
       const t = Math.max(0, this.hitFlashTimer / Math.max(0.01, this.hitFlashDuration));
-      const bump = this.role === 'player' ? 0.05 * t : (this.cinematicClip ? 0.07 * t : 0.10 * t);
+      const bump = this.role === 'player' ? 0.05 * t : (this.cinematicClip ? 0.13 * t : 0.10 * t);
       sx = 1 + bump;
       sy = 1 - bump;
       sz = 1 + bump;
