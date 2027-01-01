@@ -62,7 +62,7 @@ export class DoorManager {
   }
 
   public update(dt: number, time: number): void {
-    const slideSpeed = 3.2;
+    const slideSpeed = 4.4;
     for (const d of this.doors.values()) {
       if (Math.abs(d.openAmount - d.targetOpen) > 0.001) {
         const dir = d.targetOpen > d.openAmount ? 1 : -1;

@@ -651,7 +651,6 @@ export class Game {
         slot.rig.update(slot.ai.getVisualState(false), rawDt);
       }
       this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
-      this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
       this.updateCamera(rawDt);
       this.renderer.render(this.scene, this.camera);
@@ -1359,6 +1358,7 @@ export class Game {
     // 9. Update screen hit/low-HP feedback, camera, space arena animation & HUD
     this.updateScreenFeedback(rawDt);
     this.updateCamera(rawDt);
+    this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.updateHUD();
     this.renderer.render(this.scene, this.camera);

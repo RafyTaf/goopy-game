@@ -20,6 +20,7 @@ interface CutawayWall {
   x: number;
   z: number;
   currentScaleY: number;
+  isDoorOrCorridor?: boolean;
 }
 
 interface TeleportBeam {
@@ -40,6 +41,7 @@ export class ShipInterior {
   public loaded = false;
 
   private southWalls: CutawayWall[] = [];
+  private lastCamZ = 130;
   private teleportBeams: TeleportBeam[] = [];
   private guideArrows: GuideArrow[] = [];
   private guideGroup = new THREE.Group();
@@ -191,6 +193,9 @@ export class ShipInterior {
 
         if (nb.side === 'S') {
           this.southWalls.push({ group: wall, x: wx, z: wz, currentScaleY: 1 });
+        } else if (!isRoomTile) {
+          // Corridor side walls (including airlock gangway) cut away smoothly when behind the player
+          this.southWalls.push({ group: wall, x: wx, z: wz, currentScaleY: 1, isDoorOrCorridor: true });
         }
       }
     }
@@ -248,6 +253,13 @@ export class ShipInterior {
       doorRoot.add(leftLeaf);
       doorRoot.add(rightLeaf);
       this.root.add(doorRoot);
+      this.southWalls.push({
+        group: doorRoot,
+        x: doorDef.x,
+        z: doorDef.z,
+        currentScaleY: 1,
+        isDoorOrCorridor: true,
+      });
 
       this.doors.register({
         def: doorDef,
@@ -393,16 +405,21 @@ export class ShipInterior {
     this.roomLight.color.lerp(this.targetLightColor, lightBlend);
     this.roomLight.position.lerp(this.targetLightPos, lightBlend);
 
-    // Smooth camera cutaway on South walls between camera and player so Goopy is NEVER occluded
-    const wallBlend = 1 - Math.exp(-12 * dt);
+    // Crisp camera cutaway on South walls, South doors, and corridor walls behind the player
+    // Snaps immediately if camera jumped far (room warp / checkpoint), otherwise smoothly eases!
+    const camJumped = Math.abs(camPos.z - this.lastCamZ) > 6.0;
+    this.lastCamZ = camPos.z;
+    const wallBlend = camJumped ? 1.0 : 1 - Math.exp(-20 * dt);
     for (const sw of this.southWalls) {
+      const zMin = sw.isDoorOrCorridor ? playerPos.z + 0.25 : playerPos.z - 0.6;
       const betweenCamAndPlayer =
-        sw.z >= playerPos.z - 0.6 &&
-        sw.z <= camPos.z + 2.8 &&
-        Math.abs(sw.x - playerPos.x) < 12.5;
-      const targetScale = betweenCamAndPlayer ? 0.16 : 1.0;
+        sw.z >= zMin &&
+        sw.z <= camPos.z + 4.0 &&
+        Math.abs(sw.x - playerPos.x) < 14.0;
+      const targetScale = betweenCamAndPlayer ? (sw.isDoorOrCorridor ? 0.06 : 0.14) : 1.0;
       sw.currentScaleY += (targetScale - sw.currentScaleY) * wallBlend;
       sw.group.scale.y = sw.currentScaleY;
+      sw.group.visible = sw.currentScaleY > 0.08;
     }
 
     // Pulse spawn pad cores subtly
