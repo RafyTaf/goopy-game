@@ -1,0 +1,385 @@
+{
+  "punch_jab": {
+    "file": "punch_jab.mp3",
+    "generation_id": "eeTblh6cFRwonZBy51ev",
+    "source": "elevenlabs",
+    "trim": [
+      0.228,
+      0.51
+    ]
+  },
+  "punch_whoosh_1": {
+    "file": "punch_whoosh_1.mp3",
+    "generation_id": "wfrJkY7TTDTtG2PUlG9R",
+    "source": "elevenlabs",
+    "trim": [
+      0.098,
+      0.36
+    ]
+  },
+  "punch_whoosh_2": {
+    "file": "punch_whoosh_2.mp3",
+    "generation_id": "TCTfWO2MYTbW8ybnDKoX",
+    "source": "elevenlabs",
+    "trim": [
+      0.798,
+      1.04
+    ]
+  },
+  "punch_whoosh_3": {
+    "file": "punch_whoosh_3.mp3",
+    "generation_id": "eRQ2iv3NmabpGkHvB7Ah",
+    "source": "elevenlabs",
+    "trim": [
+      0.408,
+      0.62
+    ]
+  },
+  "heavy_charge": {
+    "file": "heavy_charge.mp3",
+    "generation_id": "WaFMmnxwqg8mBC8rZZdg",
+    "source": "elevenlabs",
+    "trim": [
+      0.118,
+      1.58
+    ]
+  },
+  "heavy_release": {
+    "file": "heavy_release.mp3",
+    "generation_id": "RTFi1ivPS1BPORmbwmu2",
+    "source": "elevenlabs",
+    "trim": [
+      0.648,
+      1.36
+    ]
+  },
+  "punch_cross": {
+    "file": "punch_cross.mp3",
+    "generation_id": "dWKqJi2x7rIP4dlibKNS",
+    "source": "elevenlabs",
+    "trim": [
+      0.058,
+      0.35
+    ]
+  },
+  "punch_haymaker": {
+    "file": "punch_haymaker.mp3",
+    "generation_id": "XDddiocmoxSSvharEydJ",
+    "source": "elevenlabs",
+    "trim": [
+      0.148,
+      0.57
+    ]
+  },
+  "punch_hook": {
+    "file": "punch_hook.mp3",
+    "generation_id": "GnIhinZX8jn4RCOaDDOs",
+    "source": "elevenlabs",
+    "trim": [
+      0.068,
+      0.54
+    ]
+  },
+  "brute_whoosh": {
+    "file": "brute_whoosh.mp3",
+    "generation_id": "D0YLzhvuVdlPN61dTDZv",
+    "source": "elevenlabs",
+    "trim": [
+      0.218,
+      1.418
+    ]
+  },
+  "counter_finisher": {
+    "file": "counter_finisher.mp3",
+    "generation_id": "e0U1eKrUJBN5da9dVeee",
+    "source": "elevenlabs",
+    "trim": [
+      0.058,
+      1.71
+    ]
+  },
+  "titan_ground_pound": {
+    "file": "titan_ground_pound.mp3",
+    "generation_id": "rCSEYfzlkhFJvMDiAdD3",
+    "source": "elevenlabs",
+    "trim": [
+      0.138,
+      1.938
+    ]
+  },
+  "titan_slam_whoosh": {
+    "file": "titan_slam_whoosh.mp3",
+    "generation_id": "9pbEqOTTaSU1LnSriHOI",
+    "source": "elevenlabs",
+    "trim": [
+      0.478,
+      2.278
+    ]
+  },
+  "zip_swipe": {
+    "file": "zip_swipe.mp3",
+    "generation_id": "TuaTDhvpySUDSLg87AQk",
+    "source": "elevenlabs",
+    "trim": [
+      0.138,
+      0.35
+    ]
+  },
+  "zip_dash": {
+    "file": "zip_dash.mp3",
+    "generation_id": "jhdEAoneWVKul0fLLSmZ",
+    "source": "elevenlabs",
+    "trim": [
+      0.138,
+      0.79
+    ]
+  },
+  "brute_impact": {
+    "file": "brute_impact.mp3",
+    "generation_id": "Dvrnrl5Yu1utyccnAMaB",
+    "source": "elevenlabs",
+    "trim": [
+      0.078,
+      0.6
+    ]
+  },
+  "block_guard": {
+    "file": "block_guard.mp3",
+    "generation_id": "bxoUGOR8lVlIfCWOcq3R",
+    "source": "elevenlabs",
+    "trim": [
+      0.408,
+      0.62
+    ]
+  },
+  "parry": {
+    "file": "parry.mp3",
+    "generation_id": "CSvYZ3xVCocDXGQf3L9g",
+    "source": "elevenlabs",
+    "trim": [
+      0.158,
+      0.34
+    ]
+  },
+  "perfect_parry": {
+    "file": "perfect_parry.mp3",
+    "generation_id": "Q2J2c2aPyYqGY7HlndTL",
+    "source": "elevenlabs",
+    "trim": [
+      0.208,
+      1.03
+    ]
+  },
+  "stagger": {
+    "file": "stagger.mp3",
+    "generation_id": "dwTGtfpSJxTHNrpSife1",
+    "source": "elevenlabs",
+    "trim": [
+      0.248,
+      1.14
+    ]
+  },
+  "guard_break": {
+    "file": "guard_break.mp3",
+    "generation_id": "4AfbkH03STMjRENdggQf",
+    "source": "elevenlabs",
+    "trim": [
+      0.118,
+      1.23
+    ]
+  },
+  "dodge": {
+    "file": "dodge.mp3",
+    "generation_id": "r0EmHcMQMLNnwW2vVjdI",
+    "source": "elevenlabs",
+    "trim": [
+      0.508,
+      0.78
+    ]
+  },
+  "enemy_ko": {
+    "file": "enemy_ko.mp3",
+    "generation_id": "OgYoH04KTdqJVq1tHmST",
+    "source": "elevenlabs",
+    "trim": [
+      0.078,
+      0.7
+    ]
+  },
+  "exhausted": {
+    "file": "exhausted.mp3",
+    "generation_id": "DtbICAU173HUGvaFPJuK",
+    "source": "elevenlabs",
+    "trim": [
+      0.258,
+      1.86
+    ]
+  },
+  "footstep": {
+    "file": "footstep.mp3",
+    "generation_id": "yVdwMT0nyaoR3CicIIVK",
+    "source": "elevenlabs",
+    "trim": [
+      0.208,
+      0.72
+    ]
+  },
+  "player_death": {
+    "file": "player_death.mp3",
+    "generation_id": "w2cyexckqkYiB7meDLz3",
+    "source": "elevenlabs",
+    "trim": [
+      0.288,
+      0.97
+    ]
+  },
+  "player_hurt_heavy": {
+    "file": "player_hurt_heavy.mp3",
+    "generation_id": "k6WkYElRKJ9EwSlVCUrm",
+    "source": "elevenlabs",
+    "trim": [
+      0.638,
+      1.14
+    ]
+  },
+  "player_hurt_light": {
+    "file": "player_hurt_light.mp3",
+    "generation_id": "Og3WURZWYXR7humGTrYM",
+    "source": "elevenlabs",
+    "trim": [
+      0.238,
+      0.58
+    ]
+  },
+  "lock_on": {
+    "file": "lock_on.mp3",
+    "generation_id": "vwlvnIkIVEp7eSAKztWL",
+    "source": "elevenlabs",
+    "trim": [
+      0.208,
+      0.36
+    ]
+  },
+  "telegraph": {
+    "file": "telegraph.mp3",
+    "generation_id": "OvUrR4fEm9aZR8VIijPH",
+    "source": "elevenlabs",
+    "trim": [
+      0.338,
+      1.538
+    ]
+  },
+  "unblockable_warning": {
+    "file": "unblockable_warning.mp3",
+    "generation_id": "9UIezEioagUuzPGgs57L",
+    "source": "elevenlabs",
+    "trim": [
+      0,
+      0.98
+    ]
+  },
+  "counter_hit_1": {
+    "file": "punch_jab.mp3",
+    "generation_id": "eeTblh6cFRwonZBy51ev",
+    "source": "elevenlabs (reused punch_jab; own generation failed: charging_failed)"
+  },
+  "counter_hit_2": {
+    "file": "punch_cross.mp3",
+    "generation_id": "dWKqJi2x7rIP4dlibKNS",
+    "source": "elevenlabs (reused punch_cross; own generation failed: charging_failed)"
+  },
+  "counter_hit_3": {
+    "file": "punch_hook.mp3",
+    "generation_id": "GnIhinZX8jn4RCOaDDOs",
+    "source": "elevenlabs (reused punch_hook; own generation failed: charging_failed)"
+  },
+  "counter_hit_4": {
+    "file": "punch_haymaker.mp3",
+    "generation_id": "XDddiocmoxSSvharEydJ",
+    "source": "elevenlabs (reused punch_haymaker; own generation failed: charging_failed)"
+  },
+  "counter_final": {
+    "file": "counter_finisher.mp3",
+    "generation_id": "e0U1eKrUJBN5da9dVeee",
+    "source": "elevenlabs (reused counter_finisher; own generation failed: charging_failed)"
+  },
+  "slowmo_whoosh": {
+    "file": "heavy_release.mp3",
+    "generation_id": "RTFi1ivPS1BPORmbwmu2",
+    "source": "elevenlabs (reused heavy_release; own generation failed: charging_failed)"
+  },
+  "ui_tap": {
+    "file": "lock_on.mp3",
+    "generation_id": "vwlvnIkIVEp7eSAKztWL",
+    "source": "elevenlabs (reused lock_on; own generation failed: charging_failed)"
+  },
+  "space_ambience_loop": {
+    "file": "space_ambience_loop.mp3",
+    "generation_id": "oITaqH4AeClLmWsJqgBD",
+    "source": "elevenlabs",
+    "loop": true
+  },
+  "music_combat": {
+    "file": "music_combat.mp3",
+    "generation_id": "CogNkjxegiuEIJm5khFh",
+    "source": "elevenlabs music",
+    "loop": true
+  },
+  "music_explore": {
+    "file": "music_explore.mp3",
+    "generation_id": "awFHt2ZTpk6yAsX3BY0M",
+    "source": "elevenlabs music",
+    "loop": true
+  },
+  "music_victory": {
+    "file": "music_victory.mp3",
+    "generation_id": "Gt3enjUWbUMNuztxHtQE",
+    "source": "elevenlabs music"
+  },
+  "music_gameover": {
+    "file": "music_gameover.mp3",
+    "generation_id": "3O2imb3SeI8WPcf5kvSr",
+    "source": "elevenlabs music"
+  },
+  "music_room_clear": {
+    "file": "music_room_clear.mp3",
+    "generation_id": "HRgPRI8IG3JbgMtA2bDX",
+    "source": "elevenlabs music"
+  },
+  "wave_clear": {
+    "file": "music_room_clear.mp3",
+    "generation_id": "HRgPRI8IG3JbgMtA2bDX",
+    "source": "elevenlabs music (reused room-cleared stinger; own generation failed: charging_failed)"
+  },
+  "door_open": {
+    "file": null,
+    "generation_id": null,
+    "source": "procedural fallback (ElevenLabs generation failed: charging_failed)"
+  },
+  "enemy_spawn": {
+    "file": null,
+    "generation_id": null,
+    "source": "procedural fallback (ElevenLabs generation failed: charging_failed)"
+  },
+  "ring_out": {
+    "file": null,
+    "generation_id": null,
+    "source": "procedural fallback (ElevenLabs generation failed: charging_failed)"
+  },
+  "heartbeat": {
+    "file": null,
+    "generation_id": null,
+    "source": "procedural lub-dub (ElevenLabs loop generation failed: charging_failed)"
+  },
+  "wave_start": {
+    "file": null,
+    "generation_id": null,
+    "source": "reuses unblockable_warning pitched down (own generation failed: charging_failed)"
+  },
+  "_flow": {
+    "flow_id": "PEOguq5VJbSxweOlah7U",
+    "name": "Goopy Game SFX",
+    "model_sfx": "eleven_text_to_sound_v3",
+    "model_music": "eleven_music_v2_5"
+  }
+}
