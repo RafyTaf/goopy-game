@@ -14,6 +14,8 @@ import {
 } from './combat/physics';
 import { ShipInterior } from './visuals/ShipInterior';
 import { MissionFlow, type MissionScreen, type MissionStats } from './level/MissionFlow';
+import { WavesMode } from './modes/waves/WavesMode';
+import type { GameModeId } from './modes/waves/types';
 import { SHIP_ROOMS, getRoomContaining, resolveShipCollision, type RoomDef } from './level/ShipLayout';
 import { buildArena, type ArenaController } from './visuals/Arena';
 import { SpaceRingOutManager } from './combat/SpaceRingOut';
@@ -56,6 +58,9 @@ export class Game {
   private effects: EffectsManager;
   private ship: ShipInterior;
   private mission: MissionFlow;
+  private mode: GameModeId = 'mission';
+  private waves: WavesMode;
+  private wavesBestBadgeEl = document.getElementById('waves-best-badge');
   private lastDeathWasRingOut = false;
   private playerDeathSequenceTimer = 0;
   private enemyFistPos = new THREE.Vector3();
@@ -170,6 +175,81 @@ export class Game {
       onStinger: (kind) => this.playStingerSafe(kind),
     });
 
+
+    this.waves = new WavesMode(this.scene, this.effects, {
+      spawnEnemy: (archetype, x, z, hpMult) => {
+        const baseUrl = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+        const ai = new EnemyAI(archetype);
+        ai.spawnAt(x, z, { x: this.player.x, z: this.player.z });
+        ai.hp = Math.max(20, Math.round(ai.spec.maxHp * hpMult));
+        const rig = new GltfCharacterVisual(this.scene, {
+          url: baseUrl + ai.spec.modelPath,
+          role: 'enemy',
+          modelScale: ai.spec.modelScale,
+          fallback: new EnemyBrawlerRig(this.scene),
+        });
+        const id = this.nextEnemyId++;
+        const slot: EnemySlot = { id, ai, rig };
+        this.enemies.push(slot);
+        return { id, ai, triggerHitFlash: () => rig.triggerHitFlash() };
+      },
+      getEnemies: () =>
+        this.enemies.map((s) => ({
+          id: s.id,
+          ai: s.ai,
+          triggerHitFlash: () => s.rig.triggerHitFlash(),
+        })),
+      clearAllEnemies: () => this.clearEnemies(),
+      placePlayer: (pos) => this.placePlayerAt(pos),
+      healPlayer: (amount) => {
+        this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + amount);
+      },
+      damageEnemyFromAlly: (enemyId, dmg, dirX, dirZ) => {
+        const slot = this.enemies.find((e) => e.id === enemyId);
+        if (!slot || slot.ai.state === 'dead') return;
+        slot.rig.triggerHitFlash();
+        this.audio.playPunchHit('light');
+        slot.ai.takeHit(dmg, 12, { x: dirX, z: dirZ }, 3.5, 'light', {
+          onDeath: (pos) => {
+            this.kills++;
+            this.waves.onEnemyKilled(slot.id, false);
+            this.audio.playEnemyDeath();
+            this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 18, 4, 11, 1.0);
+            this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
+          },
+        });
+      },
+      showCallout: (text, color, big) => this.showCallout(text, color, big),
+      playMusic: (state) => this.playMusicSafe(state),
+      onScreenChange: (screen) => {
+        const playing = screen === 'playing';
+        this.titleOverlay.classList.toggle('hidden', screen !== 'inactive');
+        this.hudEl.classList.toggle('hidden', !playing);
+        this.controlsHintEl.classList.toggle('hidden', !playing);
+        this.touchControlsEl.classList.toggle('hidden', !playing);
+        document.getElementById('center-hud')?.classList.toggle('hidden', this.mode === 'waves');
+        this.refreshWavesBestBadge();
+      },
+    });
+    this.refreshWavesBestBadge();
+
+    document.getElementById('btn-start-waves')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.startWaves();
+    });
+    document.getElementById('btn-waves-retry')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.startWaves();
+    });
+    document.getElementById('btn-waves-menu')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.quitToTitle();
+    });
+    (window as unknown as Record<string, unknown>).__goopyWaves = {
+      start: () => this.startWaves(),
+      ...this.waves.getDebugAPI(() => ({ x: this.player.x, z: this.player.z })),
+    };
+
     this.placePlayerAt(SHIP_ROOMS[0].checkpointPos);
     this.ship.setRoomLighting(SHIP_ROOMS[0]);
     this.mission.showTitle();
@@ -263,6 +343,7 @@ export class Game {
       this.audio.unlock();
       const next = !this.audio.isMuted();
       this.audio.setMuted(next);
+      this.waves.audio.setMuted(next);
       muteBtn.textContent = next ? '🔇' : '🔊';
     });
 
@@ -509,6 +590,28 @@ export class Game {
     this.updateScreenFeedback(0.016);
   }
 
+  private refreshWavesBestBadge(): void {
+    if (!this.wavesBestBadgeEl) return;
+    const best = this.waves.getBestRound();
+    this.wavesBestBadgeEl.textContent = best > 0 ? 'BEST: ROUND ' + best : 'BEST: —';
+  }
+
+  public startWaves(): void {
+    this.mode = 'waves';
+    this.kills = 0;
+    this.perfectParries = 0;
+    this.ship.root.visible = false;
+    this.deathOverlay.classList.add('hidden');
+    this.victoryOverlay.classList.add('hidden');
+    setRingOutEdgeAwarenessEnabled(false);
+    setLevelCollisionResolver((pos, radius) => {
+      this.waves.resolveCollision(pos, radius);
+    });
+    this.resetRuntimeVisualState();
+    this.waves.start();
+    this.flashFade();
+  }
+
   public startMission(): void {
     this.flashFade();
     this.resetRuntimeVisualState();
@@ -695,7 +798,11 @@ export class Game {
   }
 
   private step(rawDt: number): void {
-    if (this.mission.screen !== 'playing') {
+    const isPlaying = this.mode === 'waves' ? this.waves.screen === 'playing' : this.mission.screen === 'playing';
+    if (!isPlaying) {
+      if (this.mode === 'waves') {
+        this.waves.update(rawDt, this.gameTime, this.player, this.camera.position);
+      }
       this.gameTime += rawDt;
       this.playerRig.update(this.player.getVisualState(false), rawDt);
       for (const slot of this.enemies) {
@@ -709,7 +816,8 @@ export class Game {
     }
 
     if (this.input.consumeRestart()) {
-      this.retryRoom();
+      if (this.mode === 'waves') this.startWaves();
+      else this.retryRoom();
     }
     if (this.input.consumeLockToggle()) {
       this.cycleLockOn();
@@ -769,9 +877,15 @@ export class Game {
     // 0a. Player death sequence timer: let killing blow + hit-stop + slow-mo + Death anim play before Game Over
     if (this.playerDeathSequenceTimer > 0) {
       this.playerDeathSequenceTimer = Math.max(0, this.playerDeathSequenceTimer - rawDt);
-      if (this.playerDeathSequenceTimer <= 0 && this.player.isDead() && this.mission.screen === 'playing') {
-        this.mission.onPlayerDied();
-        return;
+      if (this.playerDeathSequenceTimer <= 0 && this.player.isDead()) {
+        if (this.mode === 'waves' && this.waves.screen === 'playing') {
+          this.waves.onPlayerDied();
+          return;
+        }
+        if (this.mode === 'mission' && this.mission.screen === 'playing') {
+          this.mission.onPlayerDied();
+          return;
+        }
       }
     }
 
@@ -905,7 +1019,8 @@ export class Game {
               const deathEvents: EnemyEvents = {
                 onDeath: (pos) => {
                   this.kills++;
-                  this.mission.recordKill();
+                  if (this.mode === 'waves') this.waves.onEnemyKilled(cinSlot.id, true);
+                  else this.mission.recordKill();
                   this.audio.playEnemyDeath();
                   this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 16, 4, 11, 0.95);
                   this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
@@ -1073,7 +1188,13 @@ export class Game {
       },
       onDeath: (pos) => {
         this.kills++;
-        this.mission.recordKill();
+        if (this.mode === 'waves' && slot) {
+          const atkName = this.player.currentAttack?.name;
+          const isFinisher = atkName === 'COUNTER' || atkName === 'HAYMAKER' || atkName === 'HOOK';
+          this.waves.onEnemyKilled(slot.id, isFinisher);
+        } else {
+          this.mission.recordKill();
+        }
         this.audio.playEnemyDeath();
         this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 20, 4, 12, 1.1);
         this.effects.spawnImpactRing(pos.x, 0.12, pos.z, 0x64748b, 0.4, 3.0, 0.35);
@@ -1089,8 +1210,10 @@ export class Game {
 
     for (const slot of this.enemies) {
       if (this.cinematicCounter.active?.enemyId === slot.id) continue;
+      if (this.mode === 'waves' && this.waves.isEnemyBreaching(slot.id)) continue;
+      const enemyDt = this.mode === 'waves' ? dt * this.waves.getEnemySpeedMult(slot.id) : dt;
       slot.ai.update(
-        dt,
+        enemyDt,
         { x: this.player.x, z: this.player.z },
         !this.player.isDead(),
         makeEnemyEvents(slot),
@@ -1137,7 +1260,7 @@ export class Game {
     }
 
     // 4. Entity separation (player <-> enemies, and enemy <-> enemy so they never overlap)
-    const livingNow = this.getLivingEnemies();
+    const livingNow = this.getLivingEnemies().filter((s) => this.mode !== 'waves' || !this.waves.isEnemyBreaching(s.id));
     if (!this.player.isDead()) {
       for (const slot of livingNow) {
         if (this.cinematicCounter.active?.enemyId === slot.id) continue;
@@ -1155,10 +1278,14 @@ export class Game {
       }
     }
 
-    // 4a. Mission room trigger & outdoor edge-awareness toggle
-    const playerOutdoors = this.mission.isInOutdoorZone(this.player.z);
+    // 4a. Mode update (Waves vs Story Mission)
+    const playerOutdoors = this.mode === 'mission' && this.mission.isInOutdoorZone(this.player.z);
     setRingOutEdgeAwarenessEnabled(playerOutdoors);
-    this.mission.update(dt, this.player.x, this.player.z);
+    if (this.mode === 'waves') {
+      this.waves.update(dt, this.gameTime, this.player, this.camera.position);
+    } else {
+      this.mission.update(dt, this.player.x, this.player.z);
+    }
 
     // 4b. Space Ring-Out checks (ONLY outdoors on the floating space platform!)
     if (playerOutdoors && !this.cinematicCounter.isActive() && !this.player.isInvulnerable() && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
@@ -1168,7 +1295,7 @@ export class Game {
       this.showCallout('LOST IN SPACE!', '#38bdf8', true);
     }
 
-    for (const slot of livingNow) {
+    if (this.mode === 'mission') for (const slot of livingNow) {
       if (!this.mission.isInOutdoorZone(slot.ai.z)) continue;
       const key = 'enemy:' + slot.id;
       if (!this.ringOut.isDrifting(key) && SpaceRingOutManager.isPastEdge(slot.ai.x, slot.ai.z)) {
@@ -1262,8 +1389,11 @@ export class Game {
           dir,
           atk.knockback,
           strength,
-          makeEnemyEvents(),
+          makeEnemyEvents(slot),
         );
+        if (this.mode === 'waves' && outcome !== 'blocked' && outcome !== 'block_counter') {
+          this.waves.onPlayerHitEnemy();
+        }
 
         if (outcome === 'blocked') {
           this.audio.playBlock();
@@ -1477,7 +1607,7 @@ export class Game {
 
     // 8. Update visuals, space ring-out drift transforms & fist motion trails
     const edgeDanger =
-      !this.mission.isInOutdoorZone(this.player.z) || this.ringOut.isDrifting('player') || this.player.isDead()
+      this.mode === 'waves' || !this.mission.isInOutdoorZone(this.player.z) || this.ringOut.isDrifting('player') || this.player.isDead()
         ? 0
         : SpaceRingOutManager.getEdgeDanger(this.player.x, this.player.z);
     this.arena.setPlayerEdgeDanger(edgeDanger, this.player.x, this.player.z);
@@ -1487,8 +1617,18 @@ export class Game {
     if (!this.ringOut.applyToRoot('player', this.playerRig.root, this.gameTime)) {
       SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
     }
+    if (this.mode === 'waves') {
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const s = this.enemies[i];
+        if (s.ai.readyToRespawn()) {
+          s.rig.dispose();
+          if (this.lockedEnemyId === s.id) this.lockedEnemyId = null;
+          this.enemies.splice(i, 1);
+        }
+      }
+    }
     for (const slot of this.enemies) {
-      slot.rig.setHealthFraction(slot.ai.hp / slot.ai.spec.maxHp);
+      slot.rig.setHealthFraction(Math.max(0, Math.min(1, slot.ai.hp / slot.ai.spec.maxHp)));
       slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
       this.ringOut.applyToRoot('enemy:' + slot.id, slot.rig.root, this.gameTime);
     }

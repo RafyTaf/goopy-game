@@ -58,7 +58,9 @@ const game = new Game(canvas);
 // Optional URL query debug shortcuts: ?autostart=1 or ?room=1..6
 const params = new URLSearchParams(window.location.search);
 const roomParam = Number(params.get('room'));
-if (Number.isInteger(roomParam) && roomParam >= 1 && roomParam <= 6) {
+if (params.get('mode') === 'waves') {
+  game.startWaves();
+} else if (Number.isInteger(roomParam) && roomParam >= 1 && roomParam <= 6) {
   game.startMissionAtRoom(roomParam - 1);
 } else if (params.get('autostart') === '1') {
   game.startMission();
