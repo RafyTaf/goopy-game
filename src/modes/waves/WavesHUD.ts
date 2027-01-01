@@ -108,7 +108,9 @@ export class WavesHUD {
       this.interactBoxEl.classList.remove('hidden');
       this.touchInteractBtn.classList.remove('hidden');
       this.interactTitleEl.textContent = interact.prompt.title;
-      this.interactSubEl.textContent = interact.prompt.subtitle ?? '';
+      const sub = interact.prompt.subtitle ?? '';
+      this.interactSubEl.textContent = sub;
+      this.interactSubEl.classList.toggle('hidden', sub.length === 0);
       this.interactBoxEl.classList.toggle('unaffordable', !interact.prompt.affordable);
       this.interactFillEl.style.width = `${Math.round(interact.progress * 100)}%`;
       this.touchInteractBtn.textContent = interact.interactable.kind === 'barricade' ? 'REBUILD' : 'BUY / USE';

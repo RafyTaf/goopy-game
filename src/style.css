@@ -914,37 +914,43 @@ body.touch-device #controls-hint {
   color: #38bdf8;
 }
 
+/* Compact interact pill: small, clean, bottom-centre, never covers the action */
 #waves-interact-prompt {
   position: fixed;
   left: 50%;
-  bottom: max(84px, 14vh);
+  bottom: max(62px, calc(env(safe-area-inset-bottom) + 56px));
   transform: translateX(-50%);
-  min-width: 250px;
-  max-width: 90vw;
-  padding: 10px 18px;
-  border-radius: 14px;
-  background: rgba(15, 10, 32, 0.92);
-  border: 3px solid #fde047;
-  box-shadow: 0 5px 0 #11151c, 0 0 22px rgba(253, 224, 71, 0.25);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(420px, 80vw);
+  padding: 5px 13px 6px;
+  border-radius: 999px;
+  background: rgba(14, 10, 30, 0.84);
+  border: 1.5px solid rgba(253, 224, 71, 0.9);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
   text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  font-family: var(--font-ui);
 }
 
 #waves-interact-prompt.unaffordable {
-  border-color: #f87171;
-  box-shadow: 0 5px 0 #11151c, 0 0 18px rgba(248, 113, 113, 0.25);
+  border-color: rgba(248, 113, 113, 0.9);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
 }
 
 #waves-interact-title {
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: #f8fafc;
 }
 
 #waves-interact-sub {
-  margin-top: 2px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   color: #fde047;
 }
 
@@ -953,10 +959,14 @@ body.touch-device #controls-hint {
 }
 
 .waves-interact-bar {
-  margin-top: 7px;
-  height: 7px;
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 2px;
+  margin: 0;
+  height: 2px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
 }
 
@@ -985,13 +995,13 @@ body.touch-device #controls-hint {
 }
 
 #btn-waves-interact {
-  width: clamp(68px, 15vmin, 110px);
-  height: clamp(68px, 15vmin, 110px);
+  width: clamp(62px, 14vmin, 104px);
+  height: clamp(62px, 14vmin, 104px);
   right: clamp(112px, 24vmin, 190px);
   bottom: clamp(102px, 23vmin, 178px);
   background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
   color: #11151c;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 #btn-waves-interact.hidden {
@@ -1040,10 +1050,14 @@ body.touch-device #waves-round-badge .tally-mark.tally-slash {
 }
 
 body.touch-device #waves-interact-prompt {
-  bottom: auto;
-  top: max(68px, calc(env(safe-area-inset-top) + 54px));
-  padding: 7px 14px;
-  min-width: 210px;
+  top: auto;
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
+  padding: 4px 11px 5px;
+  min-width: 0;
+}
+
+body.touch-device #waves-interact-title {
+  font-size: 12px;
 }
 
 

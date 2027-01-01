@@ -212,6 +212,19 @@ export class WavesMode {
     this.allies.length = 0;
   }
 
+  /** Compact prompt prefix: keyboard key on desktop, HOLD on touch devices. */
+  private static interactKey(): string {
+    return typeof document !== 'undefined' && document.body.classList.contains('touch-device') ? 'Hold' : '[E]';
+  }
+
+  private static shortDoorName(doorId: string): string {
+    switch (doorId) {
+      case 'door_medbay': return 'Med-Bay';
+      case 'door_reactor': return 'Reactor';
+      default: return 'Hangar';
+    }
+  }
+
   private registerInteractables(): void {
     this.interactables.clear();
 
@@ -236,8 +249,8 @@ export class WavesMode {
           const boards = rt?.boards ?? 0;
           const capLeft = this.points.barricadeRoundCap - this.points.barricadeEarnedThisRound;
           return {
-            title: `HOLD [E] REBUILD BARRICADE (${boards}/${MAX_BARRICADE_BOARDS})`,
-            subtitle: capLeft > 0 ? '+10 PTS PER BOARD' : 'REPAIR BONUS CAPPED THIS ROUND',
+            title: `${WavesMode.interactKey()} Rebuild Barricade · ${boards}/${MAX_BARRICADE_BOARDS}`,
+            subtitle: capLeft > 0 ? '+10' : 'bonus capped',
             affordable: true,
           };
         },
@@ -270,8 +283,8 @@ export class WavesMode {
         getPrompt: () => {
           const ok = this.points.canAfford(door.cost);
           return {
-            title: `HOLD [E] OPEN ${door.label}`,
-            subtitle: ok ? `COST: ${door.cost} PTS` : `NEED ${door.cost} PTS (HAVE ${this.points.points})`,
+            title: `${WavesMode.interactKey()} Open ${WavesMode.shortDoorName(door.id)} · ${door.cost}`,
+            subtitle: ok ? '' : `need ${door.cost - this.points.points} more`,
             cost: door.cost,
             affordable: ok,
           };
@@ -334,8 +347,8 @@ export class WavesMode {
           const boards = rt?.boards ?? 0;
           const capLeft = this.points.barricadeRoundCap - this.points.barricadeEarnedThisRound;
           return {
-            title: `HOLD [E] REBUILD BARRICADE (${boards}/${MAX_BARRICADE_BOARDS})`,
-            subtitle: capLeft > 0 ? '+10 PTS PER BOARD' : 'REPAIR BONUS CAPPED THIS ROUND',
+            title: `${WavesMode.interactKey()} Rebuild Barricade · ${boards}/${MAX_BARRICADE_BOARDS}`,
+            subtitle: capLeft > 0 ? '+10' : 'bonus capped',
             affordable: true,
           };
         },
@@ -368,8 +381,8 @@ export class WavesMode {
         getPrompt: () => {
           const ok = this.points.canAfford(door.cost);
           return {
-            title: `HOLD [E] OPEN ${door.label}`,
-            subtitle: ok ? `COST: ${door.cost} PTS` : `NEED ${door.cost} PTS (HAVE ${this.points.points})`,
+            title: `${WavesMode.interactKey()} Open ${WavesMode.shortDoorName(door.id)} · ${door.cost}`,
+            subtitle: ok ? '' : `need ${door.cost - this.points.points} more`,
             cost: door.cost,
             affordable: ok,
           };
@@ -411,15 +424,15 @@ export class WavesMode {
         const cost = self.mysteryBox.getCost();
         if (!check.ok) {
           return {
-            title: 'MYSTERY BOX',
+            title: 'Mystery Box',
             subtitle: check.reason ?? 'UNAVAILABLE',
             affordable: false,
           };
         }
         const ok = self.points.canAfford(cost);
         return {
-          title: 'HOLD [E] ROLL MYSTERY BOX',
-          subtitle: ok ? `SUMMON RANDOM ALLY · ${cost} PTS` : `NEED ${cost} PTS (HAVE ${self.points.points})`,
+          title: `${WavesMode.interactKey()} Mystery Box · ${cost}`,
+          subtitle: ok ? '' : `need ${cost - self.points.points} more`,
           cost,
           affordable: ok,
         };

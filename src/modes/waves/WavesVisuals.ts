@@ -86,17 +86,18 @@ export class WavesVisuals {
     scene.add(this.root);
 
     // Local fill light that follows the player room
-    this.roomLight = new THREE.PointLight(0x7c3aed, 2.2, 34, 1.3);
+    this.roomLight = new THREE.PointLight(0x9d7cf5, 2.6, 48, 1.2);
     this.roomLight.position.set(WAVES_ORIGIN_X, 6.2, WAVES_ORIGIN_Z);
     this.root.add(this.roomLight);
 
-    const hemi = new THREE.HemisphereLight(0xe9d5ff, 0x2e1f54, 1.45);
+    const hemi = new THREE.HemisphereLight(0xf1e9ff, 0x3b2a66, 1.95);
     this.root.add(hemi);
 
     this.buildFloorsAndWalls();
     this.buildBarricades();
     this.buildDoors();
     this.buildHoloCore();
+    this.buildRoomDetails();
 
     // Build Mystery Box
     this.boxBeamMat = new THREE.MeshBasicMaterial({
@@ -137,7 +138,7 @@ export class WavesVisuals {
 
   private buildFloorsAndWalls(): void {
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x28204a,
+      color: 0x342a5c,
       roughness: 0.48,
       metalness: 0.38,
     });
@@ -147,7 +148,7 @@ export class WavesVisuals {
       opacity: 0.38,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0x3b2f68,
+      color: 0x473a7a,
       roughness: 0.45,
       metalness: 0.45,
     });
@@ -287,7 +288,7 @@ export class WavesVisuals {
       buildSegmentedWall('z', room.bounds.maxX, room.bounds.minZ, room.bounds.maxZ, false);
 
       // Room overhead light
-      const pLight = new THREE.PointLight(room.accentColor, 1.35, 22, 1.4);
+      const pLight = new THREE.PointLight(room.accentColor, 2.4, 36, 1.25);
       pLight.position.set(cx, 4.8, cz);
       this.root.add(pLight);
     }
@@ -463,6 +464,7 @@ export class WavesVisuals {
     const hangar = WAVES_ROOMS.find((r) => r.id === 'hangar');
     if (!hangar?.obstacles) return;
     for (const obs of hangar.obstacles) {
+      if (obs.label !== 'HOLO-CORE') continue;
       const g = new THREE.Group();
       g.position.set(obs.x, 0, obs.z);
 
@@ -564,17 +566,201 @@ export class WavesVisuals {
     this.root.add(this.boxGroup);
   }
 
+
+  /** Detail + lighting pass: cover props, wall panels, ceiling light strips, corner fill lights. */
+  private buildRoomDetails(): void {
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x5b4a8f, roughness: 0.5, metalness: 0.35 });
+    const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x1a1430, roughness: 0.4, metalness: 0.6 });
+    const consoleMat = new THREE.MeshStandardMaterial({ color: 0x2a2348, roughness: 0.4, metalness: 0.55 });
+    const tubeMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.55, roughness: 0.2, metalness: 0.2,
+      transparent: true, opacity: 0.78,
+    });
+    const tubeFrameMat = new THREE.MeshStandardMaterial({ color: 0xdbe4f0, roughness: 0.3, metalness: 0.7 });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 1.3, roughness: 0.25, metalness: 0.3,
+      transparent: true, opacity: 0.85,
+    });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x2c2350, roughness: 0.5, metalness: 0.5 });
+    
+    const crate = (x: number, z: number, r: number, accent: number, stack = true) => {
+      const g = new THREE.Group();
+      const s = r * 1.35;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.8, s), crateMat);
+      body.position.y = s * 0.4;
+      body.castShadow = true;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(s + 0.04, 0.12, s + 0.04), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.6 }));
+      band.position.y = s * 0.45;
+      g.add(body, band);
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.12, s * 0.82, 0.12), crateTrimMat);
+        c.position.set(dx * s * 0.5, s * 0.4, dz * s * 0.5);
+        g.add(c);
+      }
+      if (stack) {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(s * 0.7, s * 0.55, s * 0.7), crateMat);
+        top.position.set(s * 0.08, s * 0.8 + s * 0.275, -s * 0.05);
+        top.rotation.y = 0.3;
+        top.castShadow = true;
+        g.add(top);
+      }
+      g.position.set(x, 0, z);
+      g.rotation.y = ((x * 7 + z * 3) % 1) * 0.6;
+      this.root.add(g);
+    };
+
+    const consoleProp = (x: number, z: number, accent: number, faceRot: number) => {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.0, 0.8), consoleMat);
+      base.position.y = 0.5;
+      base.castShadow = true;
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.9), crateTrimMat);
+      desk.position.y = 1.03;
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 0.08), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 1.1 }));
+      screen.position.set(0, 1.55, -0.3);
+      screen.rotation.x = -0.2;
+      const keys = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.35), new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.45 }));
+      keys.position.set(0, 1.09, 0.15);
+      g.add(base, desk, screen, keys);
+      g.position.set(x, 0, z);
+      g.rotation.y = faceRot;
+      this.root.add(g);
+    };
+
+    const tube = (x: number, z: number) => {
+      const g = new THREE.Group();
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 2.6, 18), tubeMat);
+      glass.position.y = 1.55;
+      const capT = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 0.25, 18), tubeFrameMat);
+      capT.position.y = 2.95;
+      const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.86, 0.3, 18), tubeFrameMat);
+      capB.position.y = 0.15;
+      const figure = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.2, 4, 10), new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x10b981, emissiveIntensity: 0.35 }));
+      figure.position.y = 1.5;
+      g.add(glass, capT, capB, figure);
+      g.position.set(x, 0, z);
+      this.root.add(g);
+    };
+
+    const medCart = (x: number, z: number) => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.9, 0.8), tubeFrameMat);
+      body.position.y = 0.6;
+      body.castShadow = true;
+      const cross1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.02), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      cross1.position.set(0, 0.65, 0.41);
+      const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 0.02), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      cross2.position.set(0, 0.65, 0.41);
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 0.86), consoleMat);
+      tray.position.y = 1.08;
+      g.add(body, cross1, cross2, tray);
+      g.position.set(x, 0, z);
+      this.root.add(g);
+    };
+
+    const reactorCore = (x: number, z: number, r: number) => {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.1, 0.6, 20), consoleMat);
+      base.position.y = 0.3;
+      const column = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.6, 3.0, 20), coreMat);
+      column.position.y = 2.1;
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, 0.09, 8, 28), crateTrimMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.1 + i * 0.95;
+        g.add(ring);
+      }
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 0.8, 0.45, 20), consoleMat);
+      top.position.y = 3.8;
+      const light = new THREE.PointLight(0xfbbf24, 2.2, 16, 1.4);
+      light.position.y = 2.4;
+      g.add(base, column, top, light);
+      g.position.set(x, 0, z);
+      this.root.add(g);
+    };
+
+    for (const room of WAVES_ROOMS) {
+      const accent = room.accentColor;
+      const b = room.bounds;
+      const cx = (b.minX + b.maxX) * 0.5;
+      const cz = (b.minZ + b.maxZ) * 0.5;
+      const w = b.maxX - b.minX;
+      const d = b.maxZ - b.minZ;
+
+      for (const obs of room.obstacles ?? []) {
+        const label = obs.label ?? '';
+        if (label === 'HOLO-CORE') continue;
+        if (label === 'CONSOLE') consoleProp(obs.x, obs.z, accent, obs.z > cz ? Math.PI : 0);
+        else if (label === 'TUBE') tube(obs.x, obs.z);
+        else if (label === 'MED CART') medCart(obs.x, obs.z);
+        else if (label === 'REACTOR CORE') reactorCore(obs.x, obs.z, obs.radius);
+        else crate(obs.x, obs.z, obs.radius, accent, label === 'CRATES');
+      }
+
+      // Wall panel ribs on the north wall for a built-out ship interior (skip door / barricade / corridor openings)
+      const openings: Array<[number, number]> = [];
+      for (const door of WAVES_DOORS) {
+        if (door.orientation === 'ns' && Math.abs(door.z - b.minZ) < 1.2) openings.push([door.x - door.width * 0.5 - 0.4, door.x + door.width * 0.5 + 0.4]);
+      }
+      for (const cor of WAVES_CORRIDORS) {
+        if (Math.abs(cor.bounds.minZ - b.minZ) < 0.8 || Math.abs(cor.bounds.maxZ - b.minZ) < 0.8) openings.push([cor.bounds.minX - 0.4, cor.bounds.maxX + 0.4]);
+      }
+      for (const bar of WAVES_BARRICADES) {
+        if (bar.roomId === room.id && Math.abs(bar.z - b.minZ) < 0.6) openings.push([bar.x - 1.8, bar.x + 1.8]);
+      }
+      const blocked = (x0: number, x1: number) => openings.some(([a, c]) => x1 > a && x0 < c);
+      const ribCount = Math.max(3, Math.floor(w / 3.2));
+      for (let i = 1; i < ribCount; i++) {
+        const x = b.minX + (w * i) / ribCount;
+        if (blocked(x - 0.2, x + 0.2)) continue;
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.3, 0.18), panelMat);
+        rib.position.set(x, 1.65, b.minZ + 0.32);
+        this.root.add(rib);
+      }
+      // Recessed wall panels between ribs
+      for (let i = 0; i < ribCount; i++) {
+        const x = b.minX + (w * (i + 0.5)) / ribCount;
+        const half = (w / ribCount - 0.7) * 0.5;
+        if (half < 0.3 || blocked(x - half, x + half)) continue;
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 1.6, 0.08), panelMat);
+        panel.position.set(x, 1.9, b.minZ + 0.28);
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.3, half * 2 - 0.4), 0.07, 0.1), new THREE.MeshBasicMaterial({ color: accent }));
+        glow.position.set(x, 1.25, b.minZ + 0.33);
+        this.root.add(panel, glow);
+      }
+
+      // Corner fill lights so the bigger rooms don't fall dark at the edges
+      const inset = 3.2;
+      for (const [lx, lz] of [[b.minX + inset, b.minZ + inset], [b.maxX - inset, b.maxZ - inset]] as const) {
+        const l = new THREE.PointLight(0xe9e2ff, 1.1, 20, 1.4);
+        l.position.set(lx, 4.2, lz);
+        this.root.add(l);
+      }
+      // Floor centre emblem
+      const emblem = new THREE.Mesh(
+        new THREE.RingGeometry(Math.min(w, d) * 0.16, Math.min(w, d) * 0.18, 48),
+        new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+      );
+      emblem.rotation.x = -Math.PI / 2;
+      emblem.position.set(cx, 0.025, cz);
+      this.root.add(emblem);
+    }
+  }
+
   private loadOptionalShipProps(): void {
     const loader = new GLTFLoader();
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
     const placements: Array<{ model: string; x: number; z: number; rotY: number; scale: number }> = [
-      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X - 6.4, z: WAVES_ORIGIN_Z + 5.3, rotY: 0.4, scale: 0.85 },
-      { model: 'models/ship_console.glb', x: WAVES_ORIGIN_X + 6.4, z: WAVES_ORIGIN_Z + 5.2, rotY: -2.4, scale: 0.9 },
-      { model: 'models/ship_tube.glb', x: WAVES_ORIGIN_X - 5.5, z: WAVES_ORIGIN_Z - 19.3, rotY: 0, scale: 0.95 },
-      { model: 'models/ship_tube.glb', x: WAVES_ORIGIN_X + 5.5, z: WAVES_ORIGIN_Z - 19.3, rotY: 0, scale: 0.95 },
-      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X + 20.2, z: WAVES_ORIGIN_Z + 5.3, rotY: -0.5, scale: 0.85 },
-      { model: 'models/ship_console.glb', x: WAVES_ORIGIN_X - 6.2, z: WAVES_ORIGIN_Z - 43.2, rotY: 0.5, scale: 0.9 },
-      { model: 'models/ship_console.glb', x: WAVES_ORIGIN_X + 20.2, z: WAVES_ORIGIN_Z - 43.2, rotY: -0.5, scale: 0.9 },
+      { model: 'models/ship_trash_bin.glb', x: WAVES_ORIGIN_X + 9.6, z: WAVES_ORIGIN_Z + 4.2, rotY: 0, scale: 1.0 },
+      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X + 5.6, z: WAVES_ORIGIN_Z + 8.4, rotY: 0.2, scale: 0.8 },
+      { model: 'models/ship_trash_bin.glb', x: WAVES_ORIGIN_X - 8.4, z: WAVES_ORIGIN_Z - 26.5, rotY: 0, scale: 1.0 },
+      { model: 'models/ship_console.glb', x: WAVES_ORIGIN_X + 7.8, z: WAVES_ORIGIN_Z - 14.6, rotY: Math.PI, scale: 0.9 },
+      { model: 'models/ship_tube.glb', x: WAVES_ORIGIN_X + 3.6, z: WAVES_ORIGIN_Z - 28.4, rotY: 0, scale: 0.9 },
+      { model: 'models/ship_trash_bin.glb', x: WAVES_ORIGIN_X + 16.0, z: WAVES_ORIGIN_Z + 8.4, rotY: 0, scale: 1.0 },
+      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X + 29.4, z: WAVES_ORIGIN_Z - 6.8, rotY: -0.5, scale: 0.8 },
+      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X - 3.5, z: WAVES_ORIGIN_Z - 61.8, rotY: 0.3, scale: 0.85 },
+      { model: 'models/ship_trash_bin.glb', x: WAVES_ORIGIN_X + 24.0, z: WAVES_ORIGIN_Z - 61.8, rotY: 0, scale: 1.0 },
+      { model: 'models/ship_crate.glb', x: WAVES_ORIGIN_X + 16.5, z: WAVES_ORIGIN_Z - 35.0, rotY: -0.3, scale: 0.85 },
     ];
 
     const cache = new Map<string, Promise<THREE.Group>>();
