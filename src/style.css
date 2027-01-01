@@ -481,14 +481,6 @@ body.touch-device #controls-hint {
   text-shadow: 0 1px 0 #0b0d17;
 }
 
-#enemy-bar-group {
-  transition: opacity 0.22s ease;
-}
-
-#enemy-bar-group.dimmed {
-  opacity: 0;
-}
-
 #screen-fade {
   position: fixed;
   inset: 0;

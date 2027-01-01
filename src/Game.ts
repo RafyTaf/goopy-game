@@ -100,7 +100,6 @@ export class Game {
   private controlsHintEl = document.getElementById('controls-hint')!;
   private touchControlsEl = document.getElementById('touch-controls')!;
   private roomBannerEl = document.getElementById('room-banner')!;
-  private enemyBarGroupEl = document.getElementById('enemy-bar-group')!;
   private titleOverlay = document.getElementById('title-overlay')!;
   private victoryOverlay = document.getElementById('victory-overlay')!;
   private deathTitleEl = document.getElementById('death-title')!;
@@ -1537,16 +1536,6 @@ export class Game {
     const living = this.getLivingEnemies();
 
     this.statWaveEl.textContent = (this.mission.currentRoomIndex + 1) + '/' + SHIP_ROOMS.length;
-    this.enemyBarGroupEl?.classList.toggle('dimmed', living.length === 0);
-    const displayTarget = this.getPrimaryTarget();
-    if (displayTarget) {
-      const lbl = document.getElementById('enemy-bar-label');
-      const hpEl = document.getElementById('enemy-hp-fill');
-      const gdEl = document.getElementById('enemy-guard-fill');
-      if (lbl) lbl.textContent = displayTarget.ai.spec.displayName + ' · HP / GUARD';
-      if (hpEl) hpEl.style.width = ((displayTarget.ai.hp / displayTarget.ai.spec.maxHp) * 100) + '%';
-      if (gdEl) gdEl.style.width = ((displayTarget.ai.guard / displayTarget.ai.spec.maxGuard) * 100) + '%';
-    }
     this.statKillsEl.textContent = String(this.kills);
     this.statPerfectEl.textContent = String(this.perfectParries);
     this.lockBadgeEl.classList.toggle('hidden', this.getLockedEnemy() === null);
