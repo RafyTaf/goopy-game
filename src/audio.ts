@@ -327,6 +327,29 @@ export class CombatAudio {
     }
   }
 
+  /** Archetype-specific enemy swing whoosh: heavy/low for Titan, quick/high for Zip, mid for Brute. */
+  public playEnemyWhoosh(archetype: 'brute' | 'heavy' | 'trickster', unblockable = false): void {
+    if (archetype === 'heavy') {
+      const rate = unblockable ? 0.78 : 0.88;
+      const vol = unblockable ? 1.0 : 0.88;
+      if (!this.sample('titan_slam_whoosh', { volume: vol, rate, vary: 0.03 })) {
+        this.procWhoosh(unblockable ? 0.52 : 0.64, 0.28);
+      }
+    } else if (archetype === 'trickster') {
+      const rate = unblockable ? 1.08 : 1.24;
+      const vol = unblockable ? 0.75 : 0.62;
+      if (!this.sample('zip_swipe', { volume: vol, rate, vary: 0.04 })) {
+        this.procWhoosh(unblockable ? 1.28 : 1.52, 0.18);
+      }
+    } else {
+      const rate = unblockable ? 0.82 : 1.0;
+      const vol = unblockable ? 0.95 : 0.82;
+      if (!this.sample('brute_whoosh', { volume: vol, rate, vary: 0.03 })) {
+        this.procWhoosh(unblockable ? 0.72 : 0.9, 0.24);
+      }
+    }
+  }
+
   public playPunchHit(strength: PunchStrength = 'light'): void {
     let ok = true;
     if (strength === 'light') {
@@ -446,8 +469,8 @@ export class CombatAudio {
     this.playMashLockout();
   }
 
-  public playTelegraph(): void {
-    this.sample('telegraph', { volume: 0.55, vary: 0.03, maxVoices: 2 });
+  public playTelegraph(volume = 0.28): void {
+    this.sample('telegraph', { volume, vary: 0.03, maxVoices: 2 });
   }
 
   public playLockOn(locked = true): void {

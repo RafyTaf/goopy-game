@@ -428,7 +428,7 @@ export class CinematicCounterManager {
   public step(
     dt: number,
     onPose: (px: number, pz: number, pRot: number, ex: number, ez: number, eRot: number) => void,
-    onContact: (contact: CinematicContact, damageAmount: number, isFinal: boolean) => void,
+    onContact: (contact: CinematicContact, damageAmount: number, isFinal: boolean, contactIndex: number) => void,
     onFinish: (spec: CinematicSeqSpec, buffered: BufferedPostInput) => void,
   ): void {
     const act = this.active;
@@ -453,7 +453,7 @@ export class CinematicCounterManager {
       if (!act.firedContacts.has(i) && currentFrame >= c.frame) {
         act.firedContacts.add(i);
         const dmg = Math.max(1, Math.round(act.totalDamage * c.damageFrac));
-        onContact(c, dmg, i === contacts.length - 1);
+        onContact(c, dmg, i === contacts.length - 1, i);
       }
     }
 

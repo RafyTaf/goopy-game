@@ -48,6 +48,8 @@ export class Game {
   private ringOut = new SpaceRingOutManager();
   private cinematicCounter = new CinematicCounterManager();
   private pendingBufferedInput: BufferedPostInput | null = null;
+  private footstepAccum = 0;
+  private lastFootstepTime = -1;
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
   private ship: ShipInterior;
@@ -332,12 +334,14 @@ export class Game {
     if (id === null) {
       if (this.lockedEnemyId !== null) {
         this.lockedEnemyId = null;
+        this.audio.playLockOn(false);
         this.showCallout('UNLOCKED', '#94a3b8');
       }
       return;
     }
     if (this.lockedEnemyId !== id) {
       this.lockedEnemyId = id;
+      this.audio.playLockOn(true);
       this.showCallout('LOCK ON', '#fde047');
     }
   }
@@ -777,15 +781,19 @@ export class Game {
             cinSlot.ai.vz = 0;
             cinSlot.ai.rotation = eRot;
           },
-          (contact, dmg, isFinal) => {
+          (contact, dmg, isFinal, contactIndex) => {
             const dx = cinSlot.ai.x - this.player.x;
             const dz = cinSlot.ai.z - this.player.z;
             const d = Math.hypot(dx, dz) || 1;
             const impactX = (this.player.x + cinSlot.ai.x) * 0.5;
             const impactZ = (this.player.z + cinSlot.ai.z) * 0.5;
             const impactY = cinSlot.ai.spec.id === 'heavy' ? 1.45 : 1.05;
-            this.audio.playWhoosh(isFinal ? 0.72 : 1.12, isFinal ? 0.28 : 0.18);
-            this.audio.playPunchHit(contact.strength);
+            this.audio.playWhoosh(isFinal ? 0.72 : 1.12, isFinal ? 0.2 : 0.14);
+            if (isFinal) {
+              this.audio.playCounterFinal();
+            } else {
+              this.audio.playCounterHit(contactIndex);
+            }
             cinSlot.rig.triggerHitFlash();
             this.effects.spawnSparks(
               impactX,
@@ -907,6 +915,22 @@ export class Game {
       },
     );
 
+    // Subtle, throttled footsteps on Goopy's walk/run foot contacts
+    if (!this.cinematicCounter.isActive() && !playerDrift && this.player.state === 'move') {
+      const moveSpeed = Math.hypot(this.player.vx, this.player.vz);
+      if (moveSpeed > 0.8) {
+        const speedFrac = Math.min(1.15, moveSpeed / CONFIG.player.moveSpeed);
+        this.footstepAccum += dt * Math.max(0.55, speedFrac);
+        if (this.footstepAccum >= 0.30 && this.gameTime - this.lastFootstepTime >= 0.24) {
+          this.footstepAccum = 0;
+          this.lastFootstepTime = this.gameTime;
+          this.audio.playFootstep(0.15 + Math.min(1, speedFrac) * 0.08);
+        }
+      }
+    } else {
+      this.footstepAccum = Math.min(this.footstepAccum, 0.18);
+    }
+
     // 2. Assign Ghost of Tsushima-style Attack Tokens (fair multi-enemy rhythm!)
     const maxTokens = this.cinematicCounter.isActive()
       ? 0
@@ -955,10 +979,12 @@ export class Game {
         if (step.unblockable) {
           this.audio.playUnblockableWarning();
           this.showCallout('DODGE!', '#f87171');
+        } else {
+          this.audio.playTelegraph(0.26);
         }
       },
       onSwingActive: (step, pos, rot) => {
-        this.audio.playWhoosh(step.unblockable ? 0.65 : 0.88, 0.24);
+        this.audio.playEnemyWhoosh(slot?.ai.archetypeId ?? 'brute', step.unblockable);
         this.effects.spawnPunchStreak(
           pos.x,
           1.1,
@@ -1147,7 +1173,8 @@ export class Game {
           this.parriedEnemyId = slot.id;
           slot.rig.triggerHitFlash();
           this.audio.playPunchHit('heavy');
-          this.audio.playParry();
+          this.audio.playGuardBreak();
+          this.audio.playStagger();
           this.effects.spawnPunchImpact(impactX, impactZ, 'counter');
           this.triggerHitStop(CONFIG.feel.hitStopHeavy, CONFIG.feel.shakeHeavy);
           this.showCallout('GUARD BREAK!', '#fde047', true);
@@ -1203,6 +1230,7 @@ export class Game {
             this.playerRig.triggerEvent?.('perfect_parry');
             slot.rig.triggerEvent?.('parried');
             this.audio.playPerfectParry();
+            this.audio.playSlowMoWhoosh();
             this.effects.spawnPerfectParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopPerfectParry, CONFIG.feel.shakePerfectParry);
             this.slowMoScale = CONFIG.feel.perfectParrySlowMoScale;
@@ -1213,10 +1241,14 @@ export class Game {
           } else if (outcome === 'parry') {
             this.player.onSuccessfulParry(false);
             slot.ai.onParried(false, toEnemy);
-            if (slot.ai.isCounterVulnerable) this.parriedEnemyId = slot.id;
+            if (slot.ai.isCounterVulnerable) {
+              this.parriedEnemyId = slot.id;
+              this.audio.playGuardBreak();
+            }
             this.playerRig.triggerEvent?.('parry');
             slot.rig.triggerEvent?.('parried');
             this.audio.playParry();
+            this.audio.playStagger();
             this.effects.spawnParryBurst(midX, midZ);
             this.triggerHitStop(CONFIG.feel.hitStopParry, CONFIG.feel.shakeParry);
             this.showCallout('PARRY', '#7dd3fc');
@@ -1230,6 +1262,8 @@ export class Game {
             this.effects.spawnSparks(midX, 0.95, midZ, 0x93c5fd, 7, 3, 7, 0.8);
             this.triggerHitStop(CONFIG.feel.hitStopBlock, CONFIG.feel.shakeBlock);
             if (broke) {
+              this.audio.playGuardBreak();
+              this.audio.playStagger();
               this.hitFlashAlpha = Math.max(this.hitFlashAlpha, CONFIG.hitFeedback.hitFlashBaseAlpha);
               this.showCallout('GUARD BREAK!', '#f87171', true);
             } else {
