@@ -848,6 +848,12 @@ export class Game {
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
       this.audio.playGoopyEmote('goopy_vocal_gasp');
+      if (this.captiveNpc.isPanActive()) {
+        this.calloutEl.classList.remove('show', 'big');
+        this.hudEl.classList.add('hud-cutscene-hidden');
+        this.controlsHintEl.classList.add('hud-cutscene-hidden');
+        this.touchControlsEl.classList.add('hud-cutscene-hidden');
+      }
     }
   }
 

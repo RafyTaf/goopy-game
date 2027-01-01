@@ -1,3 +1,7 @@
+:root {
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -14,7 +18,7 @@ body {
   height: 100%;
   overflow: hidden;
   background: #0a051a;
-  font-family: 'Fredoka', 'Nunito', 'Trebuchet MS', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-ui);
   color: #11151c;
   touch-action: none;
   overscroll-behavior: none;
@@ -1061,4 +1065,16 @@ body.touch-device #waves-interact-prompt {
 .stat-item.collectible-stat.pop {
   transform: scale(1.26);
   background: linear-gradient(180deg, #fef08a 0%, #f472b6 100%);
+}
+
+/* Smooth HUD fade-out during dialogue & intro pan cutscenes */
+#hud, #controls-hint, #touch-controls, #waves-hud {
+  transition: opacity 0.24s ease;
+}
+.hud-cutscene-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+button, .touch-btn, .touch-btn-label, .touch-btn-sub, .bar-label, #controls-hint, #waves-hud {
+  font-family: var(--font-ui);
 }

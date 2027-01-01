@@ -1,11 +1,13 @@
 import type { DialogueChoice, DialogueNode, DialogueScene, DialogueSpeaker, NpcAnimMood } from '../story/types';
 import { storyState } from '../story/StoryState';
+import type { VoiceBarks } from '../npc/VoiceBarks';
 
 export interface DialogueUIHooks {
   onPlayUiTap?: () => void;
   onGoopyVocal?: (slot: string) => void;
   onNpcMood?: (mood: NpcAnimMood) => void;
   onClose?: () => void;
+  voiceBarks?: VoiceBarks;
 }
 
 export class DialogueUI {
@@ -14,6 +16,7 @@ export class DialogueUI {
   private portraitEl: HTMLImageElement;
   private nameEl: HTMLSpanElement;
   private roleEl: HTMLSpanElement;
+  private emoteEl: HTMLSpanElement;
   private textEl: HTMLDivElement;
   private choicesEl: HTMLDivElement;
   private continueEl: HTMLDivElement;
@@ -35,6 +38,8 @@ export class DialogueUI {
   private choicesShown = false;
   private majorPauseTimer = 0;
   private pendingNextAfterMajor: string | null = null;
+  private currentNodeVoiced = false;
+  private currentNodeNonVerbal = false;
 
   private hooks: DialogueUIHooks;
   private audioCtx: AudioContext | null = null;
@@ -58,6 +63,7 @@ export class DialogueUI {
           <div class="gd-header">
             <span class="gd-name" id="gd-name"></span>
             <span class="gd-role" id="gd-role"></span>
+            <span class="gd-emote gd-hidden" id="gd-emote"></span>
           </div>
           <div class="gd-text" id="gd-text"></div>
           <div class="gd-choices" id="gd-choices"></div>
@@ -71,6 +77,7 @@ export class DialogueUI {
     this.portraitEl = this.rootEl.querySelector('#gd-portrait')!;
     this.nameEl = this.rootEl.querySelector('#gd-name')!;
     this.roleEl = this.rootEl.querySelector('#gd-role')!;
+    this.emoteEl = this.rootEl.querySelector('#gd-emote')!;
     this.textEl = this.rootEl.querySelector('#gd-text')!;
     this.choicesEl = this.rootEl.querySelector('#gd-choices')!;
     this.continueEl = this.rootEl.querySelector('#gd-continue')!;
@@ -156,12 +163,14 @@ export class DialogueUI {
     this.pendingNextAfterMajor = null;
     this.promptEl.classList.add('gd-hidden');
     this.rootEl.classList.remove('gd-hidden');
+    this.hooks.voiceBarks?.hideSubtitle();
     this.hooks.onPlayUiTap?.();
     this.goToNode(scene.startNodeId);
   }
 
   public close(): void {
     if (!this.active) return;
+    this.hooks.voiceBarks?.stopActiveVoice();
     if (this.scene) {
       storyState.markDialogueComplete(this.scene.id);
     }
@@ -208,6 +217,7 @@ export class DialogueUI {
     if (this.choicesShown) return;
 
     // 3. Otherwise advance to next node or close
+    this.hooks.voiceBarks?.stopActiveVoice();
     this.hooks.onPlayUiTap?.();
     const nextId = this.currentNode.next ?? null;
     if (nextId) {
@@ -232,7 +242,8 @@ export class DialogueUI {
     }
 
     if (this.shownChars < this.fullText.length) {
-      this.charAccum += dt * 42; // 42 chars/sec crisp game pacing
+      const speed = this.currentNodeNonVerbal ? 68 : 44;
+      this.charAccum += dt * speed;
       this.blipCooldown -= dt;
       const toAdd = Math.floor(this.charAccum);
       if (toAdd > 0) {
@@ -242,7 +253,14 @@ export class DialogueUI {
         this.textEl.textContent = this.fullText.slice(0, this.shownChars);
 
         const ch = this.fullText[this.shownChars - 1] ?? '';
-        if (this.shownChars > prev && /[a-zA-Z0-9]/.test(ch) && this.blipCooldown <= 0) {
+        // Skip synthetic blips when a real voice MP3 is playing OR on non-verbal Goopy emote nodes
+        if (
+          !this.currentNodeVoiced &&
+          !this.currentNodeNonVerbal &&
+          this.shownChars > prev &&
+          /[a-zA-Z0-9]/.test(ch) &&
+          this.blipCooldown <= 0
+        ) {
           this.playBlip();
           this.blipCooldown = 0.055;
         }
@@ -261,6 +279,7 @@ export class DialogueUI {
       return;
     }
 
+    this.hooks.voiceBarks?.stopActiveVoice();
     this.currentNode = node;
     storyState.applyEffects(node.effects);
 
@@ -279,9 +298,34 @@ export class DialogueUI {
     this.roleEl.textContent = spk.role ?? '';
     this.boxEl.style.setProperty('--gd-accent', spk.accentColor);
 
+    this.currentNodeNonVerbal = Boolean(spk.nonVerbal || node.emote);
+    this.textEl.classList.toggle('gd-text-emote', this.currentNodeNonVerbal);
+
+    if (node.emote) {
+      this.emoteEl.textContent = node.emote;
+      this.emoteEl.classList.remove('gd-hidden');
+    } else {
+      this.emoteEl.classList.add('gd-hidden');
+    }
+
     const visibleChoices = this.getVisibleChoices(node);
     const hasMajor = visibleChoices.some((c) => c.major);
     this.boxEl.classList.toggle('gd-major-frame', hasMajor);
+
+    // Play recorded voice line if present in manifest
+    this.currentNodeVoiced = false;
+    if (node.voiceLineId && this.hooks.voiceBarks) {
+      const entry = this.hooks.voiceBarks.getLine(node.voiceLineId);
+      if (entry?.audioFile) {
+        this.currentNodeVoiced = true;
+        this.hooks.voiceBarks.playLine(node.voiceLineId, { showSubtitle: false, volume: 0.95 });
+      }
+    }
+
+    // Trigger Goopy vocal slot (silent fallback if not installed)
+    if (node.goopyVocal && this.hooks.voiceBarks) {
+      this.hooks.voiceBarks.playGoopyVocal(node.goopyVocal);
+    }
 
     this.fullText = node.text;
     this.shownChars = 0;
@@ -294,6 +338,9 @@ export class DialogueUI {
 
     if (node.npcMood) {
       this.hooks.onNpcMood?.(node.npcMood);
+    } else if (spk.nonVerbal) {
+      // Pip listens & reacts attentively whenever Goopy emotes!
+      this.hooks.onNpcMood?.('Listen_React');
     }
     // Nodes with an explicit goopyVocal are played by the voice-bark system.
     const explicit = (node as DialogueNode & { goopyVocal?: string }).goopyVocal;
@@ -333,7 +380,8 @@ export class DialogueUI {
       visibleChoices.forEach((choice, i) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = choice.major ? 'gd-choice-btn gd-choice-major' : 'gd-choice-btn';
+        const toneClass = choice.tone ? ` gd-tone-${choice.tone}` : '';
+        btn.className = (choice.major ? 'gd-choice-btn gd-choice-major' : 'gd-choice-btn') + toneClass;
         btn.dataset.choiceId = choice.id;
         const badge = choice.major
           ? `<span class="gd-choice-major-tag">★ ${choice.majorTag || 'MAJOR DECISION'}</span>`
@@ -353,6 +401,7 @@ export class DialogueUI {
   private selectChoice(choice: DialogueChoice): void {
     if (!this.scene || !this.currentNode) return;
     this.hooks.onPlayUiTap?.();
+    this.hooks.onNpcMood?.('Listen_React');
     storyState.applyEffects(choice.effects);
     storyState.recordChoice({
       sceneId: this.scene.id,
@@ -397,7 +446,9 @@ export class DialogueUI {
 
   private playBlip(): void {
     try {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       if (!this.audioCtx) this.audioCtx = new AC();
       if (this.audioCtx.state === 'suspended') {
@@ -410,7 +461,7 @@ export class DialogueUI {
       const gain = this.audioCtx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(baseHz * (0.94 + Math.random() * 0.12), now);
-      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.setValueAtTime(0.04, now);
       gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
       osc.connect(gain);
       gain.connect(this.audioCtx.destination);
@@ -435,22 +486,22 @@ export class DialogueUI {
         display: flex;
         align-items: flex-end;
         justify-content: center;
-        padding: 0 18px max(16px, env(safe-area-inset-bottom, 16px));
+        padding: 0 16px max(12px, env(safe-area-inset-bottom, 12px));
         z-index: 65;
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
       }
 
       .gd-box {
         --gd-accent: #38bdf8;
         pointer-events: auto;
-        width: min(820px, 96vw);
-        background: linear-gradient(165deg, rgba(16, 14, 38, 0.94), rgba(10, 10, 26, 0.97));
-        border: 3px solid #090915;
-        box-shadow: 0 0 0 2px var(--gd-accent), 0 14px 36px rgba(0, 0, 0, 0.65);
-        border-radius: 18px;
-        padding: 14px 18px;
+        width: min(780px, 95vw);
+        background: linear-gradient(165deg, rgba(15, 14, 34, 0.94), rgba(9, 9, 22, 0.97));
+        border: 2.5px solid #090915;
+        box-shadow: 0 0 0 2px var(--gd-accent), 0 12px 32px rgba(0, 0, 0, 0.65);
+        border-radius: 16px;
+        padding: 12px 16px;
         display: flex;
-        gap: 16px;
+        gap: 14px;
         align-items: flex-start;
         color: #f8fafc;
         cursor: pointer;
@@ -463,12 +514,12 @@ export class DialogueUI {
       }
 
       .gd-portrait-wrap {
-        flex: 0 0 98px;
-        width: 98px;
-        height: 98px;
-        border-radius: 14px;
+        flex: 0 0 84px;
+        width: 84px;
+        height: 84px;
+        border-radius: 12px;
         overflow: hidden;
-        border: 3px solid var(--gd-accent);
+        border: 2.5px solid var(--gd-accent);
         background: #14102b;
         box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.5);
       }
@@ -485,67 +536,108 @@ export class DialogueUI {
         min-width: 0;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 5px;
       }
 
       .gd-header {
         display: flex;
-        align-items: baseline;
-        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
       }
 
       .gd-name {
-        font-weight: 900;
-        font-size: 17px;
-        letter-spacing: 0.08em;
+        font-weight: 800;
+        font-size: 15px;
+        letter-spacing: 0.05em;
         text-transform: uppercase;
       }
 
       .gd-role {
         font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        color: rgba(203, 213, 225, 0.72);
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: rgba(203, 213, 225, 0.68);
+        text-transform: uppercase;
+      }
+
+      .gd-emote {
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(248, 113, 113, 0.55);
+        color: #fca5a5;
         text-transform: uppercase;
       }
 
       .gd-text {
-        font-size: 17px;
-        line-height: 1.42;
+        font-size: 15.5px;
+        line-height: 1.38;
         color: #f1f5f9;
-        min-height: 46px;
+        min-height: 38px;
         font-weight: 500;
+      }
+
+      .gd-text.gd-text-emote {
+        font-style: italic;
+        color: #cbd5e1;
       }
 
       .gd-choices {
         display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-top: 6px;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 4px;
       }
 
       .gd-choice-btn {
         display: flex;
         align-items: center;
-        gap: 10px;
-        width: 100%;
-        min-height: 44px;
-        padding: 9px 14px;
-        border-radius: 11px;
-        border: 2px solid rgba(125, 211, 252, 0.45);
-        background: rgba(30, 41, 82, 0.85);
+        gap: 8px;
+        flex: 1 1 210px;
+        min-height: 38px;
+        padding: 7px 12px;
+        border-radius: 10px;
+        border: 1.5px solid rgba(125, 211, 252, 0.42);
+        background: rgba(26, 36, 72, 0.86);
         color: #f8fafc;
-        font-size: 15px;
-        font-weight: 700;
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
         text-align: left;
         cursor: pointer;
         transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
       }
 
       .gd-choice-btn:hover, .gd-choice-btn:active {
-        background: rgba(56, 189, 248, 0.28);
+        background: rgba(56, 189, 248, 0.24);
         border-color: #38bdf8;
-        transform: translateX(3px);
+        transform: translateY(-1px);
+      }
+
+      .gd-choice-btn.gd-tone-helpful {
+        border-color: rgba(52, 211, 153, 0.5);
+      }
+      .gd-choice-btn.gd-tone-helpful:hover {
+        background: rgba(16, 185, 129, 0.22);
+        border-color: #34d399;
+      }
+
+      .gd-choice-btn.gd-tone-jerk {
+        border-color: rgba(251, 113, 133, 0.52);
+      }
+      .gd-choice-btn.gd-tone-jerk:hover {
+        background: rgba(244, 63, 94, 0.22);
+        border-color: #fb7185;
+      }
+
+      .gd-choice-btn.gd-tone-bye {
+        border-color: rgba(148, 163, 184, 0.42);
+        background: rgba(30, 35, 54, 0.82);
+        color: #cbd5e1;
       }
 
       .gd-choice-btn.gd-choice-major {
@@ -561,13 +653,13 @@ export class DialogueUI {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 24px;
-        height: 24px;
-        border-radius: 7px;
-        background: rgba(56, 189, 248, 0.24);
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: rgba(56, 189, 248, 0.22);
         color: #7dd3fc;
-        font-size: 13px;
-        font-weight: 900;
+        font-size: 12px;
+        font-weight: 800;
         flex-shrink: 0;
       }
 
@@ -579,16 +671,16 @@ export class DialogueUI {
         background: rgba(250, 204, 21, 0.22);
         color: #fde047;
         font-size: 11px;
-        font-weight: 900;
-        letter-spacing: 0.08em;
+        font-weight: 800;
+        letter-spacing: 0.06em;
         flex-shrink: 0;
       }
 
       .gd-continue {
         align-self: flex-end;
-        font-size: 12px;
-        font-weight: 800;
-        letter-spacing: 0.1em;
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
         color: #7dd3fc;
         animation: gdPulse 1.1s infinite ease-in-out;
       }
@@ -607,16 +699,16 @@ export class DialogueUI {
         display: inline-flex;
         align-items: center;
         gap: 10px;
-        padding: 10px 18px;
-        min-height: 46px;
+        padding: 9px 18px;
+        min-height: 44px;
         border-radius: 999px;
-        border: 2.5px solid #38bdf8;
-        background: rgba(12, 14, 34, 0.90);
+        border: 2px solid #38bdf8;
+        background: rgba(12, 14, 34, 0.92);
         color: #f8fafc;
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-        font-size: 14px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
+        font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
+        font-size: 13.5px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.35);
         cursor: pointer;
         user-select: none;
@@ -628,23 +720,23 @@ export class DialogueUI {
         right: max(22px, env(safe-area-inset-right, 22px));
         bottom: 185px;
         transform: none;
-        padding: 12px 20px;
-        min-height: 52px;
-        font-size: 15px;
+        padding: 11px 18px;
+        min-height: 50px;
+        font-size: 14px;
       }
 
       .gd-prompt-key {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 26px;
-        height: 26px;
+        min-width: 24px;
+        height: 24px;
         padding: 0 6px;
-        border-radius: 7px;
+        border-radius: 6px;
         background: #38bdf8;
         color: #081020;
-        font-weight: 900;
-        font-size: 13px;
+        font-weight: 800;
+        font-size: 12.5px;
       }
 
       .gd-pan {
@@ -655,12 +747,12 @@ export class DialogueUI {
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
       }
 
       .gd-pan-bar {
         background: rgba(6, 5, 16, 0.88);
-        height: 52px;
+        height: 46px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -669,21 +761,22 @@ export class DialogueUI {
 
       .gd-pan-caption {
         color: #e2e8f0;
-        font-weight: 800;
-        font-size: 13px;
-        letter-spacing: 0.16em;
+        font-weight: 700;
+        font-size: 12.5px;
+        letter-spacing: 0.14em;
       }
 
       .gd-pan-skip {
         pointer-events: auto;
-        padding: 7px 14px;
+        padding: 6px 14px;
         border-radius: 999px;
         border: 1.5px solid rgba(148, 163, 184, 0.55);
         background: rgba(30, 41, 59, 0.85);
         color: #f8fafc;
+        font-family: inherit;
         font-size: 12px;
-        font-weight: 800;
-        letter-spacing: 0.1em;
+        font-weight: 700;
+        letter-spacing: 0.08em;
         cursor: pointer;
       }
 
@@ -701,24 +794,26 @@ export class DialogueUI {
         border: 2px solid #facc15;
         background: rgba(15, 12, 32, 0.94);
         color: #fef08a;
-        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-        font-weight: 800;
+        font-family: var(--font-ui, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
+        font-weight: 700;
         font-size: 14px;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.03em;
         box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
       }
 
-      /* Phone landscape (e.g. 844x390) compact polish */
+      /* Phone landscape (e.g. 844x390) ultra-compact polish so Goopy & Pip stay 100% visible above the box */
       @media (max-height: 460px) {
-        .gd-root { padding: 0 12px 10px; }
-        .gd-box { padding: 10px 14px; gap: 12px; border-radius: 14px; }
-        .gd-portrait-wrap { flex: 0 0 72px; width: 72px; height: 72px; border-radius: 10px; }
-        .gd-name { font-size: 14px; }
-        .gd-text { font-size: 14px; min-height: 32px; line-height: 1.32; }
-        .gd-choices { gap: 6px; margin-top: 4px; }
-        .gd-choice-btn { min-height: 38px; padding: 6px 12px; font-size: 13px; }
-        .gd-pan-bar { height: 38px; }
-        .gd-prompt.gd-prompt-touch { bottom: 130px; min-height: 44px; padding: 8px 16px; font-size: 13px; }
+        .gd-root { padding: 0 10px 8px; }
+        .gd-box { width: min(720px, 96vw); padding: 8px 12px; gap: 10px; border-radius: 12px; }
+        .gd-portrait-wrap { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 9px; }
+        .gd-name { font-size: 13px; }
+        .gd-role { font-size: 10px; }
+        .gd-text { font-size: 13px; min-height: 24px; line-height: 1.28; }
+        .gd-choices { gap: 5px; margin-top: 2px; }
+        .gd-choice-btn { flex: 1 1 180px; min-height: 30px; padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+        .gd-choice-num { width: 18px; height: 18px; font-size: 11px; }
+        .gd-pan-bar { height: 34px; }
+        .gd-prompt.gd-prompt-touch { bottom: 130px; min-height: 42px; padding: 8px 15px; font-size: 13px; }
       }
     `;
     document.head.appendChild(style);

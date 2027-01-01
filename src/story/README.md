@@ -1,76 +1,33 @@
-# Goopy Game Story & Dialogue System
+# Goopy Game — Story & Dialogue Authoring Guide
 
-This folder holds the data-driven dialogue trees and persistent story state (`StoryState`) for Goopy Game.
+This folder contains the data-driven dialogue and story-choice system for Goopy Game.
 
-## Architecture
+## Protagonist Philosophy: Non-Verbal Goopy
 
-- `src/story/types.ts` — TypeScript interfaces for speakers, dialogue scenes, nodes, choices, conditions, and effects.
-- `src/story/StoryState.ts` — Persistent story flags, recorded choices, and completed dialogue IDs saved automatically to `localStorage` (`goopy_story_state_v1`).
-- `src/story/dialogues/` — Individual dialogue scenes (currently `engineBayCaptive.ts`, marked `placeholder: true` for Raphael to rewrite).
-- `src/ui/Dialogue.ts` — Classic bottom dialogue box with Blender speaker portraits, typewriter text, synthesized blip SFX, touch-friendly choice buttons, and weighty gold presentation for major choices.
+**Goopy is a non-verbal, expression-driven protagonist** (Zelda / GTA Online style).
+- Goopy **never speaks full words or sentences**. His "voice" is the player's choices and his physical reactions.
+- Player choices should be written as **short intents or minimal action cues** (e.g. `Help him up`, `Roll eyes & scoff`, `Wave bye & leave`).
+- When a choice is picked, Goopy's reaction node displays an **emote / expression** (e.g. `*annoyed grunt*` with `emote: "ANNOYED"`) and triggers a vocal slot (`goopyVocal`) from `public/sfx/voice_manifest.json` (which falls back silently until Goopy's final voice is chosen).
 
-## Adding or Editing Dialogue
+## Dialogue Options Philosophy
 
-Each scene is a `DialogueScene` object with a `startNodeId` and a map of `nodes`:
+When writing player choices in a conversation:
+1. **Jerk / Sarcastic + Helpful / Kind:** Give Goopy a contrasting pair — usually a rude, sarcastic, or dismissive reaction alongside a helpful or kind one.
+2. **Occasional Early Exit ("Bye"):** Where it makes natural sense (not on every single turn — use judgment), include a way to wave off / say bye and leave the conversation early.
+3. **Minor vs Major Choices:**
+   - **Minor choices** shape the immediate reaction and can set small flavor flags (e.g. `pip_tone: 'helpful' | 'jerk'`, `pip_left_early: true`).
+   - **Major chapter decisions** set `major: true` (and optional `majorTag: 'CHAPTER DECISION'`). They render with a gold frame, display a *"This will be remembered"* toast, and persist in `StoryState` (`localStorage`) for later chapters.
 
-```ts
-export const MY_SCENE: DialogueScene = {
-  id: 'chapter_1_bridge',
-  title: 'Bridge Decision',
-  startNodeId: 'intro',
-  nodes: {
-    intro: {
-      id: 'intro',
-      speaker: 'pip',          // key from SPEAKERS
-      npcMood: 'Talk',         // 'Idle' | 'Talk' | 'Wave' | 'Nervous'
-      text: 'The reactor is overloaded! What do we do?',
-      choices: [
-        // Minor choice: changes immediate response only
-        {
-          id: 'joke',
-          label: 'Have you tried turning it off and on?',
-          next: 'pip_laughs',
-        },
-        // Major decision: gold frame, brief pause, "This will be remembered" toast, saved to StoryState
-        {
-          id: 'vent_core',
-          label: 'Vent the reactor into space.',
-          major: true,
-          majorTag: 'CHAPTER DECISION',
-          effects: [{ setFlag: 'chapter1_vented_core', value: true }],
-          next: 'vent_outcome',
-        },
-      ],
-    },
-    pip_laughs: {
-      id: 'pip_laughs',
-      speaker: 'pip',
-      npcMood: 'Wave',
-      text: 'Very funny! Seriously though, grab the lever!',
-      next: null, // ends dialogue
-    },
-    vent_outcome: {
-      id: 'vent_outcome',
-      speaker: 'pip',
-      npcMood: 'Nervous',
-      text: 'Whoa—that worked, though half the fleet definitely saw that.',
-      next: null,
-    },
-  },
-};
-```
+## Files
 
-## Conditions & Persistent Flags
+- `src/story/types.ts` — TypeScript interfaces (`DialogueScene`, `DialogueNode`, `DialogueChoice`, `NpcAnimMood`, `GoopyVocalSlot`).
+- `src/story/StoryState.ts` — Persistent flags and major-decision log in `localStorage`.
+- `src/story/dialogues/engineBayCaptive.ts` — Pip's Engine Bay rescue scene (currently marked `placeholder: true`).
+- `public/sfx/voice_manifest.json` — Voice-line manifest mapping `voiceLineId` and `goopyVocals` slots to MP3 paths.
 
-You can gate choices or nodes on earlier flags stored in `storyState`:
+## Adding or Editing a Scene
 
-```ts
-condition: { flag: 'chapter1_vented_core', equals: true }
-```
-
-- **Minor choices** (`major` omitted or `false`): keep normal styling and only alter the current conversation or flavor flags.
-- **Major decisions** (`major: true`): display a gold-trimmed card with an icon, pause briefly for weight, trigger a *"This will be remembered"* toast, and persist both the choice and its `effects` flags in `localStorage`.
-
-## Portraits
-
-Add new 256×256 PNG speaker portraits to `public/portraits/` and register them in `SPEAKERS` (with a custom `accentColor` and `blipHz` pitch for their typewriter voice).
+1. Export a `DialogueScene` object with `startNodeId` and a `nodes` map.
+2. Set `npcMood` on each node (`'Talk'`, `'Talk_Gesture'`, `'Listen_React'`, `'Wave'`, `'Nervous'`, `'Idle_HoldSide'`, `'Idle_RubWrists'`, `'Idle_Sigh'`, etc.).
+3. For recorded NPC lines, set `voiceLineId` to match an `id` in `public/sfx/voice_manifest.json`.
+4. For Goopy reaction nodes, set `speaker: 'goopy'`, write an emote in `text` (like `*sleepy affirmative chirp*`), set `emote`, and optionally set `goopyVocal`.

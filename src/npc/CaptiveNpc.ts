@@ -11,7 +11,22 @@ export interface CameraPose {
   fov: number;
 }
 
+export interface GuardSpot {
+  x: number;
+  z: number;
+  rotY: number;
+}
+
 const STUDIO_HELPER_RE = /^(studio|backdrop|floor|ground|light|camera|lamp|sun|area)/i;
+
+const IDLE_VARIATIONS: NpcAnimMood[] = [
+  'Idle',
+  'Idle_LookAround',
+  'Idle_RubWrists',
+  'Idle_ShiftWeight',
+  'Idle_HoldSide',
+  'Idle_Sigh',
+];
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -25,10 +40,10 @@ function easeInOutCubic(t: number): number {
 export class CaptiveNpc {
   public readonly root = new THREE.Group();
   public readonly roomIndex = 2; // Room 3: ENGINE BAY
-  public readonly x = SHIP_ROOMS[2]?.captiveSpot?.x ?? 18.2;
-  public readonly z = SHIP_ROOMS[2]?.captiveSpot?.z ?? 80.5;
+  public readonly x: number;
+  public readonly z: number;
   public readonly radius = 0.62;
-  public readonly interactRadius = 3.15;
+  public readonly interactRadius = 3.25;
 
   public state: CaptiveState = 'captive';
   public loaded = false;
@@ -44,6 +59,11 @@ export class CaptiveNpc {
   private currentRotY: number;
   private animTime = 0;
   private freeingTimer = 0;
+
+  // Idle variation cycling
+  private idleCycleTimer = 3.8;
+  private idleCycleIdx = 0;
+  private wavedAtPlayer = false;
 
   // Subtle visual interact cues (shown when freed & ready to talk)
   private cueGroup = new THREE.Group();
@@ -65,16 +85,23 @@ export class CaptiveNpc {
   private panActive = false;
   private panDone = false;
   private panElapsed = 0;
-  private readonly panDuration = 3.35;
+  private readonly panDuration = 3.85;
   private panStartPos = new THREE.Vector3();
   private panStartLook = new THREE.Vector3();
   private panRoom: RoomDef | null = null;
+  private panCalloutFired = false;
+  private panShoveFired = false;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    // Face slightly southwest toward the center of Engine Bay (8, 70)
-    const spot = SHIP_ROOMS[2]?.captiveSpot;
-    this.baseRotY = Math.atan2((spot?.faceX ?? 12.0) - this.x, (spot?.faceZ ?? 84.5) - this.z);
+    const room = SHIP_ROOMS[this.roomIndex];
+    const spot = room?.captiveSpot;
+    const roomCenterX = room ? (room.bounds.minX + room.bounds.maxX) * 0.5 : 12.0;
+    const roomCenterZ = room ? (room.bounds.minZ + room.bounds.maxZ) * 0.5 : 84.0;
+
+    this.x = spot?.x ?? roomCenterX + 5.5;
+    this.z = spot?.z ?? roomCenterZ - 3.5;
+    this.baseRotY = Math.atan2((spot?.faceX ?? roomCenterX) - this.x, (spot?.faceZ ?? roomCenterZ) - this.z);
     this.currentRotY = this.baseRotY;
 
     this.root.position.set(this.x, 0, this.z);
@@ -102,7 +129,7 @@ export class CaptiveNpc {
 
     // Invisible generous click/tap hit cylinder
     this.hitCylinder = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.85, 0.85, 2.0, 12),
+      new THREE.CylinderGeometry(0.88, 0.88, 2.05, 12),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     this.hitCylinder.position.y = 1.0;
@@ -114,43 +141,33 @@ export class CaptiveNpc {
     this.groundRingMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.45,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.groundRing = new THREE.Mesh(ringGeo, this.groundRingMat);
-    this.groundRing.position.y = 0.04;
+    this.groundRing.position.y = 0.05;
     this.cueGroup.add(this.groundRing);
 
-    // Floating talk indicator (crisp speech bubble dot + downward chevron)
     this.chevronMat = new THREE.MeshBasicMaterial({
       color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.88,
       side: THREE.DoubleSide,
-      depthWrite: false,
     });
     const chevShape = new THREE.Shape();
-    chevShape.moveTo(0, -0.13);
-    chevShape.lineTo(0.14, 0.06);
-    chevShape.lineTo(0.06, 0.06);
+    chevShape.moveTo(0, -0.14);
+    chevShape.lineTo(0.14, 0.08);
+    chevShape.lineTo(0.06, 0.08);
     chevShape.lineTo(0, -0.02);
-    chevShape.lineTo(-0.06, 0.06);
-    chevShape.lineTo(-0.14, 0.06);
+    chevShape.lineTo(-0.06, 0.08);
+    chevShape.lineTo(-0.14, 0.08);
     chevShape.closePath();
     const chevMesh = new THREE.Mesh(new THREE.ShapeGeometry(chevShape), this.chevronMat);
-    chevMesh.position.y = 0.0;
     this.chevronGroup.add(chevMesh);
-
-    // Tiny glowing talk bubble pill right above chevron
-    const dotGeo = new THREE.CircleGeometry(0.055, 16);
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.95, depthWrite: false });
-    const dot = new THREE.Mesh(dotGeo, dotMat);
-    dot.position.set(0, 0.16, 0.002);
-    this.chevronGroup.add(dot);
-
-    this.chevronGroup.position.set(0, 2.02, 0);
+    this.chevronGroup.position.set(0, 2.05, 0);
     this.cueGroup.add(this.chevronGroup);
+
     this.cueGroup.visible = false;
     this.root.add(this.cueGroup);
 
@@ -160,137 +177,77 @@ export class CaptiveNpc {
 
   private loadModel(): void {
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
-    const url = `${base}models/npc_captive.glb`;
     const loader = new GLTFLoader();
     loader.load(
-      url,
+      `${base}models/npc_captive.glb`,
       (gltf) => {
-        const sceneRoot = gltf.scene;
+        const model = gltf.scene;
         const toRemove: THREE.Object3D[] = [];
-        sceneRoot.traverse((obj) => {
-          if (STUDIO_HELPER_RE.test(obj.name) || (obj as THREE.Light).isLight || (obj as THREE.Camera).isCamera) {
+        model.traverse((obj) => {
+          if (STUDIO_HELPER_RE.test(obj.name)) {
             toRemove.push(obj);
-            return;
           }
           if ((obj as THREE.Mesh).isMesh) {
-            const m = obj as THREE.Mesh;
-            m.castShadow = true;
-            m.receiveShadow = true;
-            m.frustumCulled = false;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
           }
         });
         for (const r of toRemove) r.parent?.remove(r);
 
         this.modelGroup.remove(this.fallbackMesh);
-        sceneRoot.scale.setScalar(1.12);
-        this.modelGroup.add(sceneRoot);
-        this.loaded = true;
+        model.scale.setScalar(1.0);
+        this.modelGroup.add(model);
 
-        this.mixer = new THREE.AnimationMixer(sceneRoot);
+        this.mixer = new THREE.AnimationMixer(model);
         for (const clip of gltf.animations) {
-          const action = this.mixer.clipAction(clip);
-          this.actions.set(clip.name, action);
+          this.actions.set(clip.name, this.mixer.clipAction(clip));
         }
 
-        this.syncAnimForCurrentState();
+        this.loaded = true;
+        if (this.state === 'captive') {
+          this.playClip('Captive_Idle', true, 0);
+        } else if (this.state === 'ready' || this.state === 'talked') {
+          this.playClip('Idle', true, 0);
+        }
       },
       undefined,
-      (err) => {
-        console.warn('[CaptiveNpc] Failed to load npc_captive.glb:', err);
+      () => {
+        // Keep fallback capsule if GLB fails
       },
     );
   }
 
-  private syncAnimForCurrentState(): void {
-    if (this.state === 'captive') {
-      this.playClip('Captive_Idle', true, 0.1);
-    } else if (this.state === 'freeing') {
-      this.playClip('Freed', false, 0.1);
-    } else if (this.state === 'talking') {
-      this.playClip('Talk', true, 0.18);
-    } else if (this.state === 'talked') {
-      this.playClip('Wave', true, 0.25);
+  public playClip(name: string, loop = true, fade = 0.22): void {
+    const next = this.actions.get(name) ?? this.actions.get('Idle');
+    if (!next) return;
+    if (this.currentClip === name && this.currentAction === next && loop) return;
+
+    next.reset();
+    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop;
+
+    if (this.currentAction && this.currentAction !== next && fade > 0) {
+      next.play();
+      this.currentAction.crossFadeTo(next, fade, false);
     } else {
-      this.playClip('Idle', true, 0.2);
+      if (this.currentAction) this.currentAction.stop();
+      next.play();
     }
-  }
-
-  public playClip(name: string, loop = true, fadeSec = 0.2): void {
-    if (!this.mixer) return;
-    const action = this.actions.get(name);
-    if (!action) return;
-    if (this.currentClip === name && loop) return;
-
-    action.reset();
-    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
-    action.clampWhenFinished = !loop;
-
-    if (this.currentAction && this.currentAction !== action) {
-      action.crossFadeFrom(this.currentAction, fadeSec, false);
-    }
-    action.play();
-    this.currentAction = action;
+    this.currentAction = next;
     this.currentClip = name;
   }
 
   public setMood(mood: NpcAnimMood): void {
-    this.playClip(mood, true, 0.22);
+    if (this.state === 'captive') return;
+    this.playClip(mood, true, 0.2);
   }
 
-  public resetForNewMission(): void {
-    this.state = 'captive';
-    this.panActive = false;
-    this.panDone = false;
-    this.panElapsed = 0;
-    this.freeingTimer = 0;
-    this.currentRotY = this.baseRotY;
-    this.root.rotation.y = this.currentRotY;
-    this.cueGroup.visible = false;
-    this.syncAnimForCurrentState();
-  }
-
-  public onRoom3Cleared(): void {
-    if (this.state !== 'captive') return;
-    this.state = 'freeing';
-    this.freeingTimer = 0.85;
-    this.playClip('Freed', false, 0.12);
-    this.spawnCuffShatterBurst();
-  }
-
-  private spawnCuffShatterBurst(): void {
-    const geo = new THREE.OctahedronGeometry(0.065, 0);
-    for (let i = 0; i < 14; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xf472b6 : 0x38bdf8,
-        transparent: true,
-        opacity: 0.95,
-      });
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(0, 0.82, 0.28);
-      const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
-      const spd = 1.6 + Math.random() * 2.2;
-      const vel = new THREE.Vector3(Math.cos(ang) * spd, 1.4 + Math.random() * 1.8, Math.sin(ang) * spd);
-      this.burstGroup.add(m);
-      this.burstParticles.push({ mesh: m, vel, life: 0.65 + Math.random() * 0.25 });
-    }
-  }
-
-  public startDialogue(playerX: number, playerZ: number): void {
-    if (this.state !== 'freeing' && this.state !== 'ready' && this.state !== 'talked') return;
-    this.state = 'talking';
-    this.cueGroup.visible = false;
-    // Turn toward Goopy
-    this.baseRotY = Math.atan2(playerX - this.x, playerZ - this.z);
-    this.playClip('Talk', true, 0.18);
-  }
-
-  public endDialogue(): void {
-    this.state = 'talked';
-    this.playClip('Wave', true, 0.22);
+  public getHitMesh(): THREE.Object3D {
+    return this.hitCylinder;
   }
 
   public canInteract(): boolean {
-    return this.state === 'freeing' || this.state === 'ready' || this.state === 'talked';
+    return this.state === 'ready' || this.state === 'talked';
   }
 
   public isPlayerInRange(playerX: number, playerZ: number): boolean {
@@ -298,70 +255,170 @@ export class CaptiveNpc {
     return Math.hypot(playerX - this.x, playerZ - this.z) <= this.interactRadius;
   }
 
-  public hitTestScreenPoint(ndcX: number, ndcY: number, camera: THREE.Camera): boolean {
-    if (!this.canInteract()) return false;
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-    const hits = raycaster.intersectObject(this.hitCylinder, false);
-    return hits.length > 0;
+  public resetForNewMission(): void {
+    this.state = 'captive';
+    this.panActive = false;
+    this.panDone = false;
+    this.panElapsed = 0;
+    this.panCalloutFired = false;
+    this.panShoveFired = false;
+    this.freeingTimer = 0;
+    this.wavedAtPlayer = false;
+    this.idleCycleTimer = 3.8;
+    this.idleCycleIdx = 0;
+    this.cueGroup.visible = false;
+    this.currentRotY = this.baseRotY;
+    this.root.rotation.y = this.currentRotY;
+    this.playClip('Captive_Idle', true, 0);
   }
 
-  // ---- INTRO CAMERA PAN (Room 3 entry) ----
-
-  public startIntroPan(room: RoomDef, currentCamPos: THREE.Vector3, currentLookAt: THREE.Vector3): boolean {
-    if (this.panDone || this.state !== 'captive') return false;
-    this.panActive = true;
-    this.panDone = true;
-    this.panElapsed = 0;
-    this.panRoom = room;
+  /**
+   * Computes 2 menacing guard positions standing right beside/over Pip during the Room 3 intro pan,
+   * derived dynamically from Pip's spot and room bounds (never hard-coded).
+   */
+  public getGuardPositions(room: RoomDef): GuardSpot[] {
     const b = room.bounds;
     const cx = (b.minX + b.maxX) * 0.5;
     const cz = (b.minZ + b.maxZ) * 0.5;
-    // Guard against stale camera position (e.g. instant room warp): anchor start inside room
-    if (Math.hypot(currentCamPos.x - cx, currentCamPos.z - cz) > 18) {
-      this.panStartPos.set(cx, 5.05, b.maxZ - 0.5);
-      this.panStartLook.set(cx, 1.05, cz + 2.0);
-    } else {
-      this.panStartPos.copy(currentCamPos);
-      this.panStartLook.copy(currentLookAt);
-    }
-    return true;
+    const toCenterX = cx - this.x;
+    const toCenterZ = cz - this.z;
+    const len = Math.max(0.01, Math.hypot(toCenterX, toCenterZ));
+    const dirX = toCenterX / len;
+    const dirZ = toCenterZ / len;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+
+    // Guard 1: right beside Pip's left side, towering over him
+    const g1x = clamp(this.x + dirX * 0.75 + perpX * 1.55, b.minX + 1.2, b.maxX - 1.2);
+    const g1z = clamp(this.z + dirZ * 0.75 + perpZ * 1.55, b.minZ + 1.2, b.maxZ - 1.2);
+    // Guard 2: flanking Pip's right side, boxing him in
+    const g2x = clamp(this.x + dirX * 0.95 - perpX * 1.55, b.minX + 1.2, b.maxX - 1.2);
+    const g2z = clamp(this.z + dirZ * 0.95 - perpZ * 1.55, b.minZ + 1.2, b.maxZ - 1.2);
+
+    return [
+      { x: g1x, z: g1z, rotY: Math.atan2(this.x - g1x, this.z - g1z) },
+      { x: g2x, z: g2z, rotY: Math.atan2(this.x - g2x, this.z - g2z) },
+    ];
   }
 
-  public getPanElapsed(): number {
-    return this.panElapsed;
+  public startIntroPan(room: RoomDef, camPos: THREE.Vector3, camLook: THREE.Vector3): void {
+    if (this.panDone || this.state !== 'captive') return;
+    this.panRoom = room;
+    this.panActive = true;
+    this.panDone = true;
+    this.panElapsed = 0;
+    this.panCalloutFired = false;
+    this.panShoveFired = false;
+    this.panStartPos.copy(camPos);
+    this.panStartLook.copy(camLook);
   }
 
   public isPanActive(): boolean {
     return this.panActive;
   }
 
+  public getPanElapsed(): number {
+    return this.panElapsed;
+  }
+
+  public consumePanCallout(): boolean {
+    if (!this.panActive || this.panCalloutFired || this.panElapsed < 0.72) return false;
+    this.panCalloutFired = true;
+    return true;
+  }
+
+  public consumePanGuardShove(): boolean {
+    if (!this.panActive || this.panShoveFired || this.panElapsed < 1.35) return false;
+    this.panShoveFired = true;
+    return true;
+  }
+
   public canSkipPan(): boolean {
-    return this.panActive && this.panElapsed >= 0.25;
+    return this.panActive && this.panElapsed >= 0.35;
+  }
+
+  public hitTestScreenPoint(ndcX: number, ndcY: number, camera: THREE.Camera): boolean {
+    if (!this.canInteract()) return false;
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    return rc.intersectObject(this.hitCylinder, false).length > 0;
   }
 
   public skipIntroPan(): void {
     if (!this.panActive) return;
     this.panActive = false;
-    this.panElapsed = this.panDuration;
   }
+
+  public onRoom3Cleared(): void {
+    if (this.state !== 'captive') return;
+    this.state = 'freeing';
+    this.freeingTimer = 1.25;
+    this.playClip('Freed', false, 0.1);
+    this.spawnCuffShatterBurst();
+  }
+
+  public startDialogue(playerX: number, playerZ: number): void {
+    this.state = 'talking';
+    this.currentRotY = Math.atan2(playerX - this.x, playerZ - this.z);
+    this.playClip('Talk_Gesture', true, 0.18);
+  }
+
+  public endDialogue(): void {
+    this.state = 'talked';
+    this.idleCycleTimer = 2.8;
+    this.playClip('Wave', true, 0.22);
+  }
+
+  private spawnCuffShatterBurst(): void {
+    const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    for (let i = 0; i < 16; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xf472b6 : 0x38bdf8,
+        transparent: true,
+        opacity: 1,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(0, 0.85, 0.28);
+      const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
+      const spd = 1.8 + Math.random() * 2.4;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 1.5 + Math.random() * 2.2, Math.sin(ang) * spd);
+      this.burstGroup.add(m);
+      this.burstParticles.push({ mesh: m, vel, life: 0.7 + Math.random() * 0.35 });
+    }
+  }
+
+  // ---- INTRO PAN CAMERA (frames captive Pip + menacing guards around him!) ----
 
   public getIntroPanCamera(gameplayPos: THREE.Vector3, gameplayLook: THREE.Vector3, baseFov: number): CameraPose | null {
     if (!this.panActive || !this.panRoom) return null;
     const b = this.panRoom.bounds;
+    const cx = (b.minX + b.maxX) * 0.5;
+    const cz = (b.minZ + b.maxZ) * 0.5;
 
-    // Heroic showcase pose inside Engine Bay showing bound Pip + nearby Titan & Brute
-    const rawFocusPos = new THREE.Vector3(this.x - 4.2, 2.55, this.z + 4.4);
-    const focusPos = new THREE.Vector3(
-      clamp(rawFocusPos.x, b.minX + 0.9, b.maxX - 0.9),
-      clamp(rawFocusPos.y, 1.6, 4.2),
-      clamp(rawFocusPos.z, b.minZ + 0.9, b.maxZ - 0.9),
+    // Direction from Pip toward room center so camera sees Pip + both guards looming over him!
+    const toCx = cx - this.x;
+    const toCz = cz - this.z;
+    const len = Math.max(0.01, Math.hypot(toCx, toCz));
+    const dirX = toCx / len;
+    const dirZ = toCz / len;
+
+    // Place camera ~6.2m toward room center so kneeling Pip AND both flanking guards clearly fill the frame
+    const rawFocusPos = new THREE.Vector3(
+      this.x + dirX * 6.2 - dirZ * 0.85,
+      2.55,
+      this.z + dirZ * 6.2 + dirX * 0.85,
     );
-    const focusLook = new THREE.Vector3(this.x - 0.55, 0.92, this.z - 0.15);
+    const focusPos = new THREE.Vector3(
+      clamp(rawFocusPos.x, b.minX + 1.0, b.maxX - 1.0),
+      clamp(rawFocusPos.y, 1.8, 3.8),
+      clamp(rawFocusPos.z, b.minZ + 1.0, b.maxZ - 1.0),
+    );
+    // Look at the midpoint between kneeling Pip and the looming guards
+    const focusLook = new THREE.Vector3(this.x + dirX * 0.75, 0.92, this.z + dirZ * 0.75);
 
     const t = this.panElapsed;
     const tInEnd = 0.85;
-    const tHoldEnd = 2.55;
+    const tHoldEnd = 3.05;
     const tOutEnd = this.panDuration;
 
     const pos = new THREE.Vector3();
@@ -372,52 +429,59 @@ export class CaptiveNpc {
       const k = easeInOutCubic(t / tInEnd);
       pos.lerpVectors(this.panStartPos, focusPos, k);
       look.lerpVectors(this.panStartLook, focusLook, k);
-      fov = THREE.MathUtils.lerp(baseFov, baseFov - 6, k);
+      fov = THREE.MathUtils.lerp(baseFov, baseFov - 5, k);
     } else if (t < tHoldEnd) {
       const h = (t - tInEnd) / (tHoldEnd - tInEnd);
-      // Gentle slow drift-in during hold
-      const driftPos = focusPos.clone().add(new THREE.Vector3(0.45 * h, -0.15 * h, -0.45 * h));
-      driftPos.x = clamp(driftPos.x, b.minX + 0.9, b.maxX - 0.9);
-      driftPos.z = clamp(driftPos.z, b.minZ + 0.9, b.maxZ - 0.9);
+      const driftPos = focusPos.clone().add(new THREE.Vector3(-dirX * 0.55 * h, -0.14 * h, -dirZ * 0.55 * h));
+      driftPos.x = clamp(driftPos.x, b.minX + 1.0, b.maxX - 1.0);
+      driftPos.z = clamp(driftPos.z, b.minZ + 1.0, b.maxZ - 1.0);
       pos.copy(driftPos);
       look.copy(focusLook);
-      fov = baseFov - 6 - 1.5 * h;
+      fov = baseFov - 5 - 1.5 * h;
     } else {
       const k = easeInOutCubic((t - tHoldEnd) / (tOutEnd - tHoldEnd));
-      const holdEndPos = focusPos.clone().add(new THREE.Vector3(0.45, -0.15, -0.45));
-      holdEndPos.x = clamp(holdEndPos.x, b.minX + 0.9, b.maxX - 0.9);
-      holdEndPos.z = clamp(holdEndPos.z, b.minZ + 0.9, b.maxZ - 0.9);
+      const holdEndPos = focusPos.clone().add(new THREE.Vector3(-dirX * 0.55, -0.14, -dirZ * 0.55));
+      holdEndPos.x = clamp(holdEndPos.x, b.minX + 1.0, b.maxX - 1.0);
+      holdEndPos.z = clamp(holdEndPos.z, b.minZ + 1.0, b.maxZ - 1.0);
       pos.lerpVectors(holdEndPos, gameplayPos, k);
       look.lerpVectors(focusLook, gameplayLook, k);
-      fov = THREE.MathUtils.lerp(baseFov - 7.5, baseFov, k);
+      fov = THREE.MathUtils.lerp(baseFov - 6.5, baseFov, k);
     }
 
     return { position: pos, lookAt: look, fov };
   }
 
-  // ---- DIALOGUE TWO-SHOT CAMERA (clamped strictly inside Engine Bay) ----
+  // ---- DIALOGUE TWO-SHOT CAMERA (reframed so BOTH Goopy & Pip stand 100% ABOVE the dialogue box!) ----
 
   public getDialogueCamera(playerX: number, playerZ: number, room: RoomDef, baseFov: number): CameraPose {
     const b = room.bounds;
+    const roomCx = (b.minX + b.maxX) * 0.5;
+    const roomCz = (b.minZ + b.maxZ) * 0.5;
+
     const midX = (playerX + this.x) * 0.5;
     const midZ = (playerZ + this.z) * 0.5;
     const dx = this.x - playerX;
     const dz = this.z - playerZ;
     const len = Math.max(0.01, Math.hypot(dx, dz));
-    // Perpendicular side vector, preferring the side closer to room center (8, 70)
+
+    // Perpendicular side vector, preferring the side closer to room center so camera never backs into a wall
     const perp1x = -dz / len;
     const perp1z = dx / len;
-    const toCenterX = 8.0 - midX;
-    const toCenterZ = 70.0 - midZ;
+    const toCenterX = roomCx - midX;
+    const toCenterZ = roomCz - midZ;
     const sign = perp1x * toCenterX + perp1z * toCenterZ >= 0 ? 1 : -1;
 
-    const camX = clamp(midX + perp1x * sign * 3.85, b.minX + 0.85, b.maxX - 0.85);
-    const camZ = clamp(midZ + perp1z * sign * 3.85 + 0.8, b.minZ + 0.85, b.maxZ - 0.85);
+    // Pull back cleanly (5.1m) + slightly higher eye level + lower lookAt.y (0.28)
+    // Lower lookAt.y pushes both characters UP into the upper 60% of the viewport, well above the bottom dialogue box
+    // on desktop (1280x720), phone landscape (844x390), and iPad (1180x820)!
+    const camDist = 5.15;
+    const camX = clamp(midX + perp1x * sign * camDist, b.minX + 1.0, b.maxX - 1.0);
+    const camZ = clamp(midZ + perp1z * sign * camDist + 0.35, b.minZ + 1.0, b.maxZ - 1.0);
 
     return {
-      position: new THREE.Vector3(camX, 2.05, camZ),
-      lookAt: new THREE.Vector3(midX, 0.95, midZ),
-      fov: baseFov - 6,
+      position: new THREE.Vector3(camX, 1.92, camZ),
+      lookAt: new THREE.Vector3(midX, 0.28, midZ),
+      fov: baseFov - 1,
     };
   }
 
@@ -438,7 +502,25 @@ export class CaptiveNpc {
       this.freeingTimer -= dt;
       if (this.freeingTimer <= 0) {
         this.state = 'ready';
-        this.playClip('Idle', true, 0.25);
+        this.idleCycleTimer = 2.6;
+        this.playClip('Idle_RubWrists', true, 0.25);
+      }
+    }
+
+    // Cycle naturally through Pip's idle variations when freed & standing around
+    if (this.state === 'ready' || this.state === 'talked') {
+      const dist = Math.hypot(playerX - this.x, playerZ - this.z);
+      if (this.state === 'ready' && !this.wavedAtPlayer && dist < 5.6) {
+        this.wavedAtPlayer = true;
+        this.playClip('Wave', true, 0.22);
+        this.idleCycleTimer = 2.8;
+      } else {
+        this.idleCycleTimer -= dt;
+        if (this.idleCycleTimer <= 0) {
+          this.idleCycleIdx = (this.idleCycleIdx + 1) % IDLE_VARIATIONS.length;
+          this.playClip(IDLE_VARIATIONS[this.idleCycleIdx], true, 0.3);
+          this.idleCycleTimer = 3.6 + Math.random() * 1.8;
+        }
       }
     }
 
@@ -463,7 +545,7 @@ export class CaptiveNpc {
     let targetRot = this.baseRotY;
     if (this.state === 'ready' || this.state === 'talking' || this.state === 'talked') {
       const dist = Math.hypot(playerX - this.x, playerZ - this.z);
-      if (dist < 6.0 || this.state === 'talking') {
+      if (dist < 6.5 || this.state === 'talking') {
         targetRot = Math.atan2(playerX - this.x, playerZ - this.z);
       }
     }
