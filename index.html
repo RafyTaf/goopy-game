@@ -14,24 +14,28 @@
     <div id="vignette-lowhp"></div>
     <div id="flash-hit"></div>
     <div id="flash-block"></div>
+    <div id="screen-fade"></div>
 
     <!-- HUD -->
-    <div id="hud">
+    <div id="hud" class="hidden">
       <div class="bar-group">
         <div class="bar-label">GOOPY · HP / STAMINA</div>
         <div class="bar-track"><div id="player-hp-fill" class="bar-fill" style="width: 100%"></div></div>
         <div class="bar-track thin"><div id="player-stamina-fill" class="bar-fill" style="width: 100%"></div></div>
       </div>
 
-      <div id="stats-pill">
-        <div class="stat-item">WAVE<span id="stat-wave">1</span></div>
-        <div class="stat-item">KO<span id="stat-kills">0</span></div>
-        <div class="stat-item">PERFECT<span id="stat-perfect">0</span></div>
-        <div id="lock-badge" class="hidden">LOCKED</div>
-        <button id="btn-mute" aria-label="Toggle Sound">🔊</button>
+      <div id="center-hud">
+        <div id="stats-pill">
+          <div class="stat-item">ROOM<span id="stat-wave">1/6</span></div>
+          <div class="stat-item">KO<span id="stat-kills">0</span></div>
+          <div class="stat-item">PERFECT<span id="stat-perfect">0</span></div>
+          <div id="lock-badge" class="hidden">LOCKED</div>
+          <button id="btn-mute" aria-label="Toggle Sound">🔊</button>
+        </div>
+        <div id="room-banner">CARGO BAY</div>
       </div>
 
-      <div class="bar-group right">
+      <div id="enemy-bar-group" class="bar-group right">
         <div id="enemy-bar-label" class="bar-label">BRUTE GOOP · HP / GUARD</div>
         <div class="bar-track"><div id="enemy-hp-fill" class="bar-fill" style="width: 100%"></div></div>
         <div class="bar-track thin"><div id="enemy-guard-fill" class="bar-fill" style="width: 0%"></div></div>
@@ -41,12 +45,12 @@
     <div id="callout"></div>
     <div id="counter-prompt" class="hidden">COUNTER READY — PUNCH!</div>
 
-    <div id="controls-hint">
-      <b>WASD</b> Move · <b>LMB / J</b> Punch (Hold: Heavy) · <b>RMB / K / Space</b> Parry (Hold: Block) · <b>Shift / L</b> Dodge · <b>Q / Tab / Click Enemy</b> Lock-On · <b>R</b> Restart
+    <div id="controls-hint" class="hidden">
+      <b>WASD</b> Move · <b>LMB / J</b> Punch (Hold: Heavy) · <b>RMB / K / Space</b> Parry (Hold: Block) · <b>Shift / L</b> Dodge · <b>Q / Tab / Click Enemy</b> Lock-On · <b>R</b> Retry Room
     </div>
 
     <!-- Mobile Touch Controls -->
-    <div id="touch-controls">
+    <div id="touch-controls" class="hidden">
       <div id="joy-base">
         <div id="joy-knob"></div>
       </div>
@@ -57,10 +61,41 @@
       </div>
     </div>
 
-    <!-- Quick Restart Overlay -->
-    <div id="death-overlay" class="hidden">
-      <h1>KNOCKED OUT</h1>
-      <button id="btn-restart">FIGHT AGAIN</button>
+    <!-- Title Screen Overlay -->
+    <div id="title-overlay" class="mission-overlay">
+      <div class="title-badge">SPACESHIP ASSAULT</div>
+      <h1 class="title-logo">GOOPY</h1>
+      <p class="title-sub">Fight through 6 decks to the Outer Hull</p>
+      <div class="overlay-actions">
+        <button id="btn-start-mission" class="mission-btn primary">START MISSION</button>
+      </div>
+    </div>
+
+    <!-- Death / Checkpoint Overlay -->
+    <div id="death-overlay" class="mission-overlay hidden">
+      <h1 id="death-title">KNOCKED OUT</h1>
+      <p id="death-sub" class="overlay-sub">Sector 1 · Cargo Bay</p>
+      <div class="overlay-actions">
+        <button id="btn-retry-room" class="mission-btn primary">RETRY ROOM</button>
+        <button id="btn-restart" class="mission-btn secondary">RESTART MISSION</button>
+        <button id="btn-gameover-quit" class="mission-btn ghost">QUIT</button>
+      </div>
+    </div>
+
+    <!-- Mission Accomplished Overlay -->
+    <div id="victory-overlay" class="mission-overlay hidden">
+      <div class="title-badge victory-badge">OUTER HULL SECURED</div>
+      <h1 class="victory-title">MISSION ACCOMPLISHED</h1>
+      <div class="stats-grid">
+        <div class="stat-card"><span>TIME</span><b id="vic-time">00:00</b></div>
+        <div class="stat-card"><span>KOs</span><b id="vic-kills">0</b></div>
+        <div class="stat-card"><span>PERFECT PARRIES</span><b id="vic-parries">0</b></div>
+        <div class="stat-card"><span>DAMAGE TAKEN</span><b id="vic-damage">0</b></div>
+      </div>
+      <div class="overlay-actions">
+        <button id="btn-victory-replay" class="mission-btn primary">REPLAY</button>
+        <button id="btn-victory-quit" class="mission-btn ghost">QUIT</button>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

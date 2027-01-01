@@ -4,7 +4,15 @@ import { CombatAudio } from './audio';
 import { InputManager } from './input/InputManager';
 import { PlayerController } from './combat/PlayerController';
 import { EnemyAI, type EnemyEvents } from './combat/EnemyAI';
-import { isHitInArc, resolveEntitySeparation } from './combat/physics';
+import {
+  isHitInArc,
+  resolveEntitySeparation,
+  setLevelCollisionResolver,
+  setRingOutEdgeAwarenessEnabled,
+} from './combat/physics';
+import { ShipInterior } from './visuals/ShipInterior';
+import { MissionFlow, type MissionScreen, type MissionStats } from './level/MissionFlow';
+import { SHIP_ROOMS, resolveShipCollision, type RoomDef } from './level/ShipLayout';
 import { buildArena, type ArenaController } from './visuals/Arena';
 import { SpaceRingOutManager } from './combat/SpaceRingOut';
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
@@ -39,6 +47,9 @@ export class Game {
   private ringOut = new SpaceRingOutManager();
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
+  private ship: ShipInterior;
+  private mission: MissionFlow;
+  private lastDeathWasRingOut = false;
 
   private prevFistPos = new THREE.Vector3();
   private curFistPos = new THREE.Vector3();
@@ -69,9 +80,6 @@ export class Game {
 
   private playerHpBar = document.getElementById('player-hp-fill')!;
   private playerStaminaBar = document.getElementById('player-stamina-fill')!;
-  private enemyHpBar = document.getElementById('enemy-hp-fill')!;
-  private enemyGuardBar = document.getElementById('enemy-guard-fill')!;
-  private enemyBarLabel = document.getElementById('enemy-bar-label')!;
   private statWaveEl = document.getElementById('stat-wave')!;
   private statKillsEl = document.getElementById('stat-kills')!;
   private statPerfectEl = document.getElementById('stat-perfect')!;
@@ -83,6 +91,20 @@ export class Game {
   private flashBlockEl = document.getElementById('flash-block')!;
   private canvasEl = document.getElementById('game-canvas')!;
   private counterPrompt = document.getElementById('counter-prompt')!;
+  private hudEl = document.getElementById('hud')!;
+  private controlsHintEl = document.getElementById('controls-hint')!;
+  private touchControlsEl = document.getElementById('touch-controls')!;
+  private roomBannerEl = document.getElementById('room-banner')!;
+  private enemyBarGroupEl = document.getElementById('enemy-bar-group')!;
+  private titleOverlay = document.getElementById('title-overlay')!;
+  private victoryOverlay = document.getElementById('victory-overlay')!;
+  private deathTitleEl = document.getElementById('death-title')!;
+  private deathSubEl = document.getElementById('death-sub')!;
+  private screenFadeEl = document.getElementById('screen-fade')!;
+  private vicTimeEl = document.getElementById('vic-time')!;
+  private vicKillsEl = document.getElementById('vic-kills')!;
+  private vicParriesEl = document.getElementById('vic-parries')!;
+  private vicDamageEl = document.getElementById('vic-damage')!;
   private calloutTimeout: number | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -106,6 +128,7 @@ export class Game {
       260,
     );
 
+    this.scene.userData.camera = this.camera;
     this.arena = buildArena(this.scene);
 
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
@@ -123,12 +146,65 @@ export class Game {
       onCanvasTap: (x, y, isTouch) => this.handleCanvasTap(x, y, isTouch),
     });
 
-    this.spawnWave(1, false);
+    this.ship = new ShipInterior(this.scene);
+    setLevelCollisionResolver((pos, radius) => {
+      resolveShipCollision(pos, radius, (doorId) => this.ship.doors.isBlocking(doorId));
+    });
 
+    this.mission = new MissionFlow({
+      onScreenChange: (screen, stats) => this.handleMissionScreenChange(screen, stats),
+      onEnterRoom: (room) => this.handleEnterRoom(room),
+      onClearRoom: (room, isFinal) => this.handleClearRoom(room, isFinal),
+      onSetDoorState: (doorId, state, instant) => this.ship.doors.setState(doorId, state, instant),
+      onUpdateGuideWaypoints: (pts) => this.ship.setGuideWaypoints(pts),
+      onMusicState: (state) => this.playMusicSafe(state),
+      onStinger: (kind) => this.playStingerSafe(kind),
+    });
+
+    this.placePlayerAt(SHIP_ROOMS[0].checkpointPos);
+    this.ship.setRoomLighting(SHIP_ROOMS[0]);
+    this.mission.showTitle();
+
+    document.getElementById('btn-start-mission')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.startMission();
+    });
+    document.getElementById('btn-retry-room')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.retryRoom();
+    });
     document.getElementById('btn-restart')?.addEventListener('click', () => {
       this.audio.unlock();
-      this.restart();
+      this.startMission();
     });
+    document.getElementById('btn-gameover-quit')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.quitToTitle();
+    });
+    document.getElementById('btn-victory-replay')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.startMission();
+    });
+    document.getElementById('btn-victory-quit')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.quitToTitle();
+    });
+
+    (window as unknown as Record<string, unknown>).__goopyMission = {
+      start: () => this.startMission(),
+      warpToRoom: (idx: number) => this.startMissionAtRoom(idx),
+      clearCurrentRoom: () => this.debugClearCurrentRoom(),
+      getState: () => ({
+        screen: this.mission.screen,
+        currentRoomIndex: this.mission.currentRoomIndex,
+        activeRoomIndex: this.mission.activeRoomIndex,
+        clearedRooms: Array.from(this.mission.clearedRooms),
+        livingEnemies: this.getLivingEnemies().length,
+        playerPos: { x: this.player.x, z: this.player.z, hp: this.player.hp },
+        shipLoaded: this.ship.loaded,
+        stats: this.mission.getStats(),
+      }),
+    };
 
     const muteBtn = document.getElementById('btn-mute');
     muteBtn?.addEventListener('click', () => {
@@ -309,7 +385,211 @@ export class Game {
     this.renderer.setSize(w, h);
   }
 
+  private flashFade(): void {
+    this.screenFadeEl.classList.add('active');
+    window.setTimeout(() => this.screenFadeEl.classList.remove('active'), 180);
+  }
+
+  private playMusicSafe(state: 'exploration' | 'combat' | 'victory' | 'gameover'): void {
+    const a = this.audio as unknown as { playMusic?: (s: string) => void };
+    try {
+      a.playMusic?.(state);
+    } catch {
+      // Defensive no-op if audio module is mid-upgrade
+    }
+  }
+
+  private playStingerSafe(kind: 'room_clear' | 'door_open' | 'enemy_spawn' | 'airlock_open'): void {
+    const a = this.audio as unknown as Record<string, (() => void) | undefined>;
+    try {
+      if (kind === 'room_clear') {
+        if (a.playRoomClear) a.playRoomClear();
+        else this.audio.playPerfectParry();
+      } else if (kind === 'door_open' || kind === 'airlock_open') {
+        if (a.playDoorOpen) a.playDoorOpen();
+        else this.audio.playParry();
+      } else if (kind === 'enemy_spawn') {
+        if (a.playEnemySpawn) a.playEnemySpawn();
+        else this.audio.playWhoosh(0.85, 0.25);
+      }
+    } catch {
+      // Defensive fallback
+    }
+  }
+
+  private placePlayerAt(pos: { x: number; z: number; rot: number }): void {
+    this.player.reset();
+    this.player.x = pos.x;
+    this.player.z = pos.z;
+    this.player.rotation = pos.rot;
+    this.camTarget.set(pos.x, 0, pos.z);
+    setRingOutEdgeAwarenessEnabled(this.mission.isInOutdoorZone(pos.z));
+  }
+
+  private resetRuntimeVisualState(): void {
+    this.ringOut.clear();
+    this.clearEnemies();
+    this.playerRig.root.visible = true;
+    this.playerRig.root.rotation.set(0, 0, 0);
+    this.betweenWaveTimer = 0;
+    this.hitStopTimer = 0;
+    this.slowMoTimer = 0;
+    this.slowMoScale = 1;
+    this.shakeAmp = 0;
+    this.zoomBoost = 0;
+    this.camJoltX = 0;
+    this.camJoltZ = 0;
+    this.hitFlashAlpha = 0;
+    this.blockFlashAlpha = 0;
+    this.lowHpVisual = 0;
+    this.heartbeatTimer = 0;
+    this.lastDeathWasRingOut = false;
+    this.wasPlayerAttackActive = false;
+    this.updateScreenFeedback(0.016);
+  }
+
+  public startMission(): void {
+    this.flashFade();
+    this.resetRuntimeVisualState();
+    this.kills = 0;
+    this.perfectParries = 0;
+    const startRoom = this.mission.startNewMission();
+    this.placePlayerAt(startRoom.checkpointPos);
+    this.ship.setRoomLighting(startRoom);
+    this.roomBannerEl.textContent = startRoom.name;
+    // Immediately begin Room 1 encounter so action starts crisp!
+    this.mission.beginRoomEncounter(startRoom);
+  }
+
+  public startMissionAtRoom(roomIndex: number): void {
+    const idx = Math.max(0, Math.min(SHIP_ROOMS.length - 1, roomIndex));
+    this.resetRuntimeVisualState();
+    this.kills = 0;
+    this.perfectParries = 0;
+    this.mission.startNewMission();
+    for (let i = 0; i < idx; i++) {
+      this.mission.clearedRooms.add(i);
+    }
+    this.mission.checkpointRoomIndex = idx;
+    this.mission.currentRoomIndex = idx;
+    const room = this.mission.retryFromCheckpoint();
+    const spawnPos = room.isOutdoor
+      ? { x: 0, z: 9.5, rot: Math.PI }
+      : {
+          x: (room.triggerBounds.minX + room.triggerBounds.maxX) * 0.5,
+          z: room.triggerBounds.maxZ - 0.8,
+          rot: Math.PI,
+        };
+    this.placePlayerAt(spawnPos);
+    this.ship.setRoomLighting(room);
+    this.roomBannerEl.textContent = room.name;
+    this.mission.beginRoomEncounter(room);
+  }
+
+  public retryRoom(): void {
+    this.flashFade();
+    this.resetRuntimeVisualState();
+    const room = this.mission.retryFromCheckpoint();
+    this.placePlayerAt(room.checkpointPos);
+    this.ship.setRoomLighting(room);
+    this.roomBannerEl.textContent = room.name;
+    if (room.index === 0) {
+      this.mission.beginRoomEncounter(room);
+    } else {
+      this.showCallout('RETRY · ' + room.name, '#fde047');
+    }
+  }
+
+  public quitToTitle(): void {
+    this.flashFade();
+    this.resetRuntimeVisualState();
+    this.placePlayerAt(SHIP_ROOMS[0].checkpointPos);
+    this.ship.setRoomLighting(SHIP_ROOMS[0]);
+    this.mission.showTitle();
+  }
+
+  public debugClearCurrentRoom(): void {
+    for (const slot of this.getLivingEnemies()) {
+      slot.ai.hp = 0;
+      slot.ai.state = 'dead';
+      this.kills += 1;
+      this.mission.recordKill();
+    }
+    this.mission.onAllEnemiesDefeated();
+  }
+
+  private handleMissionScreenChange(screen: MissionScreen, stats: MissionStats): void {
+    const playing = screen === 'playing';
+    this.titleOverlay.classList.toggle('hidden', screen !== 'title');
+    this.deathOverlay.classList.toggle('hidden', screen !== 'gameover');
+    this.victoryOverlay.classList.toggle('hidden', screen !== 'victory');
+    this.hudEl.classList.toggle('hidden', !playing);
+    this.controlsHintEl.classList.toggle('hidden', !playing);
+    this.touchControlsEl.classList.toggle('hidden', !playing);
+
+    if (screen === 'gameover') {
+      const room = this.mission.getCurrentRoom();
+      this.deathTitleEl.textContent = this.lastDeathWasRingOut ? 'LOST IN SPACE' : 'KNOCKED OUT';
+      this.deathSubEl.textContent = 'ROOM ' + room.id + '/' + SHIP_ROOMS.length + ' · ' + room.name;
+    } else if (screen === 'victory') {
+      const totalSec = Math.max(0, Math.floor(stats.elapsedTime));
+      const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      this.vicTimeEl.textContent = mm + ':' + ss;
+      this.vicKillsEl.textContent = String(stats.kills);
+      this.vicParriesEl.textContent = String(stats.perfectParries);
+      this.vicDamageEl.textContent = String(stats.damageTaken);
+    }
+  }
+
+  private handleEnterRoom(room: RoomDef): void {
+    this.clearEnemies();
+    this.wave = room.id;
+    this.roomBannerEl.textContent = room.name;
+    this.ship.setRoomLighting(room);
+    this.ship.triggerTeleportFX(room.spawnPads);
+
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+    for (const pad of room.spawnPads) {
+      const ai = new EnemyAI(pad.enemyType);
+      ai.spawnAt(pad.x, pad.z, { x: this.player.x, z: this.player.z });
+      const rig = new GltfCharacterVisual(this.scene, {
+        url: base + ai.spec.modelPath,
+        role: 'enemy',
+        modelScale: ai.spec.modelScale,
+        fallback: new EnemyBrawlerRig(this.scene),
+      });
+      this.enemies.push({ id: this.nextEnemyId++, ai, rig });
+      this.effects.spawnImpactRing(pad.x, 0.14, pad.z, 0xe85cff, 0.35, 2.2, 0.38);
+    }
+
+    const label = room.isOutdoor
+      ? 'FINAL STAND · OUTER HULL'
+      : 'ROOM ' + room.id + '/' + SHIP_ROOMS.length + ' · ' + room.name;
+    this.showCallout(label, room.isOutdoor ? '#fde047' : '#38bdf8', true);
+  }
+
+  private handleClearRoom(room: RoomDef, isFinal: boolean): void {
+    this.playerRig.triggerEvent?.('victory');
+    if (isFinal) {
+      this.showCallout('MISSION ACCOMPLISHED!', '#fde047', true);
+      return;
+    }
+    // Brief heal between rooms so the campaign has clean pacing
+    const heal = 35;
+    this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + heal);
+    this.effects.spawnSparks(this.player.x, 1.1, this.player.z, 0x34ff88, 14, 2, 6, 0.8);
+    const isAirlock = room.exitDoorId === 'door_airlock';
+    this.showCallout(
+      isAirlock ? 'AIRLOCK OPEN — HEAD OUTSIDE!' : 'DOOR UNLOCKED · +35 HP',
+      isAirlock ? '#38f5ff' : '#4ade80',
+      true,
+    );
+  }
+
   private restart(): void {
+    this.retryRoom();
+    return;
     this.ringOut.clear();
     this.playerRig.root.visible = true;
     this.playerRig.root.rotation.set(0, 0, 0);
@@ -354,8 +634,22 @@ export class Game {
   }
 
   private step(rawDt: number): void {
+    if (this.mission.screen !== 'playing') {
+      this.gameTime += rawDt;
+      this.playerRig.update(this.player.getVisualState(false), rawDt);
+      for (const slot of this.enemies) {
+        slot.rig.update(slot.ai.getVisualState(false), rawDt);
+      }
+      this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
+      this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
+    this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
+      this.updateCamera(rawDt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.input.consumeRestart()) {
-      this.restart();
+      this.retryRoom();
     }
     if (this.input.consumeLockToggle()) {
       this.cycleLockOn();
@@ -570,8 +864,13 @@ export class Game {
       }
     }
 
-    // 4b. Space Ring-Out checks (player & enemies crossing the floating platform edge!)
-    if (!this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
+    // 4a. Mission room trigger & outdoor edge-awareness toggle
+    const playerOutdoors = this.mission.isInOutdoorZone(this.player.z);
+    setRingOutEdgeAwarenessEnabled(playerOutdoors);
+    this.mission.update(dt, this.player.x, this.player.z);
+
+    // 4b. Space Ring-Out checks (ONLY outdoors on the floating space platform!)
+    if (playerOutdoors && !this.player.isDead() && !this.ringOut.isDrifting('player') && SpaceRingOutManager.isPastEdge(this.player.x, this.player.z)) {
       this.ringOut.startDrift('player', this.player.x, this.player.z, this.player.vx, this.player.vz, this.player.rotation);
       this.audio.playRingOut();
       this.effects.spawnSparks(this.player.x, 0.5, this.player.z, 0x38bdf8, 16, 3, 9, 1.0);
@@ -579,6 +878,7 @@ export class Game {
     }
 
     for (const slot of livingNow) {
+      if (!this.mission.isInOutdoorZone(slot.ai.z)) continue;
       const key = 'enemy:' + slot.id;
       if (!this.ringOut.isDrifting(key) && SpaceRingOutManager.isPastEdge(slot.ai.x, slot.ai.z)) {
         this.ringOut.startDrift(key, slot.ai.x, slot.ai.z, slot.ai.vx, slot.ai.vz, slot.ai.rotation);
@@ -807,26 +1107,21 @@ export class Game {
               heavyHit ? CONFIG.hitFeedback.playerHitStopHeavy : CONFIG.hitFeedback.playerHitStopLight,
               CONFIG.feel.shakePlayerHit * (heavyHit ? 1.05 : 0.72),
             );
+            this.mission.recordDamageTaken(step.damage);
             if (this.player.isDead()) {
-              this.deathOverlay.classList.remove('hidden');
+              this.lastDeathWasRingOut = false;
+              this.mission.onPlayerDied();
             }
           }
         }
       }
     }
 
-    // 7. Wave progression after all enemies in wave are KO'd
-    if (this.getLivingEnemies().length === 0 && !this.player.isDead()) {
-      this.betweenWaveTimer -= dt;
-      if (this.betweenWaveTimer <= 0) {
-        this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + CONFIG.waves.waveHealAmount);
-        this.spawnWave(this.wave + 1, true);
-      }
-    }
+    // 7. Mission progression is driven by room triggers & onAllEnemiesDefeated()
 
     // 8. Update visuals, space ring-out drift transforms & fist motion trails
     const edgeDanger =
-      this.ringOut.isDrifting('player') || this.player.isDead()
+      !this.mission.isInOutdoorZone(this.player.z) || this.ringOut.isDrifting('player') || this.player.isDead()
         ? 0
         : SpaceRingOutManager.getEdgeDanger(this.player.x, this.player.z);
     this.arena.setPlayerEdgeDanger(edgeDanger, this.player.x, this.player.z);
@@ -836,6 +1131,7 @@ export class Game {
       SpaceRingOutManager.applyEdgeWobble(this.playerRig.root, edgeDanger, this.gameTime);
     }
     for (const slot of this.enemies) {
+      slot.rig.setHealthFraction(slot.ai.hp / slot.ai.spec.maxHp);
       slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
       this.ringOut.applyToRoot('enemy:' + slot.id, slot.rig.root, this.gameTime);
     }
@@ -1001,18 +1297,18 @@ export class Game {
     this.playerStaminaBar.classList.toggle('exhausted', this.player.isExhausted());
 
     const living = this.getLivingEnemies();
-    const focus = this.getPrimaryTarget();
-    const enemyHpPct = focus ? (focus.ai.hp / focus.ai.spec.maxHp) * 100 : 0;
-    const enemyGuardPct = focus ? (focus.ai.guard / focus.ai.spec.maxGuard) * 100 : 0;
-    this.enemyHpBar.style.width = enemyHpPct + '%';
-    this.enemyGuardBar.style.width = enemyGuardPct + '%';
-    const focusName = focus ? focus.ai.spec.displayName : 'ENEMY';
-    this.enemyBarLabel.textContent =
-      living.length > 1
-        ? focusName + ' (' + living.length + ' LEFT)'
-        : focusName + ' · HP / GUARD';
 
-    this.statWaveEl.textContent = String(this.wave);
+    this.statWaveEl.textContent = (this.mission.currentRoomIndex + 1) + '/' + SHIP_ROOMS.length;
+    this.enemyBarGroupEl.classList.toggle('dimmed', living.length === 0);
+    const displayTarget = this.getPrimaryTarget();
+    if (displayTarget) {
+      const lbl = document.getElementById('enemy-bar-label');
+      const hpEl = document.getElementById('enemy-hp-fill');
+      const gdEl = document.getElementById('enemy-guard-fill');
+      if (lbl) lbl.textContent = displayTarget.ai.spec.displayName + ' · HP / GUARD';
+      if (hpEl) hpEl.style.width = ((displayTarget.ai.hp / displayTarget.ai.spec.maxHp) * 100) + '%';
+      if (gdEl) gdEl.style.width = ((displayTarget.ai.guard / displayTarget.ai.spec.maxGuard) * 100) + '%';
+    }
     this.statKillsEl.textContent = String(this.kills);
     this.statPerfectEl.textContent = String(this.perfectParries);
     this.lockBadgeEl.classList.toggle('hidden', this.getLockedEnemy() === null);

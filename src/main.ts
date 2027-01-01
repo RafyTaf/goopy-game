@@ -35,13 +35,13 @@ document.addEventListener(
   { passive: false },
 );
 
-// Block Safari double-tap-to-zoom on rapid combat button mashing (allow normal click on Restart / Mute)
+// Block Safari double-tap-to-zoom on rapid combat button mashing (allow normal click on UI buttons)
 let lastTouchEndTime = 0;
 document.addEventListener(
   'touchend',
   (e) => {
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('#btn-restart, #btn-mute')) return;
+    if (target && target.closest('button:not(.touch-btn)')) return;
     const now = performance.now();
     if (now - lastTouchEndTime <= 320) {
       e.preventDefault();
@@ -54,9 +54,14 @@ document.addEventListener(
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const game = new Game(canvas);
 (window as unknown as { __goopyGame?: Game }).__goopyGame = game;
+
+// Optional URL query debug shortcuts: ?autostart=1 or ?room=1..6
 const params = new URLSearchParams(window.location.search);
-const startWave = Number(params.get('wave'));
-if (Number.isInteger(startWave) && startWave >= 2 && startWave <= 20) {
-  game.spawnWave(startWave, false);
+const roomParam = Number(params.get('room'));
+if (Number.isInteger(roomParam) && roomParam >= 1 && roomParam <= 6) {
+  game.startMissionAtRoom(roomParam - 1);
+} else if (params.get('autostart') === '1') {
+  game.startMission();
 }
+
 game.start();

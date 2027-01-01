@@ -6,7 +6,7 @@ import {
   type EnemyTypeId,
 } from '../config';
 import type { CombatState, EntityVisualState, Vec2 } from './types';
-import { clampToArena, lerpAngle, resolveArenaCollision } from './physics';
+import { clampToArena, isRingOutEdgeAwarenessEnabled, lerpAngle, resolveArenaCollision } from './physics';
 
 export type EnemyHitOutcome =
   | 'killed'
@@ -63,6 +63,32 @@ export class EnemyAI {
     this.archetypeId = archetypeId;
     this.spec = CONFIG.enemies[archetypeId];
     this.hp = this.spec.maxHp;
+  }
+
+  public spawnAt(x: number, z: number, faceTarget: Vec2): void {
+    this.x = x;
+    this.z = z;
+    resolveArenaCollision(this, this.spec.radius);
+    this.vx = 0;
+    this.vz = 0;
+    this.kbVx = 0;
+    this.kbVz = 0;
+    this.rotation = Math.atan2(faceTarget.x - this.x, faceTarget.z - this.z);
+    this.hp = this.spec.maxHp;
+    this.guard = 0;
+    this.state = 'idle';
+    this.stateTimer = 0;
+    this.stateDuration = 0.001;
+    this.activePattern = null;
+    this.currentStep = null;
+    this.stepIndex = 0;
+    this.hitDealtThisSwing = false;
+    this.consecutiveHitsTaken = 0;
+    this.blockedHitsCount = 0;
+    this.isCounterVulnerable = false;
+    this.attackCooldown = 0.75 + Math.random() * 0.3;
+    this.spawnAnimTimer = 0.45;
+    this.guardRegenDelayTimer = 0;
   }
 
   public spawn(aroundPlayer: Vec2, angleOverride?: number): void {
@@ -394,7 +420,7 @@ export class EnemyAI {
         // Edge awareness: steer back toward platform center so AI doesn't walk off on its own
         const rFromCenter = Math.hypot(this.x, this.z);
         const safeR = CONFIG.arena.radius - CONFIG.arena.enemyEdgeAvoidMargin;
-        if (rFromCenter > safeR) {
+        if (isRingOutEdgeAwarenessEnabled() && rFromCenter > safeR) {
           const outX = this.x / rFromCenter;
           const outZ = this.z / rFromCenter;
           const outwardDot = desiredVx * outX + desiredVz * outZ;
@@ -464,7 +490,7 @@ export class EnemyAI {
         let lungeVx = fwdX * step.lungeSpeed;
         let lungeVz = fwdZ * step.lungeSpeed;
         const rNow = Math.hypot(this.x, this.z);
-        if (rNow > CONFIG.arena.radius - 2.1) {
+        if (isRingOutEdgeAwarenessEnabled() && rNow > CONFIG.arena.radius - 2.1) {
           const ox = this.x / rNow;
           const oz = this.z / rNow;
           const outDot = lungeVx * ox + lungeVz * oz;

@@ -1,5 +1,22 @@
 import { CONFIG } from '../config';
 
+export type LevelCollisionResolver = (pos: { x: number; z: number }, radius: number) => void;
+
+let levelCollisionResolver: LevelCollisionResolver | null = null;
+let ringOutEdgeAwarenessEnabled = true;
+
+export function setLevelCollisionResolver(fn: LevelCollisionResolver | null): void {
+  levelCollisionResolver = fn;
+}
+
+export function setRingOutEdgeAwarenessEnabled(enabled: boolean): void {
+  ringOutEdgeAwarenessEnabled = enabled;
+}
+
+export function isRingOutEdgeAwarenessEnabled(): boolean {
+  return ringOutEdgeAwarenessEnabled;
+}
+
 export function normalizeAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -12,6 +29,11 @@ export function lerpAngle(current: number, target: number, t: number): number {
 }
 
 export function resolveArenaCollision(pos: { x: number; z: number }, radius: number): void {
+  if (levelCollisionResolver) {
+    levelCollisionResolver(pos, radius);
+    return;
+  }
+
   for (const obs of CONFIG.arena.obstacles) {
     const dx = pos.x - obs.x;
     const dz = pos.z - obs.z;
@@ -24,11 +46,10 @@ export function resolveArenaCollision(pos: { x: number; z: number }, radius: num
       pos.z += (dz / dist) * overlap;
     }
   }
-
-  // Open floating space platform: no invisible outer wall (crossing the edge triggers space ring-out!)
 }
 
 export function clampToArena(pos: { x: number; z: number }, margin: number): void {
+  if (!ringOutEdgeAwarenessEnabled) return;
   const maxR = Math.max(1, CONFIG.arena.radius - margin);
   const rSq = pos.x * pos.x + pos.z * pos.z;
   if (rSq > maxR * maxR) {

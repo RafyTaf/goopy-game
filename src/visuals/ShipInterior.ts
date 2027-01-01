@@ -1,0 +1,445 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  OCCUPIED_TILES,
+  SHIP_DOORS,
+  SHIP_ROOMS,
+  TILE_SIZE,
+  tileKey,
+  type RoomDef,
+  type SpawnPadDef,
+} from '../level/ShipLayout';
+import { DoorManager } from '../level/Doors';
+
+function getBaseUrl(): string {
+  return (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
+}
+
+interface CutawayWall {
+  group: THREE.Object3D;
+  x: number;
+  z: number;
+  currentScaleY: number;
+}
+
+interface TeleportBeam {
+  mesh: THREE.Mesh;
+  ring: THREE.Mesh;
+  age: number;
+  duration: number;
+}
+
+interface GuideArrow {
+  mesh: THREE.Mesh;
+  index: number;
+}
+
+export class ShipInterior {
+  public readonly root = new THREE.Group();
+  public readonly doors = new DoorManager();
+  public loaded = false;
+
+  private southWalls: CutawayWall[] = [];
+  private teleportBeams: TeleportBeam[] = [];
+  private guideArrows: GuideArrow[] = [];
+  private guideGroup = new THREE.Group();
+  private padCores: THREE.MeshStandardMaterial[] = [];
+
+  private roomLight: THREE.PointLight;
+  private doorLight: THREE.PointLight;
+  private targetLightColor = new THREE.Color(0x38bdf8);
+  private targetLightPos = new THREE.Vector3(0, 5.2, 116);
+
+  private beamGeo = new THREE.CylinderGeometry(0.62, 0.72, 4.4, 14, 1, true);
+  private ringGeo = new THREE.RingGeometry(0.45, 0.92, 20);
+  private chevronGeo: THREE.BufferGeometry;
+
+  constructor(scene: THREE.Scene) {
+    this.root.name = 'ShipInteriorRoot';
+    this.root.add(this.guideGroup);
+    scene.add(this.root);
+
+    // Lightweight dynamic per-room accent lights (2 total for 60fps mobile perf)
+    this.roomLight = new THREE.PointLight(0x38bdf8, 1.5, 28, 1.5);
+    this.roomLight.position.set(0, 5.2, 116);
+    this.root.add(this.roomLight);
+
+    this.doorLight = new THREE.PointLight(0x34ff88, 0.9, 14, 1.6);
+    this.doorLight.position.set(0, 3.2, 110);
+    this.root.add(this.doorLight);
+
+    // Build crisp glowing floor chevron geometry
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.65);
+    shape.lineTo(0.62, -0.15);
+    shape.lineTo(0.32, -0.45);
+    shape.lineTo(0, 0.08);
+    shape.lineTo(-0.32, -0.45);
+    shape.lineTo(-0.62, -0.15);
+    shape.closePath();
+    this.chevronGeo = new THREE.ShapeGeometry(shape);
+    this.chevronGeo.rotateX(-Math.PI / 2);
+
+    this.loadAndAssemble();
+  }
+
+  private async loadAndAssemble(): Promise<void> {
+    const loader = new GLTFLoader();
+    const base = getBaseUrl() + 'models/';
+    const names = [
+      'ship_floor_tile',
+      'ship_wall_panel',
+      'ship_wall_window',
+      'ship_corner',
+      'ship_door_frame',
+      'ship_door_leaf',
+      'ship_airlock',
+      'ship_crate',
+      'ship_console',
+      'ship_tube',
+      'ship_spawn_pad',
+    ] as const;
+
+    const loadedMap = new Map<string, THREE.Group>();
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const gltf = await loader.loadAsync(base + name + '.glb');
+          gltf.scene.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const m = obj as THREE.Mesh;
+              m.castShadow = name !== 'ship_floor_tile' && name !== 'ship_spawn_pad';
+              m.receiveShadow = true;
+              m.frustumCulled = true;
+            }
+          });
+          loadedMap.set(name, gltf.scene);
+        } catch (err) {
+          console.warn('[ShipInterior] Failed to load', name, err);
+        }
+      }),
+    );
+
+    const floorTpl = loadedMap.get('ship_floor_tile');
+    const wallTpl = loadedMap.get('ship_wall_panel');
+    const winTpl = loadedMap.get('ship_wall_window');
+    const cornerTpl = loadedMap.get('ship_corner');
+    const doorFrameTpl = loadedMap.get('ship_door_frame');
+    const doorLeafTpl = loadedMap.get('ship_door_leaf');
+    const airlockTpl = loadedMap.get('ship_airlock');
+    const crateTpl = loadedMap.get('ship_crate');
+    const consoleTpl = loadedMap.get('ship_console');
+    const tubeTpl = loadedMap.get('ship_tube');
+    const padTpl = loadedMap.get('ship_spawn_pad');
+
+    // 1. Place modular floor tiles & exterior perimeter walls from OCCUPIED_TILES
+    const roomTileSet = new Set<string>();
+    for (const room of SHIP_ROOMS) {
+      if (room.isOutdoor) continue;
+      const startIx = Math.round((room.bounds.minX + 2) / TILE_SIZE);
+      const endIx = Math.round((room.bounds.maxX - 2) / TILE_SIZE);
+      const startIz = Math.round((room.bounds.minZ + 2) / TILE_SIZE);
+      const endIz = Math.round((room.bounds.maxZ - 2) / TILE_SIZE);
+      for (let ix = startIx; ix <= endIx; ix++) {
+        for (let iz = startIz; iz <= endIz; iz++) {
+          roomTileSet.add(tileKey(ix, iz));
+        }
+      }
+    }
+
+    for (const key of OCCUPIED_TILES) {
+      const [ixStr, izStr] = key.split(',');
+      const ix = Number(ixStr);
+      const iz = Number(izStr);
+      const cx = ix * TILE_SIZE;
+      const cz = iz * TILE_SIZE;
+
+      if (floorTpl) {
+        const tile = floorTpl.clone(true);
+        tile.position.set(cx, 0, cz);
+        this.root.add(tile);
+      }
+
+      const isRoomTile = roomTileSet.has(key);
+      const neighbors: { dx: number; dz: number; side: 'N' | 'S' | 'E' | 'W'; rotY: number }[] = [
+        { dx: 0, dz: -1, side: 'N', rotY: 0 },
+        { dx: 0, dz: 1, side: 'S', rotY: Math.PI },
+        { dx: 1, dz: 0, side: 'E', rotY: -Math.PI / 2 },
+        { dx: -1, dz: 0, side: 'W', rotY: Math.PI / 2 },
+      ];
+
+      for (const nb of neighbors) {
+        // Leave the north end of the airlock gangway open onto the outdoor space platform!
+        if (ix === 0 && iz === 4 && nb.side === 'N') continue;
+        if (OCCUPIED_TILES.has(tileKey(ix + nb.dx, iz + nb.dz))) continue;
+
+        // Place viewport windows on alternating room North/East/West walls so space shines in
+        const useWindow =
+          winTpl &&
+          isRoomTile &&
+          nb.side !== 'S' &&
+          Math.abs(ix + iz) % 2 === 1;
+        const tpl = useWindow ? winTpl : wallTpl;
+        if (!tpl) continue;
+
+        const wall = tpl.clone(true);
+        const wx = cx + nb.dx * 2.0;
+        const wz = cz + nb.dz * 2.0;
+        wall.position.set(wx, 0, wz);
+        wall.rotation.y = nb.rotY;
+        this.root.add(wall);
+
+        if (nb.side === 'S') {
+          this.southWalls.push({ group: wall, x: wx, z: wz, currentScaleY: 1 });
+        }
+      }
+    }
+
+    // 2. Place corner pillars inside every indoor room
+    if (cornerTpl) {
+      for (const room of SHIP_ROOMS) {
+        if (room.isOutdoor) continue;
+        const corners = [
+          [room.bounds.minX + 0.35, room.bounds.minZ + 0.35],
+          [room.bounds.maxX - 0.35, room.bounds.minZ + 0.35],
+          [room.bounds.minX + 0.35, room.bounds.maxZ - 0.35],
+          [room.bounds.maxX - 0.35, room.bounds.maxZ - 0.35],
+        ];
+        for (const [cx, cz] of corners) {
+          const c = cornerTpl.clone(true);
+          c.position.set(cx, 0, cz);
+          this.root.add(c);
+          // South corners also cut away cleanly when near camera
+          if (cz > room.bounds.maxZ - 1.0) {
+            this.southWalls.push({ group: c, x: cx, z: cz, currentScaleY: 1 });
+          }
+        }
+      }
+    }
+
+    // 3. Place doors & grand airlock with animated leaves + dynamic status lights
+    for (const doorDef of SHIP_DOORS) {
+      const frameSource = doorDef.isAirlock ? airlockTpl : doorFrameTpl;
+      const doorRoot = new THREE.Group();
+      doorRoot.position.set(doorDef.x, 0, doorDef.z);
+      if (doorDef.axis === 'x') doorRoot.rotation.y = Math.PI / 2;
+
+      const statusMaterials: THREE.MeshStandardMaterial[] = [];
+      if (frameSource) {
+        const frame = frameSource.clone(true);
+        frame.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh && obj.name.startsWith('StatusLight')) {
+            const mesh = obj as THREE.Mesh;
+            const clonedMat = (mesh.material as THREE.MeshStandardMaterial).clone();
+            mesh.material = clonedMat;
+            statusMaterials.push(clonedMat);
+          }
+        });
+        doorRoot.add(frame);
+      }
+
+      const leftLeaf = doorLeafTpl ? doorLeafTpl.clone(true) : new THREE.Group();
+      const rightLeaf = doorLeafTpl ? doorLeafTpl.clone(true) : new THREE.Group();
+      if (doorDef.isAirlock) {
+        leftLeaf.scale.set(1.12, 1.12, 1.25);
+        rightLeaf.scale.set(1.12, 1.12, 1.25);
+      }
+      rightLeaf.rotation.y = Math.PI;
+      doorRoot.add(leftLeaf);
+      doorRoot.add(rightLeaf);
+      this.root.add(doorRoot);
+
+      this.doors.register({
+        def: doorDef,
+        root: doorRoot,
+        leftLeaf,
+        rightLeaf,
+        statusMaterials,
+        openAmount: 0,
+        targetOpen: 0,
+        state: 'locked',
+      });
+    }
+
+    // 4. Place interior props & spawn pads
+    for (const room of SHIP_ROOMS) {
+      for (const prop of room.props) {
+        const tpl =
+          prop.type === 'crate'
+            ? crateTpl
+            : prop.type === 'console'
+              ? consoleTpl
+              : tubeTpl;
+        if (!tpl) continue;
+        const inst = tpl.clone(true);
+        inst.position.set(prop.x, 0, prop.z);
+        inst.rotation.y = prop.rotY;
+        this.root.add(inst);
+      }
+
+      if (padTpl) {
+        for (const pad of room.spawnPads) {
+          const inst = padTpl.clone(true);
+          inst.position.set(pad.x, room.isOutdoor ? 0.02 : 0.0, pad.z);
+          inst.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh && obj.name.startsWith('PadCore')) {
+              const mesh = obj as THREE.Mesh;
+              const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+              mesh.material = mat;
+              this.padCores.push(mat);
+            }
+          });
+          this.root.add(inst);
+        }
+      }
+    }
+
+    this.loaded = true;
+  }
+
+  public setRoomLighting(room: RoomDef): void {
+    this.targetLightColor.setHex(room.accentColor);
+    const cx = (room.bounds.minX + room.bounds.maxX) * 0.5;
+    const cz = (room.bounds.minZ + room.bounds.maxZ) * 0.5;
+    this.targetLightPos.set(cx, 5.4, cz);
+    this.roomLight.intensity = room.ambientIntensity;
+  }
+
+  public setGuideWaypoints(waypoints: { x: number; z: number }[]): void {
+    // Clear previous arrows
+    while (this.guideGroup.children.length > 0) {
+      const child = this.guideGroup.children[0] as THREE.Mesh;
+      (child.material as THREE.Material).dispose();
+      this.guideGroup.remove(child);
+    }
+    this.guideArrows = [];
+    if (waypoints.length < 2) return;
+
+    // Place glowing chevron arrows every 2.4m along the polyline
+    let idx = 0;
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      const count = Math.max(1, Math.floor(len / 2.4));
+      const rotY = Math.atan2(dx, dz);
+      for (let s = 0; s < count; s++) {
+        const t = (s + 0.5) / count;
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x34ff88,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(this.chevronGeo, mat);
+        mesh.position.set(a.x + dx * t, 0.09, a.z + dz * t);
+        mesh.rotation.y = rotY;
+        this.guideGroup.add(mesh);
+        this.guideArrows.push({ mesh, index: idx++ });
+      }
+    }
+
+    // Move door highlight light toward the first corridor waypoint
+    if (waypoints.length >= 2) {
+      this.doorLight.position.set(waypoints[1].x, 3.0, waypoints[1].z);
+      this.doorLight.intensity = 1.25;
+    }
+  }
+
+  public triggerTeleportFX(pads: SpawnPadDef[]): void {
+    for (const pad of pads) {
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xe85cff,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const beam = new THREE.Mesh(this.beamGeo, beamMat);
+      beam.position.set(pad.x, 2.2, pad.z);
+      this.root.add(beam);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x38f5ff,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(this.ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(pad.x, 0.14, pad.z);
+      this.root.add(ring);
+
+      this.teleportBeams.push({ mesh: beam, ring, age: 0, duration: 0.55 });
+    }
+  }
+
+  public update(
+    dt: number,
+    time: number,
+    playerPos: { x: number; z: number },
+    camPos: THREE.Vector3,
+  ): void {
+    this.doors.update(dt, time);
+
+    // Smooth room lighting follow
+    const lightBlend = 1 - Math.exp(-3.5 * dt);
+    this.roomLight.color.lerp(this.targetLightColor, lightBlend);
+    this.roomLight.position.lerp(this.targetLightPos, lightBlend);
+
+    // Smooth camera cutaway on South walls between camera and player so Goopy is NEVER occluded
+    const wallBlend = 1 - Math.exp(-12 * dt);
+    for (const sw of this.southWalls) {
+      const betweenCamAndPlayer =
+        sw.z >= playerPos.z - 0.6 &&
+        sw.z <= camPos.z + 2.8 &&
+        Math.abs(sw.x - playerPos.x) < 12.5;
+      const targetScale = betweenCamAndPlayer ? 0.16 : 1.0;
+      sw.currentScaleY += (targetScale - sw.currentScaleY) * wallBlend;
+      sw.group.scale.y = sw.currentScaleY;
+    }
+
+    // Pulse spawn pad cores subtly
+    const padPulse = 1.3 + Math.sin(time * 3.8) * 0.45;
+    for (const mat of this.padCores) {
+      mat.emissiveIntensity = padPulse;
+    }
+
+    // Animate floor guidance arrows in a forward-flowing wave
+    for (const ga of this.guideArrows) {
+      const wave = 0.45 + 0.55 * Math.sin(time * 6.0 - ga.index * 0.75);
+      const mat = ga.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.25 + wave * 0.72;
+      const s = 0.88 + wave * 0.22;
+      ga.mesh.scale.set(s, 1, s);
+    }
+
+    // Animate active teleport-in beams
+    for (let i = this.teleportBeams.length - 1; i >= 0; i--) {
+      const b = this.teleportBeams[i];
+      b.age += dt;
+      const t = Math.min(1, b.age / b.duration);
+      const fade = 1 - t;
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.75;
+      b.mesh.scale.set(1 - t * 0.65, 1 + t * 0.25, 1 - t * 0.65);
+
+      (b.ring.material as THREE.MeshBasicMaterial).opacity = fade * 0.9;
+      const rs = 0.7 + t * 1.9;
+      b.ring.scale.set(rs, rs, 1);
+
+      if (t >= 1) {
+        (b.mesh.material as THREE.Material).dispose();
+        (b.ring.material as THREE.Material).dispose();
+        this.root.remove(b.mesh);
+        this.root.remove(b.ring);
+        this.teleportBeams.splice(i, 1);
+      }
+    }
+  }
+}

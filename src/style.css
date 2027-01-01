@@ -53,10 +53,6 @@ body {
   box-shadow: 0 4px 0 #090d16, 0 0 0 1.5px rgba(148, 163, 184, 0.28);
 }
 
-.bar-group.right {
-  text-align: right;
-}
-
 .bar-label {
   font-size: 11px;
   font-weight: 900;
@@ -101,14 +97,6 @@ body {
 @keyframes pulseExhaust {
   from { opacity: 0.6; }
   to { opacity: 1; }
-}
-
-#enemy-hp-fill {
-  background: linear-gradient(180deg, #a855f7 0%, #7c3aed 65%, #5b21b6 100%);
-}
-
-#enemy-guard-fill {
-  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
 }
 
 /* Center Stats Pill */
@@ -468,4 +456,190 @@ body.touch-device #controls-hint {
     filter: brightness(1.38);
     box-shadow: inset 0 0 10px 2px rgba(255, 255, 255, 0.75);
   }
+}
+
+
+/* ================= MISSION CAMPAIGN HUD & OVERLAYS ================= */
+#center-hud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+#room-banner {
+  padding: 3px 13px;
+  border-radius: 999px;
+  background: rgba(17, 15, 34, 0.84);
+  border: 2.5px solid #11151c;
+  color: #38bdf8;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 0 #11151c;
+  text-shadow: 0 1px 0 #0b0d17;
+}
+
+#enemy-bar-group {
+  transition: opacity 0.22s ease;
+}
+
+#enemy-bar-group.dimmed {
+  opacity: 0;
+}
+
+#screen-fade {
+  position: fixed;
+  inset: 0;
+  background: #0d081d;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  transition: opacity 0.24s ease;
+}
+
+#screen-fade.active {
+  opacity: 0.92;
+}
+
+.mission-overlay {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgba(38, 22, 74, 0.56) 0%, rgba(12, 8, 28, 0.86) 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  z-index: 32;
+  backdrop-filter: blur(4px);
+  padding: 20px;
+  text-align: center;
+}
+
+.mission-overlay.hidden,
+#hud.hidden,
+#controls-hint.hidden,
+#touch-controls.hidden {
+  display: none !important;
+}
+
+.title-badge {
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: #5b21b6;
+  color: #e9d5ff;
+  border: 3px solid #11151c;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  box-shadow: 0 4px 0 #11151c;
+}
+
+.victory-badge {
+  background: #0ea5e9;
+  color: #0b1120;
+}
+
+.title-logo {
+  font-size: clamp(56px, 12vw, 98px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 0.95;
+  color: #ff4455;
+  -webkit-text-stroke: 4px #11151c;
+  text-shadow: 0 8px 0 #11151c, 0 0 32px rgba(232, 92, 255, 0.45);
+  margin: 0;
+}
+
+.title-sub,
+.overlay-sub {
+  font-size: clamp(13px, 2.2vw, 17px);
+  font-weight: 800;
+  color: #e2e8f0;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 0 #11151c;
+  margin: 0 0 6px 0;
+}
+
+.victory-title {
+  font-size: clamp(32px, 6.2vw, 60px);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fde047;
+  -webkit-text-stroke: 3px #11151c;
+  text-shadow: 0 6px 0 #11151c, 0 0 28px rgba(56, 189, 248, 0.5);
+  margin: 0;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(132px, 170px));
+  gap: 10px;
+  margin: 4px 0 8px 0;
+}
+
+.stat-card {
+  background: rgba(20, 16, 40, 0.9);
+  border: 3px solid #11151c;
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 0 #11151c;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-card span {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #94a3b8;
+}
+
+.stat-card b {
+  font-size: 24px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.mission-btn {
+  padding: 13px 28px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  border: 3.5px solid #11151c;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #11151c;
+  transition: transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+.mission-btn:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #11151c;
+}
+
+.mission-btn.primary {
+  color: #11151c;
+  background: linear-gradient(180deg, #fde047 0%, #facc15 100%);
+}
+
+.mission-btn.secondary {
+  color: #f8fafc;
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+}
+
+.mission-btn.ghost {
+  color: #e2e8f0;
+  background: rgba(30, 27, 56, 0.92);
 }
