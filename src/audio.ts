@@ -48,8 +48,8 @@ const SFX_FILES: Record<string, string> = {
   perfect_parry: 'perfect_parry.mp3',
   guard_break: 'guard_break.mp3',
   stagger: 'stagger.mp3',
-  player_hurt_light: 'player_hurt_light.mp3',
-  player_hurt_heavy: 'player_hurt_heavy.mp3',
+  player_hurt_light: 'goopy_hurt_1.mp3',
+  player_hurt_heavy: 'goopy_hurt_2.mp3',
   player_death: 'player_death.mp3',
   enemy_ko: 'enemy_ko.mp3',
   dodge: 'dodge.mp3',
@@ -64,19 +64,50 @@ const SFX_FILES: Record<string, string> = {
   music_victory: 'music_victory.mp3',
   music_gameover: 'music_gameover.mp3',
   music_room_clear: 'music_room_clear.mp3',
+  ui_tap: 'ui_tap.mp3',
+  ring_out: 'ring_out.mp3',
+  wave_start: 'wave_start.mp3',
+  wave_clear: 'wave_clear.mp3',
+  counter_hit_1: 'counter_hit_1.mp3',
+  counter_hit_2: 'counter_hit_2.mp3',
+  counter_hit_3: 'counter_hit_3.mp3',
+  counter_final: 'counter_final.mp3',
+  counter_hit_4: 'counter_hit_4.mp3',
+  slowmo_whoosh: 'slowmo_whoosh.mp3',
+  door_open: 'door_open.mp3',
+  enemy_spawn: 'enemy_spawn.mp3',
+  brute_hit_impact: 'brute_hit_impact.mp3',
+  brute_attack_vocal: 'brute_attack_vocal.mp3',
+  brute_hurt_2: 'brute_hurt_2.mp3',
+  brute_hurt_1: 'brute_hurt_1.mp3',
+  brute_ko: 'brute_ko.mp3',
+  brute_swing: 'brute_swing.mp3',
+  titan_impact: 'titan_impact.mp3',
+  titan_swing: 'titan_swing.mp3',
+  titan_attack_vocal: 'titan_attack_vocal.mp3',
+  titan_hurt_1: 'titan_hurt_1.mp3',
+  titan_ko: 'titan_ko.mp3',
+  zip_swing: 'zip_swing.mp3',
+  titan_hurt_2: 'titan_hurt_2.mp3',
+  zip_attack_vocal: 'zip_attack_vocal.mp3',
+  zip_impact: 'zip_impact.mp3',
+  zip_hurt_1: 'zip_hurt_1.mp3',
+  zip_ko: 'zip_ko.mp3',
+  goopy_hurt_1: 'goopy_hurt_1.mp3',
+  zip_hurt_2: 'zip_hurt_2.mp3',
+  goopy_hurt_2: 'goopy_hurt_2.mp3',
+  heartbeat: 'heartbeat.mp3',
 };
 
-// Sounds whose own ElevenLabs generation failed (charging_failed) reuse the closest generated take.
 const ALIASES: Record<string, string> = {
-  counter_hit_1: 'punch_jab',
-  counter_hit_2: 'punch_cross',
-  counter_hit_3: 'punch_hook',
-  counter_hit_4: 'punch_haymaker',
-  counter_final: 'counter_finisher',
-  slowmo_whoosh: 'heavy_release',
-  ui_tap: 'lock_on',
-  wave_clear: 'music_room_clear',
   room_clear: 'music_room_clear',
+};
+
+export type EnemySoundArchetype = 'brute' | 'heavy' | 'trickster';
+const ENEMY_SOUND_PREFIX: Record<EnemySoundArchetype, string> = {
+  brute: 'brute',
+  heavy: 'titan',
+  trickster: 'zip',
 };
 
 const MUSIC_BASE_VOLUME = 0.42;
@@ -98,6 +129,9 @@ export class CombatAudio {
   private lastPlayed = new Map<string, number>();
   private lightHitToggle = 0;
   private whooshToggle = 0;
+  private playerHurtToggle = 0;
+  private enemyHurtToggle: Record<string, number> = {};
+  private enemyAttackVocalAt: Record<string, number> = {};
 
   // Music manager state
   private musicState: MusicState = 'none';
@@ -327,27 +361,30 @@ export class CombatAudio {
     }
   }
 
-  /** Archetype-specific enemy swing whoosh: heavy/low for Titan, quick/high for Zip, mid for Brute. */
-  public playEnemyWhoosh(archetype: 'brute' | 'heavy' | 'trickster', unblockable = false): void {
-    if (archetype === 'heavy') {
-      const rate = unblockable ? 0.78 : 0.88;
-      const vol = unblockable ? 1.0 : 0.88;
-      if (!this.sample('titan_slam_whoosh', { volume: vol, rate, vary: 0.03 })) {
-        this.procWhoosh(unblockable ? 0.52 : 0.64, 0.28);
-      }
-    } else if (archetype === 'trickster') {
-      const rate = unblockable ? 1.08 : 1.24;
-      const vol = unblockable ? 0.75 : 0.62;
-      if (!this.sample('zip_swipe', { volume: vol, rate, vary: 0.04 })) {
-        this.procWhoosh(unblockable ? 1.28 : 1.52, 0.18);
-      }
-    } else {
-      const rate = unblockable ? 0.82 : 1.0;
-      const vol = unblockable ? 0.95 : 0.82;
-      if (!this.sample('brute_whoosh', { volume: vol, rate, vary: 0.03 })) {
-        this.procWhoosh(unblockable ? 0.72 : 0.9, 0.24);
+  /** Each villain has its own swing and a matching attack vocal. */
+  public playEnemyWhoosh(archetype: EnemySoundArchetype, unblockable = false): void {
+    const prefix = ENEMY_SOUND_PREFIX[archetype] ?? 'brute';
+    const legacy = prefix === 'titan' ? 'titan_slam_whoosh' : prefix === 'zip' ? 'zip_swipe' : 'brute_whoosh';
+    const vol = prefix === 'titan' ? 0.9 : prefix === 'zip' ? 0.62 : 0.8;
+    if (!this.sample(prefix + '_swing', { volume: vol + (unblockable ? 0.08 : 0), rate: unblockable ? 0.93 : 1, vary: 0.04 })) {
+      if (!this.sample(legacy, { volume: vol, vary: 0.04 })) this.procWhoosh(0.88, 0.22);
+    }
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Fast multi-hit combos should not stack a grunt on every swing.
+    if (now - (this.enemyAttackVocalAt[prefix] ?? -10) >= 0.7) {
+      if (this.sample(prefix + '_attack_vocal', { volume: prefix === 'titan' ? 0.72 : 0.6, vary: 0.04, maxVoices: 2 })) {
+        this.enemyAttackVocalAt[prefix] = now;
       }
     }
+  }
+
+  public playEnemyHurt(archetype: EnemySoundArchetype): void {
+    const prefix = ENEMY_SOUND_PREFIX[archetype] ?? 'brute';
+    const i = this.enemyHurtToggle[prefix] ?? 0;
+    this.enemyHurtToggle[prefix] = (i + 1) % 2;
+    this.sample(prefix + '_hurt_' + (i + 1), { volume: 0.6, vary: 0.04, maxVoices: 2 });
   }
 
   public playPunchHit(strength: PunchStrength = 'light'): void {
@@ -376,18 +413,33 @@ export class CombatAudio {
     f.exponentialRampToValueAtTime(20000, now + duration);
   }
 
-  public playPlayerHurt(heavy = false): void {
-    const ok = this.sample(heavy ? 'player_hurt_heavy' : 'player_hurt_light', { volume: heavy ? 1.0 : 0.9, dry: true });
+  public playPlayerHurt(heavy = false, archetype?: EnemySoundArchetype): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    if (archetype) {
+      const prefix = ENEMY_SOUND_PREFIX[archetype] ?? 'brute';
+      this.sample(prefix === 'brute' ? 'brute_hit_impact' : prefix + '_impact', {
+        volume: prefix === 'titan' ? 0.9 : 0.8, dry: true, vary: 0.04,
+      });
+    }
+    const i = this.playerHurtToggle;
+    this.playerHurtToggle = (i + 1) % 2;
+    // Both variants are soft, warbly young-alien sounds; alternate them on every hit.
+    let ok = this.sample('goopy_hurt_' + (i + 1), {
+      volume: heavy ? 0.85 : 0.75, rate: heavy ? 0.97 : 1, vary: 0.02, dry: true, maxVoices: 2,
+    });
+    if (!ok) ok = this.sample('goopy_hurt_' + (2 - i), { volume: 0.75, vary: 0.02, dry: true, maxVoices: 2 });
     if (!ok) this.procPlayerHurt(heavy);
     this.duckMusic(0.55, 0.45);
   }
 
-  /** Called every heartbeat period while health is critical. Drives a soft synthesized lub-dub. */
+  /** Called for each heartbeat while health is critical, in sync with the low-health vignette. */
   public playHeartbeat(intensity = 0.6): void {
     const ctx = this.ready();
     if (!ctx) return;
     this.heartbeatLastCall = ctx.currentTime;
-    this.procHeartbeat(intensity);
+    const volume = Math.min(0.75, 0.4 + intensity * 0.35);
+    if (!this.sample('heartbeat', { volume, vary: 0, dry: true, maxVoices: 2 })) this.procHeartbeat(intensity);
   }
 
   public playBlock(): void {
@@ -416,13 +468,14 @@ export class CombatAudio {
     if (!this.sample('exhausted', { volume: 0.9, vary: 0.03, maxVoices: 1 })) this.procMashLockout();
   }
 
-  public playEnemyDeath(): void {
+  public playEnemyDeath(archetype?: EnemySoundArchetype): void {
+    const prefix = archetype ? ENEMY_SOUND_PREFIX[archetype] : undefined;
+    if (prefix && this.sample(prefix + '_ko', { volume: prefix === 'titan' ? 0.95 : 0.85, vary: 0.03, maxVoices: 3 })) return;
     if (!this.sample('enemy_ko', { volume: 0.95 })) this.procEnemyDeath();
   }
 
   public playRingOut(): void {
-    // ElevenLabs ring-out generation failed (charging_failed): procedural space whistle.
-    this.procRingOut();
+    if (!this.sample('ring_out', { volume: 0.8, vary: 0.03 })) this.procRingOut();
   }
 
   // ==========================================================================
@@ -433,7 +486,7 @@ export class CombatAudio {
   public playCounterHit(i = 0): void {
     const idx = ((Math.floor(i) % 4) + 4) % 4;
     const n = 'counter_hit_' + (idx + 1);
-    const ok = this.sample(n, { volume: 0.9 + idx * 0.03, rate: 1 + idx * 0.03 });
+    const ok = this.sample(n, { volume: 0.85 + idx * 0.05, vary: 0.03 });
     if (!ok) this.procPunchHit(idx >= 2 ? 'finisher' : 'light');
     this.duckMusic(0.6, 0.25);
   }
@@ -445,7 +498,7 @@ export class CombatAudio {
   }
 
   public playSlowMoWhoosh(): void {
-    if (!this.sample('slowmo_whoosh', { volume: 0.7, rate: 0.7, vary: 0.02 })) this.procWhoosh(0.6, 0.22);
+    if (!this.sample('slowmo_whoosh', { volume: 0.7, vary: 0.02 })) this.procWhoosh(0.6, 0.22);
   }
 
   public playGuardBreak(): void {
@@ -478,15 +531,21 @@ export class CombatAudio {
   }
 
   public playUiTap(): void {
-    this.sample('ui_tap', { volume: 0.55, vary: 0.03 });
+    if (!this.sample('ui_tap', { volume: 0.45, vary: 0.03 })) {
+      this.sample('lock_on', { volume: 0.4, vary: 0.03 });
+    }
   }
 
-  public playWaveStart(): void {
-    if (!this.sample('unblockable_warning', { volume: 0.6, rate: 0.8, vary: 0 })) this.procUnblockableWarning();
+  public playWaveStart(): boolean {
+    const ok = this.sample('wave_start', { volume: 0.65, vary: 0, maxVoices: 1 });
+    if (ok) this.duckMusic(0.65, 0.8);
+    return ok;
   }
 
-  public playWaveClear(): void {
-    this.playRoomClear();
+  public playWaveClear(): boolean {
+    const ok = this.sample('wave_clear', { volume: 0.65, vary: 0, maxVoices: 1 });
+    if (ok) this.duckMusic(0.65, 0.8);
+    return ok;
   }
 
   /** Room cleared stinger (music). */
@@ -495,15 +554,16 @@ export class CombatAudio {
     this.duckMusic(0.3, 2.0);
   }
 
-  /** Sliding door / airlock opening. ElevenLabs door SFX failed, so this is a synthesized pneumatic hiss. */
+  /** Sliding door / airlock opening. */
   public playDoorOpen(): void {
-    this.procDoorOpen();
+    const ok = this.sample('door_open', { volume: 0.7, vary: 0.02, maxVoices: 2 });
+    if (!ok) this.procDoorOpen();
     this.duckMusic(0.6, 1.0);
   }
 
-  /** Enemy teleport spawn-in. ElevenLabs generation failed, so this is a synthesized shimmer zap. */
+  /** Enemy teleport spawn-in. */
   public playEnemySpawn(): void {
-    this.procEnemySpawn();
+    if (!this.sample('enemy_spawn', { volume: 0.6, vary: 0.04, maxVoices: 3 })) this.procEnemySpawn();
   }
 
   /** Synthesized crystalline pickup chime for mission collectibles (no ElevenLabs credits). */

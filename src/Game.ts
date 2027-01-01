@@ -248,18 +248,22 @@ export class Game {
         if (!slot || slot.ai.state === 'dead') return;
         slot.rig.triggerHitFlash();
         this.audio.playPunchHit('light');
-        slot.ai.takeHit(dmg, 12, { x: dirX, z: dirZ }, 3.5, 'light', {
+        const allyOutcome = slot.ai.takeHit(dmg, 12, { x: dirX, z: dirZ }, 3.5, 'light', {
           onDeath: (pos) => {
             this.kills++;
             this.waves.onEnemyKilled(slot.id, false);
-            this.audio.playEnemyDeath();
+            this.audio.playEnemyDeath(slot.ai.archetypeId);
             this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 18, 4, 11, 1.0);
             this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
           },
         });
+        if (!slot.ai.isDead() && allyOutcome !== 'blocked' && allyOutcome !== 'block_counter') {
+          this.audio.playEnemyHurt(slot.ai.archetypeId);
+        }
       },
       showCallout: (text, color, big) => this.showCallout(text, color, big),
       playMusic: (state) => this.playMusicSafe(state),
+      playWaveSound: (kind) => kind === 'start' ? this.audio.playWaveStart() : this.audio.playWaveClear(),
       onScreenChange: (screen) => {
         const playing = screen === 'playing';
         this.titleOverlay.classList.toggle('hidden', screen !== 'inactive');
@@ -838,6 +842,7 @@ export class Game {
       ? 'FINAL STAND · OUTER HULL'
       : 'ROOM ' + room.id + '/' + SHIP_ROOMS.length + ' · ' + room.name;
     this.showCallout(label, room.isOutdoor ? '#fde047' : '#38bdf8', true);
+    this.audio.playWaveStart();
 
     if (room.index === this.captiveNpc.roomIndex) {
       this.captiveNpc.startIntroPan(room, this.camera.position, this.camTarget);
@@ -846,6 +851,7 @@ export class Game {
 
   private handleClearRoom(room: RoomDef, isFinal: boolean): void {
     this.playerRig.triggerEvent?.('victory');
+    if (!isFinal) this.audio.playWaveClear();
     if (isFinal) {
       this.showCallout('MISSION ACCOMPLISHED!', '#fde047', true);
       return;
@@ -1133,6 +1139,7 @@ export class Game {
               this.audio.playCounterFinal();
             } else {
               this.audio.playCounterHit(contactIndex);
+              this.audio.playEnemyHurt(cinSlot.ai.archetypeId);
             }
             cinSlot.rig.triggerHitFlash(0.055, 0.18);
             this.effects.spawnSparks(
@@ -1181,7 +1188,7 @@ export class Game {
                   this.kills++;
                   if (this.mode === 'waves') this.waves.onEnemyKilled(cinSlot.id, true);
                   else this.mission.recordKill();
-                  this.audio.playEnemyDeath();
+                  this.audio.playEnemyDeath(cinSlot.ai.archetypeId);
                   this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 16, 4, 11, 0.95);
                   this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
                   this.onAllEnemiesDefeatedCheck();
@@ -1372,7 +1379,7 @@ export class Game {
         } else {
           this.mission.recordKill();
         }
-        this.audio.playEnemyDeath();
+        this.audio.playEnemyDeath(slot?.ai.archetypeId);
         this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 20, 4, 12, 1.1);
         this.effects.spawnImpactRing(pos.x, 0.12, pos.z, 0x64748b, 0.4, 3.0, 0.35);
         this.effects.spawnDustPuff(pos.x, pos.z, 10, 0.6);
@@ -1479,7 +1486,7 @@ export class Game {
         this.ringOut.startDrift(key, slot.ai.x, slot.ai.z, slot.ai.vx, slot.ai.vz, slot.ai.rotation);
         this.audio.playRingOut();
         this.effects.spawnSparks(slot.ai.x, 0.6, slot.ai.z, 0x38bdf8, 18, 4, 10, 1.1);
-        slot.ai.forceRingOutKill(makeEnemyEvents());
+        slot.ai.forceRingOutKill(makeEnemyEvents(slot));
         if (this.getLivingEnemies().length > 0) {
           this.showCallout('RING OUT!', '#38bdf8', true);
         }
@@ -1572,6 +1579,9 @@ export class Game {
           this.waves.onPlayerHitEnemy();
         }
 
+        if (!slot.ai.isDead() && outcome !== 'blocked' && outcome !== 'block_counter') {
+          this.audio.playEnemyHurt(slot.ai.archetypeId);
+        }
         if (outcome === 'blocked') {
           this.audio.playBlock();
           this.effects.spawnSparks(impactX, 1.05, impactZ, 0xa78bfa, 9, 4, 8, 0.9);
@@ -1748,7 +1758,7 @@ export class Game {
               // Fire visual, audio, camera jolt, and hit-stop synchronously on the exact damage frame!
               this.playerRig.triggerHitFlash();
               this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.001);
-              this.audio.playPlayerHurt(heavyHit);
+              this.audio.playPlayerHurt(heavyHit, slot.ai.archetypeId);
               this.audio.triggerMuffleDuck(CONFIG.hitFeedback.muffleDuration);
               const dmgScale = Math.min(1, step.damage / 34);
               this.hitFlashAlpha = Math.max(

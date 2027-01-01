@@ -37,6 +37,7 @@ export interface WavesHostCallbacks {
   damageEnemyFromAlly: (enemyId: number, dmg: number, dirX: number, dirZ: number) => void;
   showCallout: (text: string, color: string, big?: boolean) => void;
   playMusic: (state: 'exploration' | 'combat' | 'gameover') => void;
+  playWaveSound?: (kind: 'start' | 'clear') => boolean;
   onScreenChange: (screen: WavesScreen) => void;
 }
 
@@ -452,7 +453,7 @@ export class WavesMode {
       roundNum === 1 ? 6 : roundNum === 2 ? 8 : Math.min(48, Math.floor(6 + roundNum * 3.5));
     this.spawnCooldown = 0.6;
 
-    this.audio.playRoundStart(roundNum);
+    if (!this.host.playWaveSound?.('start')) this.audio.playRoundStart(roundNum);
     this.hud.triggerRoundTransition(roundNum);
     this.host.showCallout(`ROUND ${roundNum}`, '#ef4444', true);
     this.host.playMusic('combat');
@@ -570,7 +571,7 @@ export class WavesMode {
         // Round cleared!
         this.roundPhase = 'break';
         this.phaseTimer = 4.5;
-        this.audio.playRoundEnd();
+        if (!this.host.playWaveSound?.('clear')) this.audio.playRoundEnd();
         this.host.healPlayer(35);
         this.host.showCallout(`ROUND ${this.round} CLEARED!`, '#4ade80', true);
       }
