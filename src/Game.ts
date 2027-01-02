@@ -314,6 +314,7 @@ export class Game {
         this.controlsHintEl.classList.toggle('hidden', !playing);
         this.touchControlsEl.classList.toggle('hidden', !playing);
         document.getElementById('center-hud')?.classList.toggle('hidden', this.mode === 'waves');
+        document.getElementById('stat-collectible-wrap')?.classList.toggle('hidden', this.mode === 'waves');
         this.refreshWavesBestBadge();
       },
     });
@@ -876,6 +877,7 @@ export class Game {
     if (this.objectivePromptEl) this.objectivePromptEl.classList.add('hidden');
     if (this.missionIntroEl) this.missionIntroEl.classList.add('hidden');
     this.mode = 'waves';
+    document.getElementById('stat-collectible-wrap')?.classList.toggle('hidden', true);
     this.kills = 0;
     this.perfectParries = 0;
     this.ship.root.visible = false;
@@ -893,6 +895,7 @@ export class Game {
 
   private restoreShipModeState(): void {
     this.mode = 'mission';
+    document.getElementById('stat-collectible-wrap')?.classList.toggle('hidden', false);
     if (this.waves.isActive()) this.waves.stop();
     this.ship.root.visible = true;
     setLevelCollisionResolver((pos, radius) => {
