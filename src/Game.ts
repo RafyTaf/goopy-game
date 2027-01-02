@@ -25,6 +25,7 @@ import { CinematicCounterManager, type BufferedPostInput, type CinematicBoundsCo
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
+import { FistFlameTrails } from './visuals/FistFlameTrails';
 import { QualityManager, type QualityInfo, type QualityTier } from './visuals/QualityManager';
 import { PostProcessingPipeline } from './visuals/PostProcessing';
 import { buildSpaceStationEnvMap } from './visuals/EnvironmentMap';
@@ -73,6 +74,12 @@ export class Game {
   private cinStrikeTargetTmp = new THREE.Vector3();
   private playerRig: GltfCharacterVisual;
   private effects: EffectsManager;
+  private fistFlames: FistFlameTrails;
+  private wasCinematicForFlames = false;
+  private readonly cinFistPosL = new THREE.Vector3();
+  private readonly cinFistPosR = new THREE.Vector3();
+  private readonly cinGripLeft = new THREE.Vector3();
+  private readonly cinGripRight = new THREE.Vector3();
   private ship: ShipInterior;
   public collectibles: CollectibleManager;
   private mission: MissionFlow;
@@ -193,6 +200,8 @@ export class Game {
       fallback: new PlayerGoopyRig(this.scene),
     });
     this.effects = new EffectsManager(this.scene);
+    this.fistFlames = new FistFlameTrails(this.scene);
+    this.fistFlames.prewarm(this.renderer, this.scene, this.camera);
     (window as unknown as Record<string, unknown>).__goopyGame = this;
 
     this.input = new InputManager(canvas, {
@@ -1374,6 +1383,14 @@ export class Game {
             }
             cinSlot.rig.triggerHitFlash(0.038, 0.09);
             cinSlot.rig.triggerCinematicImpact(dx / d, dz / d, contact.strength);
+            const isSlamHand = isFinal && (cinAct.spec.id.endsWith('_exec_b') || cinAct.spec.id.includes('_duckslam') || cinAct.spec.id.includes('_spintoss'));
+            this.fistFlames.triggerContactFlare(
+              isSlamHand ? 'both' : contact.hand,
+              this.curFistPos,
+              dx / d,
+              dz / d,
+              isFinal || contact.strength === 'heavy' || contact.strength === 'counter',
+            );
             this.effects.spawnSparks(
               impactX,
               impactY,
@@ -1438,7 +1455,11 @@ export class Game {
             const dx = cinSlot.ai.x - this.player.x;
             const dz = cinSlot.ai.z - this.player.z;
             const d = Math.hypot(dx, dz) || 1;
-            const dir = { x: dx / d, z: dz / d };
+            // For SpinToss wall_toss, guarantee toss velocity matches the exact spin exit tangent (act.dirX, act.dirZ)!
+            const dir =
+              doneSpec.finishType === 'wall_toss'
+                ? { x: cinAct.dirX, z: cinAct.dirZ }
+                : { x: dx / d, z: dz / d };
 
             if (doneSpec.isExecution) {
               if (this.lockedEnemyId === cinSlot.id) {
@@ -1505,6 +1526,20 @@ export class Game {
             this.audio.playWhoosh(isFinal ? 0.72 : 1.15, isFinal ? 0.24 : 0.16);
             const logFrame = Number((cinAct.elapsed * 30).toFixed(2));
             this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'windup_whoosh', hand: contact.hand });
+          },
+          (spinKind, intensity, pitch) => {
+            const logFrame = Number((cinAct.elapsed * 30).toFixed(2));
+            if (spinKind === 'grab') {
+              this.audio.playGoopyAttack('JAB');
+              this.audio.playWhoosh(pitch, 0.18);
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'spin_grab', hand: 'left' });
+            } else if (spinKind === 'spin_whoosh') {
+              this.audio.playWhoosh(pitch, intensity);
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'spin_whoosh', hand: 'both' });
+            } else if (spinKind === 'release') {
+              this.audio.playWhoosh(pitch, intensity);
+              this.cinematicAudioLog.push({ frame: logFrame, elapsed: cinAct.elapsed, event: 'spin_release', hand: 'both' });
+            }
           },
         );
       }
@@ -2158,6 +2193,14 @@ export class Game {
       this.resolveCinematicSpacing();
       this.syncCinematicStrikeTarget();
       this.playerRig.update(this.player.getVisualState(this.getLockedEnemy() !== null), 0.0001);
+      this.playerRig.getFistWorldPos('left', this.cinFistPosL);
+      this.playerRig.getFistWorldPos('right', this.cinFistPosR);
+      const fw = this.cinematicCounter.getFistFlameWeights();
+      this.fistFlames.update(dt, this.camera, this.cinFistPosL, this.cinFistPosR, fw.left, fw.right, fw.heavyL, fw.heavyR);
+      this.wasCinematicForFlames = true;
+    } else if (this.wasCinematicForFlames) {
+      this.fistFlames.clear();
+      this.wasCinematicForFlames = false;
     }
 
     // Crisp fist smear trail during player attack_active!
@@ -2210,6 +2253,8 @@ export class Game {
     this.player.setCinematicInvulnerable(false, CONFIG.cinematicCounter.postInvulnGrace);
     this.pendingBufferedInput = null;
     this.effects.setCinematicMode(false);
+    this.fistFlames.clear();
+    this.wasCinematicForFlames = false;
     this.playerRig.setCinematicClip(null);
     if (cinSlot) {
       cinSlot.rig.setCinematicClip(null);
@@ -2234,9 +2279,41 @@ export class Game {
     const cinTarget = slot ?? this.enemies.find((e) => e.id === act.enemyId) ?? null;
     if (!cinTarget) return;
 
-    // ALWAYS project along the fixed cinematic fight axis (act.dirX, act.dirZ) so fighters can NEVER swap sides!
-    const ax = act.dirX;
-    const az = act.dirZ;
+    const spin = this.cinematicCounter.getSpinTossState();
+    // During SpinToss, enemy orbits Goopy 360 deg, so project along the LIVE Goopy->Enemy radial axis!
+    let ax = act.dirX;
+    let az = act.dirZ;
+    if (spin) {
+      if (spin.isReleased) return;
+      if (spin.isSpinning) {
+        // During SpinToss orbit, Goopy MUST stay planted on his pivot! Only push enemy outward if torsos get too close.
+        const rdx = cinTarget.ai.x - this.player.x;
+        const rdz = cinTarget.ai.z - this.player.z;
+        const rd = Math.hypot(rdx, rdz);
+        const rx = rd > 0.05 ? rdx / rd : spin.radX;
+        const rz = rd > 0.05 ? rdz / rd : spin.radZ;
+        const gE = this.playerRig.getTorsoExtentAlongAxis(rx, rz);
+        const eE = cinTarget.rig.getTorsoExtentAlongAxis(rx, rz);
+        const gap = eE.min - gE.max;
+        const minSpinGap = 0.06;
+        if (gap < minSpinGap) {
+          const push = minSpinGap - gap;
+          cinTarget.ai.x += rx * push;
+          cinTarget.ai.z += rz * push;
+          cinTarget.rig.root.position.x = cinTarget.ai.x;
+          cinTarget.rig.root.position.z = cinTarget.ai.z;
+          cinTarget.rig.root.updateMatrixWorld(true);
+        }
+        return;
+      }
+      const ldx = cinTarget.ai.x - this.player.x;
+      const ldz = cinTarget.ai.z - this.player.z;
+      const ld = Math.hypot(ldx, ldz);
+      if (ld > 0.05) {
+        ax = ldx / ld;
+        az = ldz / ld;
+      }
+    }
     const gExt = this.playerRig.getTorsoExtentAlongAxis(ax, az);
     const eExt = cinTarget.rig.getTorsoExtentAlongAxis(ax, az);
     // Exact air gap in meters between Goopy's front torso outline and Enemy's front torso outline!
@@ -2284,9 +2361,27 @@ export class Game {
     if (this.cinematicCounter.isActive()) {
       const cinActNow = this.cinematicCounter.active!;
       const cinTarget = this.enemies.find((e) => e.id === cinActNow.enemyId);
+      const spin = this.cinematicCounter.getSpinTossState();
+
+      // Apply live SpinToss centrifugal lift & outward lean to enemy + counterbalance lean to Goopy
+      if (cinTarget && spin) {
+        // Negative backLean => positive modelGroup.rotation.x => collar leans into Goopy's hands while legs/feet fly outward!
+        cinTarget.rig.setCinematicOrbitTilt(spin.enemyLiftY, -spin.enemyLeanRad);
+        this.playerRig.setCinematicOrbitTilt(0, -spin.goopyLeanRad);
+      } else {
+        this.playerRig.setCinematicOrbitTilt(0, 0);
+        if (cinTarget) cinTarget.rig.setCinematicOrbitTilt(0, 0);
+      }
+
       const strike = this.cinematicCounter.getActiveStrikeContact();
       if (cinTarget && strike && strike.weight > 0.01) {
         this.cinStrikeTargetTmp.set(this.player.x, 1.0, this.player.z);
+        if (spin && strike.hand === 'both' && strike.isGrab) {
+          // Lock BOTH of Goopy's hands cleanly onto the orbiting enemy's left & right collar/shoulders!
+          cinTarget.rig.getCollarGripWorldPos(this.cinStrikeTargetTmp, this.cinGripLeft, this.cinGripRight);
+          this.playerRig.setCinematicDualTargets(this.cinGripLeft, this.cinGripRight, strike.weight, 1.32);
+          return;
+        }
         cinTarget.rig.getContactSurfaceWorldPos(this.cinStrikeTargetTmp, this.cinStrikeTargetTmp, strike.heightBias);
         this.playerRig.setCinematicStrikeTarget(
           strike.hand,
@@ -2297,6 +2392,7 @@ export class Game {
         return;
       }
     }
+    this.playerRig.setCinematicOrbitTilt(0, 0);
     this.playerRig.setCinematicStrikeTarget(null, null, 0);
   }
 

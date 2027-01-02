@@ -78,6 +78,15 @@ export class GltfCharacterVisual implements CharacterVisual {
   private cinStrikeTarget = new THREE.Vector3();
   private cinStrikeWeight = 0;
   private cinStrikeMittBoost = 0;
+  private cinDualTargets = false;
+  private cinLeftTarget = new THREE.Vector3();
+  private cinRightTarget = new THREE.Vector3();
+  private cinMaxStretch = 1.12;
+  private cinOrbitLiftY = 0;
+  private cinOrbitBackLean = 0;
+  private readonly _gripBodyCenter = new THREE.Vector3();
+  private readonly _gripToAttacker = new THREE.Vector3();
+  private readonly _gripRight = new THREE.Vector3();
   private cinImpactTimer = 0;
   private cinImpactDuration = 0.16;
   private cinImpactStrength = 0;
@@ -273,9 +282,87 @@ export class GltfCharacterVisual implements CharacterVisual {
       return;
     }
     this.cinStrikeHand = hand;
+    this.cinDualTargets = false;
+    this.cinMaxStretch = 1.12;
     this.cinStrikeTarget.copy(targetWorld);
     this.cinStrikeWeight = THREE.MathUtils.clamp(weight, 0, 1);
     this.cinStrikeMittBoost = mittBoost;
+  }
+
+  /** Lock Goopy's left and right hands onto explicit world collar/shoulder grip points (e.g., SpinToss). */
+  public setCinematicDualTargets(
+    leftWorld: THREE.Vector3 | null,
+    rightWorld: THREE.Vector3 | null,
+    weight: number,
+    maxStretch = 1.24,
+  ): void {
+    if (!leftWorld || !rightWorld || weight <= 0.005) {
+      this.cinDualTargets = false;
+      this.cinStrikeHand = null;
+      this.cinStrikeWeight = 0;
+      this.cinStrikeMittBoost = 0;
+      this.cinMaxStretch = 1.12;
+      return;
+    }
+    this.cinDualTargets = true;
+    this.cinStrikeHand = 'both';
+    this.cinLeftTarget.copy(leftWorld);
+    this.cinRightTarget.copy(rightWorld);
+    this.cinStrikeWeight = THREE.MathUtils.clamp(weight, 0, 1);
+    this.cinStrikeMittBoost = 0.06;
+    this.cinMaxStretch = maxStretch;
+  }
+
+  /** Additive vertical lift (feet off floor) & backward/outward centrifugal body lean during SpinToss. */
+  public setCinematicOrbitTilt(liftY: number, backLeanRad: number): void {
+    this.cinOrbitLiftY = liftY;
+    this.cinOrbitBackLean = backLeanRad;
+  }
+
+  /** Compute left & right collar/shoulder world grip points facing `fromWorld` (zero allocations). */
+  public getCollarGripWorldPos(
+    fromWorld: THREE.Vector3,
+    outLeftForAttacker: THREE.Vector3,
+    outRightForAttacker: THREE.Vector3,
+  ): void {
+    this.root.updateMatrixWorld(true);
+    if (this.bodyBone) {
+      this.bodyBone.getWorldPosition(this._gripBodyCenter);
+    } else {
+      this._gripBodyCenter.set(this.root.position.x, this.root.position.y + 0.95, this.root.position.z);
+    }
+    this._gripToAttacker.set(
+      fromWorld.x - this._gripBodyCenter.x,
+      0,
+      fromWorld.z - this._gripBodyCenter.z,
+    );
+    if (this._gripToAttacker.lengthSq() < 1e-6) this._gripToAttacker.set(0, 0, 1);
+    this._gripToAttacker.normalize();
+
+    // Attacker's right vector = toAttacker x up => (-toAttacker.z, 0, toAttacker.x)
+    // Wait: attacker forward is -toAttacker; attacker right is forward x up = (-toAttacker.z, 0, toAttacker.x) * -1 = (toAttacker.z, 0, -toAttacker.x)
+    // Let's verify: if attacker faces +Z, toAttacker = (0,0,-1). Attacker's right is (-1,0,0) in Three.js (+X is left when facing +Z).
+    // Cross(fwd=(0,0,1), up=(0,1,0)) = (-1,0,0). With toAttacker=(0,0,-1): (toAttacker.z, 0, -toAttacker.x) = (-1,0,0). Exact!
+    this._gripRight.set(this._gripToAttacker.z, 0, -this._gripToAttacker.x);
+
+    const scaleRatio = this.modelScale / 1.38;
+    const frontOffset = 0.38 * scaleRatio;
+    const lateral = 0.20 * scaleRatio;
+    const gripY = this._gripBodyCenter.y - 0.14 * scaleRatio;
+
+    const baseX = this._gripBodyCenter.x + this._gripToAttacker.x * frontOffset;
+    const baseZ = this._gripBodyCenter.z + this._gripToAttacker.z * frontOffset;
+
+    outLeftForAttacker.set(
+      baseX - this._gripRight.x * lateral,
+      gripY,
+      baseZ - this._gripRight.z * lateral,
+    );
+    outRightForAttacker.set(
+      baseX + this._gripRight.x * lateral,
+      gripY,
+      baseZ + this._gripRight.z * lateral,
+    );
   }
 
   public triggerCinematicImpact(dirX: number, dirZ: number, strength: 'light' | 'finisher' | 'heavy' | 'counter'): void {
@@ -422,7 +509,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     upper.quaternion.copy(parentWorldQ.invert().multiply(upperWorldQ));
 
     // 2. STRICT 12% max extension cap (1.00..1.12x) — keeps Goopy's real boxing arm proportions, NEVER noodle sticks!
-    const cappedRatio = THREE.MathUtils.clamp(tgtLen / curLen, 0.90, 1.12);
+    const cappedRatio = THREE.MathUtils.clamp(tgtLen / curLen, 0.88, this.cinMaxStretch);
     const perBone = Math.sqrt(cappedRatio);
     const blendScale = THREE.MathUtils.lerp(1.0, perBone, weight);
     upper.scale.y *= blendScale;
@@ -462,7 +549,7 @@ export class GltfCharacterVisual implements CharacterVisual {
   public setCinematicClip(clipName: string | null, expectedDuration?: number): void {
     this.cinematicClip = clipName;
     this.cinematicTimeScale = 1.0;
-    if (!clipName) { this.cinStrikeHand = null; this.cinStrikeWeight = 0; this.cinImpactTimer = 0; }
+    if (!clipName) { this.cinStrikeHand = null; this.cinStrikeWeight = 0; this.cinDualTargets = false; this.cinMaxStretch = 1.12; this.cinOrbitLiftY = 0; this.cinOrbitBackLean = 0; this.cinImpactTimer = 0; }
     if (clipName && this.loaded) {
       this.oneShotTimer = 0;
       let ts = 1.0;
@@ -530,8 +617,8 @@ export class GltfCharacterVisual implements CharacterVisual {
                       sm.envMapIntensity = 0.85;
                     }
                     applyCartoonCelShading(sm, {
-                      rimColor: this.role === 'player' ? 0x38f2ff : 0xf472b6,
-                      rimStrength: this.role === 'player' ? 0.62 : 0.52,
+                      rimStrength: 0.0,
+                      rimDarken: 0.16,
                       celStrength: 0.65,
                     });
                     this.bodyMaterials.push(sm);
@@ -553,8 +640,8 @@ export class GltfCharacterVisual implements CharacterVisual {
                     sm.envMapIntensity = 0.85;
                   }
                   applyCartoonCelShading(sm, {
-                    rimColor: this.role === 'player' ? 0x38f2ff : 0xf472b6,
-                    rimStrength: this.role === 'player' ? 0.62 : 0.52,
+                    rimStrength: 0.0,
+                    rimDarken: 0.16,
                     celStrength: 0.65,
                   });
                   this.bodyMaterials.push(sm);
@@ -1040,10 +1127,13 @@ export class GltfCharacterVisual implements CharacterVisual {
     const chargeProg = state.heavyChargeProgress ?? 0;
     const chargeShakeX = chargeProg > 0.05 ? (Math.sin(this.animTime * 55) * 0.035 * chargeProg) : 0;
     const chargeShakeZ = chargeProg > 0.05 ? (Math.cos(this.animTime * 63) * 0.035 * chargeProg) : 0;
-    this.root.position.set(state.x + chargeShakeX, state.y ?? 0, state.z + chargeShakeZ);
+    const liftY = this.cinematicClip ? this.cinOrbitLiftY : 0;
+    const backLean = this.cinematicClip ? this.cinOrbitBackLean : 0;
+    this.root.position.set(state.x + chargeShakeX, (state.y ?? 0) + liftY, state.z + chargeShakeZ);
     this.root.rotation.y = state.rotation;
     this.root.scale.setScalar(Math.max(0.01, state.spawnScale));
-    this.modelGroup.rotation.x = state.tumbleX ?? 0;
+    this.modelGroup.rotation.x = (state.tumbleX ?? 0) - backLean;
+    this.shadowBlob.position.y = 0.015 - liftY;
     this.modelGroup.rotation.z = state.tumbleZ ?? 0;
 
     if (this.cinematicClip) {
@@ -1088,14 +1178,19 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.updateAliveEyes(state, dt);
       if (this.cinematicClip && this.cinStrikeHand && this.cinStrikeWeight > 0.005) {
         if (this.cinStrikeHand === 'both') {
-          const leftTgt = this.cinStrikeTarget.clone();
-          const rightTgt = this.cinStrikeTarget.clone();
-          // Slight lateral spread for two-hand grabs/slams
-          const rightAxis = new THREE.Vector3(Math.cos(state.rotation), 0, -Math.sin(state.rotation));
-          leftTgt.addScaledVector(rightAxis, -0.14);
-          rightTgt.addScaledVector(rightAxis, 0.14);
-          this.applyCinematicArmAim('L', leftTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
-          this.applyCinematicArmAim('R', rightTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
+          if (this.cinDualTargets) {
+            this.applyCinematicArmAim('L', this.cinLeftTarget, this.cinStrikeWeight, this.cinStrikeMittBoost);
+            this.applyCinematicArmAim('R', this.cinRightTarget, this.cinStrikeWeight, this.cinStrikeMittBoost);
+          } else {
+            const leftTgt = this.cinStrikeTarget.clone();
+            const rightTgt = this.cinStrikeTarget.clone();
+            // Slight lateral spread for two-hand grabs/slams
+            const rightAxis = new THREE.Vector3(Math.cos(state.rotation), 0, -Math.sin(state.rotation));
+            leftTgt.addScaledVector(rightAxis, -0.14);
+            rightTgt.addScaledVector(rightAxis, 0.14);
+            this.applyCinematicArmAim('L', leftTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
+            this.applyCinematicArmAim('R', rightTgt, this.cinStrikeWeight, this.cinStrikeMittBoost);
+          }
         } else {
           this.applyCinematicArmAim(
             this.cinStrikeHand === 'left' ? 'L' : 'R',

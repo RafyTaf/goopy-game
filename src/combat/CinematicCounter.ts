@@ -72,6 +72,32 @@ export interface CinematicCameraPose {
   fov: number;
 }
 
+export interface SpinTossRuntimeState {
+  active: boolean;
+  isGrabbing: boolean;
+  isSpinning: boolean;
+  isReleased: boolean;
+  spinProgress: number;
+  angularSpeed01: number;
+  orbitRadius: number;
+  radX: number;
+  radZ: number;
+  exitDirX: number;
+  exitDirZ: number;
+  enemyLiftY: number;
+  enemyLeanRad: number;
+  goopyLeanRad: number;
+  leanAxisX: number;
+  leanAxisZ: number;
+}
+
+export interface FistFlameWeights {
+  left: number;
+  right: number;
+  heavyL: boolean;
+  heavyR: boolean;
+}
+
 const FPS = 30;
 
 const SEQUENCES: CinematicSeqSpec[] = [
@@ -327,23 +353,23 @@ const SEQUENCES: CinematicSeqSpec[] = [
     const pairDist = isTitan ? 1.72 : enemyType === 'trickster' ? 1.26 : 1.38;
     const gPrefix = isTitan ? 'Counter_Seq_Titan_' : 'Counter_Seq_';
     return [
-      // (a) Grab -> Punch -> Two-Handed Spin & Toss (tossed enemy uses wall-bounce physics!)
+      // (a) Grab -> Punch -> Two-Handed Orbit Spin (1.75 turns) & Tangent Wall-Toss!
       {
         id: `${enemyType}_counter_spintoss`,
         enemyType,
         isExecution: false,
         goopyClip: gPrefix + 'SpinToss',
         enemyClip: 'Countered_SpinToss',
-        frames: 52,
-        duration: 52 / FPS,
-        pairDist,
+        frames: isTitan ? 64 : enemyType === 'trickster' ? 50 : 54,
+        duration: (isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS,
+        pairDist: isTitan ? 1.50 : enemyType === 'trickster' ? 1.12 : 1.24,
         finishType: 'wall_toss',
-        slowMoStart: 1.32,
-        slowMoEnd: 1.54,
-        slowMoScale: 0.42,
+        slowMoStart: ((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS) * 0.75,
+        slowMoEnd: ((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS) * 0.88,
+        slowMoScale: 0.44,
         contacts: [
-          { frame: 12, hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.058, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
-          { frame: 42, hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
+          { frame: Math.round((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) * (12 / 54)), hand: 'right', damageFrac: 0.36, strength: 'heavy',   hitStop: 0.058, shake: 0.20, sparkColor: 0xffd166, boneCrack: true },
+          { frame: Math.round((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) * (42 / 54)), hand: 'right', damageFrac: 0.64, strength: 'counter', hitStop: 0.088, shake: 0.34, sparkColor: 0xfb923c },
         ],
       },
       {
@@ -352,16 +378,16 @@ const SEQUENCES: CinematicSeqSpec[] = [
         isExecution: true,
         goopyClip: gPrefix + 'SpinToss',
         enemyClip: 'Countered_SpinToss',
-        frames: 52,
-        duration: 52 / FPS,
-        pairDist,
+        frames: isTitan ? 64 : enemyType === 'trickster' ? 50 : 54,
+        duration: (isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS,
+        pairDist: isTitan ? 1.50 : enemyType === 'trickster' ? 1.12 : 1.24,
         finishType: 'wall_toss',
-        slowMoStart: 1.30,
-        slowMoEnd: 1.58,
-        slowMoScale: 0.36,
+        slowMoStart: ((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS) * 0.74,
+        slowMoEnd: ((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) / FPS) * 0.90,
+        slowMoScale: 0.38,
         contacts: [
-          { frame: 12, hand: 'right', damageFrac: 0.35, strength: 'heavy',   hitStop: 0.060, shake: 0.22, sparkColor: 0xffd166, boneCrack: true },
-          { frame: 42, hand: 'right', damageFrac: 0.65, strength: 'counter', hitStop: 0.098, shake: 0.38, sparkColor: 0xef4444, boneCrack: true },
+          { frame: Math.round((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) * (12 / 54)), hand: 'right', damageFrac: 0.35, strength: 'heavy',   hitStop: 0.060, shake: 0.22, sparkColor: 0xffd166, boneCrack: true },
+          { frame: Math.round((isTitan ? 64 : enemyType === 'trickster' ? 50 : 54) * (42 / 54)), hand: 'right', damageFrac: 0.65, strength: 'counter', hitStop: 0.098, shake: 0.38, sparkColor: 0xef4444, boneCrack: true },
         ],
       },
       // (b) Rapid 4-hit Flurry -> Bone-Crack Uppercut Launch (Executions DECAPITATE!)
@@ -455,6 +481,7 @@ export interface ActiveCinematicCounter {
   totalDamage: number;
   firedContacts: Set<number>;
   firedWindups: Set<number>;
+  firedSpinEvents: Set<string>;
   // Alignment lerp (0.08s quick slide)
   startPlayerX: number;
   startPlayerZ: number;
@@ -484,6 +511,15 @@ export interface ActiveCinematicCounter {
 
 export class CinematicCounterManager {
   public active: ActiveCinematicCounter | null = null;
+  private readonly spinStateTmp: SpinTossRuntimeState = {
+    active: false, isGrabbing: false, isSpinning: false, isReleased: false,
+    spinProgress: 0, angularSpeed01: 0, orbitRadius: 1.24,
+    radX: 0, radZ: 1, exitDirX: 0, exitDirZ: 1,
+    enemyLiftY: 0, enemyLeanRad: 0, goopyLeanRad: 0, leanAxisX: 1, leanAxisZ: 0,
+  };
+  private readonly fistFlameTmp: FistFlameWeights = {
+    left: 0, right: 0, heavyL: false, heavyR: false,
+  };
   private lastPickedByKey = new Map<string, string>();
 
   public isActive(): boolean {
@@ -772,8 +808,9 @@ export class CinematicCounterManager {
       const b = roomCtx.bounds;
       const roomW = b.maxX - b.minX;
       const roomD = b.maxZ - b.minZ;
-      const padX = Math.min(half + 0.85, roomW * 0.42);
-      const padZ = Math.min(half + 0.85, roomD * 0.42);
+      const extraOrbitPad = spec.id.includes('_spintoss') ? (enemyType === 'heavy' ? 1.35 : 1.05) : 0;
+      const padX = Math.min(half + 0.85 + extraOrbitPad, roomW * 0.44);
+      const padZ = Math.min(half + 0.85 + extraOrbitPad, roomD * 0.44);
       midX = THREE.MathUtils.clamp(midX, b.minX + padX, b.maxX - padX);
       midZ = THREE.MathUtils.clamp(midZ, b.minZ + padZ, b.maxZ - padZ);
     }
@@ -840,6 +877,7 @@ export class CinematicCounterManager {
       totalDamage,
       firedContacts: new Set<number>(),
       firedWindups: new Set<number>(),
+      firedSpinEvents: new Set<string>(),
       startPlayerX: playerX,
       startPlayerZ: playerZ,
       startEnemyX: enemyX,
@@ -900,30 +938,25 @@ export class CinematicCounterManager {
     const f = act.elapsed * FPS;
     const id = act.spec.id;
 
-    // SpinToss grab & two-hand spin window (f5..f39): hands stay ON the enemy, then release on toss f42!
+    // SpinToss grab & full two-hand orbit spin window (normalized 54f timeline)
     if (id.includes('_spintoss')) {
-      // Check contact punch f12 first (right fist lands on jaw while left grips)
-      const c0 = act.spec.contacts[0];
-      if (c0 && Math.abs(f - c0.frame) <= 3.5) {
-        const w = Math.max(0, 1 - Math.abs(f - c0.frame) / 3.5);
+      const normF = (act.elapsed / Math.max(0.01, act.spec.duration)) * 54;
+      // Right jaw punch at normF ~12 while left holds collar
+      if (Math.abs(normF - 12) <= 3.2) {
+        const w = Math.max(0, 1 - Math.abs(normF - 12) / 3.2);
         const smoothW = w * w * (3 - 2 * w);
         return { hand: 'right', weight: smoothW, isGrab: false, isFinal: false, heightBias: 0.16 };
       }
-      // Toss release f42: both hands push through enemy
-      const c1 = act.spec.contacts[1];
-      if (c1 && Math.abs(f - c1.frame) <= 3.5) {
-        const w = Math.max(0, 1 - Math.abs(f - c1.frame) / 3.5);
-        const smoothW = w * w * (3 - 2 * w);
-        return { hand: 'both', weight: smoothW, isGrab: false, isFinal: true, heightBias: 0.12 };
+      // Left collar grab f5.5..f10
+      if (normF >= 5.0 && normF <= 10.5) {
+        const w = Math.min(1, (normF - 5.0) / 1.5, (10.5 - normF) / 1.5);
+        return { hand: 'left', weight: Math.max(0, w) * 0.95, isGrab: true, isFinal: false, heightBias: 0.10 };
       }
-      // Collar grab f6..f9 and two-hand spin f16..f38
-      if (f >= 5.5 && f <= 9.5) {
-        const w = Math.min(1, (f - 5.5) / 1.5, (9.5 - f) / 1.5);
-        return { hand: 'left', weight: Math.max(0, w) * 0.92, isGrab: true, isFinal: false, heightBias: 0.10 };
-      }
-      if (f >= 16 && f <= 38) {
-        const w = Math.min(1, (f - 16) / 2.0, (38 - f) / 2.0);
-        return { hand: 'both', weight: Math.max(0, w) * 0.88, isGrab: true, isFinal: false, heightBias: 0.08 };
+      // Two-hand locked collar grip through ENTIRE spin f15.5..f41.8!
+      if (normF >= 15.5 && normF <= 41.8) {
+        const fadeIn = Math.min(1, (normF - 15.5) / 1.8);
+        const fadeOut = Math.min(1, (41.8 - normF) / 1.2);
+        return { hand: 'both', weight: Math.max(0, Math.min(fadeIn, fadeOut)), isGrab: true, isFinal: false, heightBias: 0.10 };
       }
       return null;
     }
@@ -952,12 +985,142 @@ export class CinematicCounterManager {
     return best;
   }
 
+  /** Live runtime orbit + centrifugal tilt state for SpinToss (zero allocations). */
+  public getSpinTossState(): SpinTossRuntimeState | null {
+    const act = this.active;
+    if (!act || !act.spec.id.includes('_spintoss')) return null;
+
+    const isTitan = act.spec.enemyType === 'heavy';
+    const isZip = act.spec.enemyType === 'trickster';
+    const normF = (act.elapsed / Math.max(0.01, act.spec.duration)) * 54;
+    const spinStartF = 16.5;
+    const releaseF = 42.0;
+
+    const baseYaw = act.playerRot;
+    const TOTAL_SPIN = 3.5 * Math.PI; // 1.75 full turns (630 deg) -> exit tangent aligns with (act.dirX, act.dirZ)!
+    const power = isTitan ? 1.72 : 1.48;
+
+    let spinProgress = 0;
+    let angularSpeed01 = 0;
+    let isSpinning = false;
+    let isReleased = false;
+
+    if (normF >= spinStartF && normF <= releaseF) {
+      isSpinning = true;
+      const u = THREE.MathUtils.clamp((normF - spinStartF) / (releaseF - spinStartF), 0, 1);
+      spinProgress = Math.pow(u, power);
+      angularSpeed01 = Math.pow(u, power - 1);
+    } else if (normF > releaseF) {
+      isReleased = true;
+      spinProgress = 1;
+      angularSpeed01 = Math.max(0, 1 - (normF - releaseF) / 8);
+    }
+
+    const theta = baseYaw + spinProgress * TOTAL_SPIN;
+    const radX = Math.sin(theta);
+    const radZ = Math.cos(theta);
+
+    // At release (spinProgress = 1, theta = baseYaw + 3.5*PI), tangent (radZ, -radX) equals (act.dirX, act.dirZ)
+    const exitDirX = act.dirX;
+    const exitDirZ = act.dirZ;
+
+    // Orbit radius of enemy's FEET (trailing outward!): as enemy leans horizontally outward (+lean),
+    // their collar stays right in Goopy's outstretched hands (~0.80-0.95m from Goopy) while their
+    // torso & kicking feet sweep wide in a huge circle off the ground!
+    const baseR = isTitan ? 1.48 : isZip ? 1.10 : 1.24;
+    const peakExtraR = isTitan ? 0.26 : isZip ? 0.34 : 0.34;
+    const orbitRadius = baseR + peakExtraR * angularSpeed01;
+
+    // Centrifugal lift off the floor & outward-trailing feet lean (+lean tilts head/collar into Goopy's hands, feet outward!)
+    const liftAmp = isTitan ? 0.30 : isZip ? 0.52 : 0.46;
+    const leanAmp = isTitan ? 0.48 : isZip ? 0.82 : 0.72;
+    const goopyLeanAmp = isTitan ? 0.16 : isZip ? 0.08 : 0.10;
+
+    const spinEnv = isSpinning
+      ? Math.pow(angularSpeed01, 0.85)
+      : isReleased
+        ? Math.max(0, 1 - (normF - releaseF) / 10) * 0.75
+        : 0;
+
+    const s = this.spinStateTmp;
+    s.active = true;
+    s.isGrabbing = normF >= 5.5 && normF < spinStartF;
+    s.isSpinning = isSpinning;
+    s.isReleased = isReleased;
+    s.spinProgress = spinProgress;
+    s.angularSpeed01 = angularSpeed01;
+    s.orbitRadius = orbitRadius;
+    s.radX = radX;
+    s.radZ = radZ;
+    s.exitDirX = exitDirX;
+    s.exitDirZ = exitDirZ;
+    s.enemyLiftY = liftAmp * spinEnv;
+    s.enemyLeanRad = leanAmp * spinEnv;
+    s.goopyLeanRad = isSpinning ? -goopyLeanAmp * Math.min(1, 0.35 + angularSpeed01 * 0.65) : 0;
+    // Right-hand axis (radZ, 0, -radX): +angle tilts +Y toward +rad (outward away from Goopy)
+    s.leanAxisX = radZ;
+    s.leanAxisZ = -radX;
+    return s;
+  }
+
+  /** Smooth left/right fist flame ribbon intensity weights for active cinematic strikes (zero allocations). */
+  public getFistFlameWeights(): FistFlameWeights {
+    const out = this.fistFlameTmp;
+    out.left = 0;
+    out.right = 0;
+    out.heavyL = false;
+    out.heavyR = false;
+
+    const act = this.active;
+    if (!act) return out;
+    const f = act.elapsed * FPS;
+    const id = act.spec.id;
+    const contacts = act.spec.contacts;
+
+    for (let i = 0; i < contacts.length; i++) {
+      const c = contacts[i];
+      const df = f - c.frame;
+      const pre = 5.2;
+      const post = 3.4;
+      if (df < -pre || df > post) continue;
+      const norm = df < 0 ? 1 + df / pre : 1 - df / post;
+      const bell = norm * norm * (3 - 2 * norm);
+      const isFinal = i === contacts.length - 1;
+      const isHeavy = isFinal || c.strength === 'heavy' || c.strength === 'counter';
+      const peak = isFinal ? 1.15 : isHeavy ? 0.92 : 0.72;
+      const val = bell * peak;
+
+      const isSlam = isFinal && (id.endsWith('_exec_b') || id.includes('_duckslam') || id.includes('_spintoss'));
+      if (isSlam) {
+        if (val > out.left) { out.left = val; out.heavyL = isHeavy; }
+        if (val > out.right) { out.right = val; out.heavyR = isHeavy; }
+      } else if (c.hand === 'left') {
+        if (val > out.left) { out.left = val; out.heavyL = isHeavy; }
+      } else {
+        if (val > out.right) { out.right = val; out.heavyR = isHeavy; }
+      }
+    }
+
+    // Subtle kinetic heat build on both hands during peak SpinToss revolution right before release
+    if (id.includes('_spintoss')) {
+      const normF = (act.elapsed / Math.max(0.01, act.spec.duration)) * 54;
+      if (normF >= 30 && normF <= 43.5) {
+        const ramp = THREE.MathUtils.smoothstep(normF, 30, 41) * (1 - THREE.MathUtils.smoothstep(normF, 41.5, 44));
+        const glow = ramp * 0.52;
+        if (glow > out.left) out.left = glow;
+        if (glow > out.right) out.right = glow;
+      }
+    }
+    return out;
+  }
+
   public step(
     dt: number,
     onPose: (px: number, pz: number, pRot: number, ex: number, ez: number, eRot: number) => void,
     onContact: (contact: CinematicContact, damageAmount: number, isFinal: boolean, contactIndex: number) => void,
     onFinish: (spec: CinematicSeqSpec, buffered: BufferedPostInput) => void,
     onWindup?: (contact: CinematicContact, isFinal: boolean, contactIndex: number) => void,
+    onSpinEvent?: (kind: 'grab' | 'spin_whoosh' | 'release', intensity: number, pitch: number) => void,
   ): void {
     const act = this.active;
     if (!act) return;
@@ -1013,11 +1176,79 @@ export class CinematicCounterManager {
       phaseExtraHalf += THREE.MathUtils.smoothstep(currentFrame, finalF + 3, finalF + 11) * 0.18;
     }
 
-    const px = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX - act.dirX * phaseExtraHalf, ease);
-    const pz = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ - act.dirZ * phaseExtraHalf, ease);
-    const ex = THREE.MathUtils.lerp(act.startEnemyX, act.targetEnemyX + act.dirX * phaseExtraHalf, ease);
-    const ez = THREE.MathUtils.lerp(act.startEnemyZ, act.targetEnemyZ + act.dirZ * phaseExtraHalf, ease);
-    onPose(px, pz, act.playerRot, ex, ez, act.enemyRot);
+    const spin = this.getSpinTossState();
+    if (spin) {
+      const isTitan = act.spec.enemyType === 'heavy';
+      const normF = (act.elapsed / Math.max(0.01, act.spec.duration)) * 54;
+      const pivotX = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX, ease);
+      const pivotZ = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ, ease);
+
+      let pRot = act.playerRot;
+      let ex: number;
+      let ez: number;
+      let eRot = act.enemyRot;
+
+      if (spin.isSpinning) {
+        const theta = act.playerRot + spin.spinProgress * 3.5 * Math.PI;
+        pRot = theta;
+        eRot = theta + Math.PI;
+        ex = pivotX + spin.radX * spin.orbitRadius;
+        ez = pivotZ + spin.radZ * spin.orbitRadius;
+      } else if (spin.isReleased) {
+        // Post-release: enemy flies cleanly along the exact exit tangent (dirX, dirZ) while Goopy follows through!
+        const releaseTheta = act.playerRot + 3.5 * Math.PI;
+        const postT = THREE.MathUtils.clamp((normF - 42) / 12, 0, 1);
+        pRot = releaseTheta + Math.sin(postT * Math.PI * 0.5) * 0.65;
+        const flyDist = postT * (isTitan ? 1.85 : 2.55);
+        const relR = spin.orbitRadius;
+        ex = pivotX + spin.radX * relR + spin.exitDirX * flyDist;
+        ez = pivotZ + spin.radZ * relR + spin.exitDirZ * flyDist;
+        if (!act.roomCtx.isOutdoor) {
+          const b = act.roomCtx.bounds;
+          ex = THREE.MathUtils.clamp(ex, b.minX + 0.68, b.maxX - 0.68);
+          ez = THREE.MathUtils.clamp(ez, b.minZ + 0.68, b.maxZ - 0.68);
+        }
+        eRot = releaseTheta + Math.PI + postT * 1.4;
+      } else {
+        // Pre-spin grab & jaw punch phase (f0..f16.5)
+        const baseX = act.targetPlayerX + act.dirX * spin.orbitRadius;
+        const baseZ = act.targetPlayerZ + act.dirZ * spin.orbitRadius;
+        ex = THREE.MathUtils.lerp(act.startEnemyX, baseX, ease);
+        ez = THREE.MathUtils.lerp(act.startEnemyZ, baseZ, ease);
+      }
+
+      onPose(pivotX, pivotZ, pRot, ex, ez, eRot);
+
+      // Fire aligned SpinToss audio cues: grab grunt, rising whooshes per revolution, release whoosh!
+      if (onSpinEvent) {
+        if (normF >= 6.5 && !act.firedSpinEvents.has('grab')) {
+          act.firedSpinEvents.add('grab');
+          onSpinEvent('grab', isTitan ? 1.0 : 0.85, isTitan ? 0.78 : 1.0);
+        }
+        const spinRad = spin.spinProgress * 3.5 * Math.PI;
+        const marks = [0.45 * Math.PI, 1.15 * Math.PI, 1.85 * Math.PI, 2.55 * Math.PI, 3.15 * Math.PI];
+        for (let m = 0; m < marks.length; m++) {
+          const key = 'whoosh_' + m;
+          if (spin.isSpinning && spinRad >= marks[m] && !act.firedSpinEvents.has(key)) {
+            act.firedSpinEvents.add(key);
+            const tM = m / (marks.length - 1);
+            const pitch = isTitan ? 0.58 + tM * 0.56 : 0.78 + tM * 0.76;
+            const vol = 0.19 + tM * 0.15;
+            onSpinEvent('spin_whoosh', vol, pitch);
+          }
+        }
+        if (normF >= 41.5 && !act.firedSpinEvents.has('release')) {
+          act.firedSpinEvents.add('release');
+          onSpinEvent('release', 0.36, isTitan ? 0.56 : 0.68);
+        }
+      }
+    } else {
+      const px = THREE.MathUtils.lerp(act.startPlayerX, act.targetPlayerX - act.dirX * phaseExtraHalf, ease);
+      const pz = THREE.MathUtils.lerp(act.startPlayerZ, act.targetPlayerZ - act.dirZ * phaseExtraHalf, ease);
+      const ex = THREE.MathUtils.lerp(act.startEnemyX, act.targetEnemyX + act.dirX * phaseExtraHalf, ease);
+      const ez = THREE.MathUtils.lerp(act.startEnemyZ, act.targetEnemyZ + act.dirZ * phaseExtraHalf, ease);
+      onPose(px, pz, act.playerRot, ex, ez, act.enemyRot);
+    }
 
     // Fire anticipation windups (3 frames before contact) and exact-frame contacts (<= 0.5 frame error!)
     const contacts = act.spec.contacts;
@@ -1065,12 +1296,17 @@ export class CinematicCounterManager {
     const outW = 1 - THREE.MathUtils.smoothstep(t, dur - cc.cameraEaseOut, dur);
     const blend = Math.max(0, Math.min(1, inW * outW));
 
-    const midX = (act.targetPlayerX + act.targetEnemyX) * 0.5;
-    const midZ = (act.targetPlayerZ + act.targetEnemyZ) * 0.5;
+    const spinCam = this.getSpinTossState();
+    const midX = spinCam
+      ? THREE.MathUtils.lerp((act.targetPlayerX + act.targetEnemyX) * 0.5, act.targetPlayerX + spinCam.radX * spinCam.orbitRadius * 0.25, THREE.MathUtils.smoothstep(progress, 0.24, 0.38))
+      : (act.targetPlayerX + act.targetEnemyX) * 0.5;
+    const midZ = spinCam
+      ? THREE.MathUtils.lerp((act.targetPlayerZ + act.targetEnemyZ) * 0.5, act.targetPlayerZ + spinCam.radZ * spinCam.orbitRadius * 0.25, THREE.MathUtils.smoothstep(progress, 0.24, 0.38))
+      : (act.targetPlayerZ + act.targetEnemyZ) * 0.5;
 
-    // Archetype-adapted framing: ensure BOTH fighters (including Titan 1.5x and high launches) stay 100% in frame
+    // Archetype-adapted framing: ensure BOTH fighters (including Titan 1.5x, full SpinToss orbit, and high launches) stay 100% in frame
     const launchExpand = act.spec.isExecution ? THREE.MathUtils.smoothstep(progress, 0.55, 0.95) * 0.95 : 0;
-    const spinExpand = act.spec.id.includes('_spintoss') ? Math.sin(THREE.MathUtils.clamp((progress - 0.30) / 0.52, 0, 1) * Math.PI) * 0.65 : 0;
+    const spinExpand = spinCam ? Math.sin(THREE.MathUtils.clamp((progress - 0.22) / 0.64, 0, 1) * Math.PI) * 1.25 : 0;
     let baseDist: number = cc.cameraDistance + 0.55;
     let camY: number = cc.cameraHeight;
     let lookY: number = cc.cameraLookAtY;
@@ -1119,7 +1355,8 @@ export class CinematicCounterManager {
     const sideZ = act.camDirX * sinD + act.camDirZ * cosD;
 
     let finalDist = dist * act.camDistScale;
-    let finalCamY = camY + act.camElevBoost - (act.contactPunch + finalPush) * 0.14;
+    const spinElev = spinCam ? Math.sin(THREE.MathUtils.clamp((progress - 0.22) / 0.64, 0, 1) * Math.PI) * 0.72 : 0;
+    let finalCamY = camY + act.camElevBoost + spinElev - (act.contactPunch + finalPush) * 0.14;
 
     if (!act.roomCtx.isOutdoor) {
       const b = act.roomCtx.bounds;
