@@ -13,6 +13,12 @@ export interface PlayerInputFrame {
   dodgeJustPressed: boolean;
 }
 
+export interface PlayerTargetInfo {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export interface PlayerEvents {
   onSwing?: (attack: AttackSpec, pos: Vec2, rot: number) => void;
   onHeavyChargeStart?: (pos: Vec2) => void;
@@ -69,6 +75,17 @@ export class PlayerController {
   private cinematicInvulnerable = false;
   private postInvulnGraceTimer = 0;
 
+  // Ghost of Tsushima-style directional attack magnetism & smooth target turning (zero per-frame allocations)
+  private attackTurnTarget = Math.PI;
+  private attackHasTurnTarget = false;
+  private attackMagRemaining = 0;
+  private attackMagDirX = 0;
+  private attackMagDirZ = -1;
+  private attackMagStopDist = 1.25;
+  private attackMagTargetX = 0;
+  private attackMagTargetZ = 0;
+  private attackMagHasTarget = false;
+
   public reset(): void {
     this.x = 0;
     this.z = 4.2;
@@ -102,6 +119,9 @@ export class PlayerController {
     this.kbVz = 0;
     this.cinematicInvulnerable = false;
     this.postInvulnGraceTimer = 0;
+    this.attackHasTurnTarget = false;
+    this.attackMagRemaining = 0;
+    this.attackMagHasTarget = false;
   }
 
   public isDead(): boolean {
@@ -283,10 +303,11 @@ export class PlayerController {
     dt: number,
     now: number,
     input: PlayerInputFrame,
-    enemyPos: Vec2 | null,
+    enemyPos: PlayerTargetInfo | null,
     lockedOn: boolean,
     enemyCounterVulnerable: boolean,
     events: PlayerEvents,
+    isOutdoorLedgeSafe = false,
   ): void {
     if (this.postInvulnGraceTimer > 0) this.postInvulnGraceTimer = Math.max(0, this.postInvulnGraceTimer - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
@@ -520,10 +541,15 @@ export class PlayerController {
 
       case 'attack_windup': {
         const atk = this.currentAttack!;
-        const fwdX = Math.sin(this.rotation);
-        const fwdZ = Math.cos(this.rotation);
-        this.vx = fwdX * atk.lungeSpeed * 0.45;
-        this.vz = fwdZ * atk.lungeSpeed * 0.45;
+        if (enemyPos && this.attackMagHasTarget) {
+          this.attackMagTargetX = enemyPos.x;
+          this.attackMagTargetZ = enemyPos.z;
+          this.attackTurnTarget = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+        }
+        if (this.attackHasTurnTarget) {
+          this.rotation = lerpAngle(this.rotation, this.attackTurnTarget, 28 * dt);
+        }
+        this.applyAttackSlideVelocity(atk, 0.55, dt);
         if (this.stateTimer >= atk.windup) {
           this.enterState('attack_active', atk.active);
         }
@@ -532,11 +558,17 @@ export class PlayerController {
 
       case 'attack_active': {
         const atk = this.currentAttack!;
-        const fwdX = Math.sin(this.rotation);
-        const fwdZ = Math.cos(this.rotation);
-        this.vx = fwdX * atk.lungeSpeed;
-        this.vz = fwdZ * atk.lungeSpeed;
+        if (enemyPos && this.attackMagHasTarget) {
+          this.attackMagTargetX = enemyPos.x;
+          this.attackMagTargetZ = enemyPos.z;
+          this.attackTurnTarget = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+        }
+        if (this.attackHasTurnTarget) {
+          this.rotation = lerpAngle(this.rotation, this.attackTurnTarget, 22 * dt);
+        }
+        this.applyAttackSlideVelocity(atk, 1.0, dt);
         if (this.stateTimer >= atk.active) {
+          this.attackMagRemaining = 0;
           this.enterState('attack_recovery', atk.recovery);
         }
         break;
@@ -568,8 +600,27 @@ export class PlayerController {
       }
     }
 
-    this.x += (this.vx + this.kbVx) * dt;
-    this.z += (this.vz + this.kbVz) * dt;
+    const nextX = this.x + (this.vx + this.kbVx) * dt;
+    const nextZ = this.z + (this.vz + this.kbVz) * dt;
+    // Ledge-safe magnetism: never slide off the Outdoor Deck rim during an attack lunge!
+    if (isOutdoorLedgeSafe && (this.state === 'attack_windup' || this.state === 'attack_active')) {
+      const safeR = CONFIG.arena.radius - CONFIG.player.radius - 0.55;
+      const curR = Math.hypot(this.x, this.z);
+      const nextR = Math.hypot(nextX, nextZ);
+      if (nextR > safeR && nextR > curR) {
+        const clampR = Math.max(curR, safeR);
+        const s = clampR / (nextR || 1);
+        this.x = nextX * s;
+        this.z = nextZ * s;
+        this.attackMagRemaining = 0;
+      } else {
+        this.x = nextX;
+        this.z = nextZ;
+      }
+    } else {
+      this.x = nextX;
+      this.z = nextZ;
+    }
     resolveArenaCollision(this, CONFIG.player.radius);
   }
 
@@ -600,27 +651,86 @@ export class PlayerController {
     events.onParrySlap?.({ x: this.x, z: this.z }, this.rotation);
   }
 
+  private applyAttackSlideVelocity(atk: AttackSpec, phaseWeight: number, dt: number): void {
+    if (this.attackMagHasTarget) {
+      const dx = this.attackMagTargetX - this.x;
+      const dz = this.attackMagTargetZ - this.z;
+      const dist = Math.hypot(dx, dz);
+      // Hard stop at clean boxing contact distance so Goopy NEVER slides through enemies
+      if (dist <= this.attackMagStopDist || this.attackMagRemaining <= 0.005) {
+        this.attackMagRemaining = 0;
+        this.vx = 0;
+        this.vz = 0;
+        return;
+      }
+      const nx = dx / dist;
+      const nz = dz / dist;
+      this.attackMagDirX = nx;
+      this.attackMagDirZ = nz;
+      const totalSwingTime = Math.max(0.08, atk.windup + atk.active * 0.85);
+      const desiredSpeed = Math.min(11.5, Math.max(atk.lungeSpeed, (this.attackMagRemaining / totalSwingTime) * 1.45));
+      const stepDist = Math.min(this.attackMagRemaining, dist - this.attackMagStopDist, desiredSpeed * phaseWeight * dt);
+      const actualSpeed = dt > 1e-5 ? stepDist / dt : 0;
+      this.attackMagRemaining = Math.max(0, this.attackMagRemaining - stepDist);
+      this.vx = nx * actualSpeed;
+      this.vz = nz * actualSpeed;
+      return;
+    }
+
+    const fwdX = Math.sin(this.rotation);
+    const fwdZ = Math.cos(this.rotation);
+    this.vx = fwdX * atk.lungeSpeed * phaseWeight;
+    this.vz = fwdZ * atk.lungeSpeed * phaseWeight;
+  }
+
   private startAttack(
     spec: AttackSpec,
     input: PlayerInputFrame,
-    enemyPos: Vec2 | null,
+    enemyPos: PlayerTargetInfo | null,
     lockedOn: boolean,
     events: PlayerEvents,
   ): void {
     this.currentAttack = spec;
     this.hitDealtThisSwing = false;
     this.comboResetTimer = CONFIG.player.comboChainWindow;
+    this.attackMagRemaining = 0;
+    this.attackMagHasTarget = false;
+    this.attackHasTurnTarget = false;
 
     const moveLen = Math.hypot(input.moveX, input.moveZ);
+    const maxMagRange = spec.name === 'COUNTER' ? 5.6 : 5.2;
     if (enemyPos) {
-      const dist = Math.hypot(enemyPos.x - this.x, enemyPos.z - this.z);
-      if (lockedOn || dist <= CONFIG.player.softTargetRange || spec.name === 'COUNTER') {
-        this.rotation = Math.atan2(enemyPos.x - this.x, enemyPos.z - this.z);
+      const dx = enemyPos.x - this.x;
+      const dz = enemyPos.z - this.z;
+      const dist = Math.hypot(dx, dz);
+      if (lockedOn || dist <= maxMagRange || spec.name === 'COUNTER') {
+        const desiredRot = Math.atan2(dx, dz);
+        // Smoothly pivot partway immediately (45%) and finish turning during windup so crowd switching feels fluid
+        this.attackTurnTarget = desiredRot;
+        this.attackHasTurnTarget = true;
+        this.rotation = lerpAngle(this.rotation, desiredRot, 0.48);
+
+        const stopDist = CONFIG.player.radius + enemyPos.radius + 0.40;
+        const gap = dist - stopDist;
+        const maxSlide = spec.name === 'HAYMAKER' ? 1.50 : spec.name === 'COUNTER' ? 1.50 : 1.35;
+        this.attackMagHasTarget = true;
+        this.attackMagTargetX = enemyPos.x;
+        this.attackMagTargetZ = enemyPos.z;
+        this.attackMagStopDist = stopDist;
+        this.attackMagRemaining = gap > 0.04 ? Math.min(gap, maxSlide) : 0;
+        if (dist > 1e-4) {
+          this.attackMagDirX = dx / dist;
+          this.attackMagDirZ = dz / dist;
+        }
       } else if (moveLen > 0.15) {
-        this.rotation = Math.atan2(input.moveX, input.moveZ);
+        this.attackTurnTarget = Math.atan2(input.moveX, input.moveZ);
+        this.attackHasTurnTarget = true;
+        this.rotation = lerpAngle(this.rotation, this.attackTurnTarget, 0.55);
       }
     } else if (moveLen > 0.15) {
-      this.rotation = Math.atan2(input.moveX, input.moveZ);
+      this.attackTurnTarget = Math.atan2(input.moveX, input.moveZ);
+      this.attackHasTurnTarget = true;
+      this.rotation = lerpAngle(this.rotation, this.attackTurnTarget, 0.55);
     }
 
     this.enterState('attack_windup', spec.windup);

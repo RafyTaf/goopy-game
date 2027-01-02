@@ -59,6 +59,7 @@ export class Game {
   private enemies: EnemySlot[] = [];
   private nextEnemyId = 1;
   private lockedEnemyId: number | null = null;
+  private softTargetEnemyId: number | null = null;
   private parriedEnemyId: number | null = null;
 
   private wave = 1;
@@ -401,6 +402,19 @@ export class Game {
         this.mission.screen = 'victory';
         this.handleMissionScreenChange('victory', this.mission.getStats());
       },
+      pickDirectionalTargetForTest: (moveX: number, moveZ: number) => {
+        const picked = this.pickDirectionalTarget(moveX, moveZ, false);
+        return picked
+          ? {
+              id: picked.id,
+              type: picked.ai.archetypeId,
+              x: Number(picked.ai.x.toFixed(2)),
+              z: Number(picked.ai.z.toFixed(2)),
+              dist: Number(Math.hypot(picked.ai.x - this.player.x, picked.ai.z - this.player.z).toFixed(2)),
+            }
+          : null;
+      },
+      getSoftTargetId: () => this.softTargetEnemyId,
       getNpcGrounding: () => this.captiveNpc.getGroundingDebug(),
       getAudioLoaded: () => this.audio.getLoadedSamples(),
       getCombatLog: () => this.combatLog.slice(),
@@ -477,13 +491,87 @@ export class Game {
     return found;
   }
 
-  private getPrimaryTarget(): EnemySlot | null {
+  /**
+   * Ghost of Tsushima-style directional target picker ("your stick picks the target"):
+   * 1. Manual lock-on (Q / Tab / click) ALWAYS takes priority when active.
+   * 2. With directional stick/WASD input: scored cone where direction match matters most,
+   *    then distance (closer preferred), +bonus for enemies winding up/attacking or counter-ready,
+   *    -penalty for enemies already knocked down or airborne.
+   * 3. With no stick input: keeps current standing soft target if nearby, otherwise picks nearest threat.
+   */
+  private pickDirectionalTarget(moveX: number, moveZ: number, preferParried: boolean): EnemySlot | null {
     const locked = this.getLockedEnemy();
     if (locked) return locked;
+
     const living = this.getLivingEnemies();
     if (living.length === 0) return null;
 
-    // Soft-targeting prefers counter-vulnerable or actively threatening closest enemy
+    const moveLen = Math.hypot(moveX, moveZ);
+    const hasStick = moveLen >= 0.16;
+
+    // Preserve parried enemy for instant counter follow-up unless stick points strongly elsewhere
+    if (preferParried && this.parriedEnemyId !== null) {
+      const parried = living.find((e) => e.id === this.parriedEnemyId && e.ai.isCounterVulnerable) ?? null;
+      if (parried) {
+        const pd = Math.hypot(parried.ai.x - this.player.x, parried.ai.z - this.player.z);
+        if (pd <= CONFIG.player.counterAttack.range + 2.0) {
+          if (!hasStick) return parried;
+          const dirX = moveX / moveLen;
+          const dirZ = moveZ / moveLen;
+          const dot = ((parried.ai.x - this.player.x) / (pd || 1)) * dirX + ((parried.ai.z - this.player.z) / (pd || 1)) * dirZ;
+          if (dot > -0.2) return parried;
+        }
+      }
+    }
+
+    if (hasStick) {
+      const dirX = moveX / moveLen;
+      const dirZ = moveZ / moveLen;
+      const maxRange = 6.2;
+      let best: EnemySlot | null = null;
+      let bestScore = -Infinity;
+
+      for (const e of living) {
+        const dx = e.ai.x - this.player.x;
+        const dz = e.ai.z - this.player.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > maxRange) continue;
+
+        const invD = dist > 1e-4 ? 1 / dist : 0;
+        const dot = dist > 1e-4 ? (dx * invD) * dirX + (dz * invD) * dirZ : 1;
+
+        // Scored cone: require clear forward alignment (~75 deg half-angle), slight tolerance at point-blank
+        const minDot = dist < 1.85 ? 0.05 : 0.28;
+        if (dot < minDot) continue;
+
+        // Direction match matters most, then closer distance, then threat bonus, minus down/airborne penalty
+        let score = dot * 6.8 - dist * 0.85;
+        if (e.ai.isAttacking() && dist < 5.0) score += 1.45;
+        if (e.ai.isCounterVulnerable && dist < 5.2) score += 1.75;
+        if (e.ai.isKnockedDown()) score -= 3.4;
+        else if (e.ai.isAirborne) score -= 1.5;
+        if (e.id === this.softTargetEnemyId) score += 0.22;
+
+        if (score > bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      return best;
+    }
+
+    // No stick input: sensibly keep current standing target if within close combat range, else nearest threat
+    if (this.softTargetEnemyId !== null) {
+      const cur = living.find((e) => e.id === this.softTargetEnemyId) ?? null;
+      if (cur && !cur.ai.isKnockedDown()) {
+        const cd = Math.hypot(cur.ai.x - this.player.x, cur.ai.z - this.player.z);
+        const closerThreat = living.find(
+          (e) => e.id !== cur.id && !e.ai.isKnockedDown() && Math.hypot(e.ai.x - this.player.x, e.ai.z - this.player.z) < Math.min(2.1, cd - 1.1),
+        );
+        if (cd <= 4.4 && !closerThreat) return cur;
+      }
+    }
+
     let best = living[0];
     let bestScore = Infinity;
     for (const e of living) {
@@ -491,6 +579,7 @@ export class Game {
       let score = d;
       if (e.ai.isCounterVulnerable && d < 5.5) score -= 3.2;
       if (e.ai.isAttacking() && d < 4.5) score -= 1.4;
+      if (e.ai.isKnockedDown()) score += 3.5;
       if (score < bestScore) {
         bestScore = score;
         best = e;
@@ -499,12 +588,17 @@ export class Game {
     return best;
   }
 
+  private getPrimaryTarget(): EnemySlot | null {
+    return this.pickDirectionalTarget(0, 0, false);
+  }
+
   private clearEnemies(): void {
     for (const slot of this.enemies) {
       slot.rig.dispose();
     }
     this.enemies = [];
     this.lockedEnemyId = null;
+    this.softTargetEnemyId = null;
     this.parriedEnemyId = null;
     this.cinematicCounter.clear();
     this.pendingBufferedInput = null;
@@ -1307,9 +1401,20 @@ export class Game {
     if (this.parriedEnemyId !== null && !parriedSlot) {
       this.parriedEnemyId = null;
     }
-    const primaryTarget = parriedSlot ?? this.getPrimaryTarget();
-    const targetPos = primaryTarget ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z } : null;
-    const anyCounterVuln = parriedSlot !== null || living.some((e) => e.ai.isCounterVulnerable);
+    // Ghost of Tsushima-style stick targeting: pick target from movement input direction on strikes & idle
+    const stickTarget = this.pickDirectionalTarget(frame.moveX, frame.moveZ, true);
+    if (stickTarget) {
+      this.softTargetEnemyId = stickTarget.id;
+    } else if (Math.hypot(frame.moveX, frame.moveZ) >= 0.16) {
+      this.softTargetEnemyId = null;
+    }
+    const primaryTarget = stickTarget ?? parriedSlot;
+    const targetPos = primaryTarget
+      ? { x: primaryTarget.ai.x, z: primaryTarget.ai.z, radius: primaryTarget.ai.spec.radius }
+      : null;
+    const anyCounterVuln =
+      (primaryTarget !== null && primaryTarget.ai.isCounterVulnerable) ||
+      parriedSlot !== null;
 
     // 0a. Player death sequence timer: let killing blow + hit-stop + slow-mo + Death anim play before Game Over
     if (this.playerDeathSequenceTimer > 0) {
@@ -1635,6 +1740,7 @@ export class Game {
           this.showCallout('LOW STAMINA', '#f87171');
         },
       },
+      this.mode === 'mission' && this.mission.isInOutdoorZone(this.player.z),
     );
 
     // Crisp metal deck footsteps on Goopy's walk/run contacts + heavier clank on dodge-roll landing
