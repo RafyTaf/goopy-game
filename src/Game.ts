@@ -257,7 +257,8 @@ export class Game {
       clearAllEnemies: () => this.clearEnemies(),
       placePlayer: (pos) => this.placePlayerAt(pos),
       healPlayer: (amount) => {
-        this.player.hp = Math.min(CONFIG.player.maxHp, this.player.hp + amount);
+        const maxHp = this.mode === 'waves' ? this.waves.getPlayerMaxHp() : CONFIG.player.maxHp;
+        this.player.hp = Math.min(maxHp, this.player.hp + amount);
       },
       damageEnemyFromAlly: (enemyId, dmg, dirX, dirZ) => {
         const slot = this.enemies.find((e) => e.id === enemyId);
@@ -267,7 +268,7 @@ export class Game {
         const allyOutcome = slot.ai.takeHit(dmg, 12, { x: dirX, z: dirZ }, 3.5, 'light', {
           onDeath: (pos) => {
             this.kills++;
-            this.waves.onEnemyKilled(slot.id, false);
+            this.waves.onEnemyKilled(slot.id, false, slot.ai.x, slot.ai.z);
             this.audio.playEnemyDeath(slot.ai.archetypeId);
             this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 18, 4, 11, 1.0);
             this.effects.spawnDustPuff(pos.x, pos.z, 8, 0.55);
@@ -1345,7 +1346,7 @@ export class Game {
               const deathEvents: EnemyEvents = {
                 onDeath: (pos) => {
                   this.kills++;
-                  if (this.mode === 'waves') this.waves.onEnemyKilled(cinSlot.id, true);
+                  if (this.mode === 'waves') this.waves.onEnemyKilled(cinSlot.id, true, cinSlot.ai.x, cinSlot.ai.z);
                   else this.mission.recordKill();
                   this.audio.playEnemyDeath(cinSlot.ai.archetypeId);
                   this.effects.spawnSparks(pos.x, 1.0, pos.z, 0x94a3b8, 16, 4, 11, 0.95);
@@ -1406,7 +1407,7 @@ export class Game {
         );
       }
     } else if (!playerDrift) this.player.update(
-      dt,
+      this.mode === 'waves' ? dt * this.waves.getPlayerSpeedMult() : dt,
       this.gameTime,
       frame,
       targetPos,
@@ -1574,7 +1575,7 @@ export class Game {
         if (this.mode === 'waves' && slot) {
           const atkName = this.player.currentAttack?.name;
           const isFinisher = atkName === 'COUNTER' || atkName === 'HAYMAKER' || atkName === 'HOOK';
-          this.waves.onEnemyKilled(slot.id, isFinisher);
+          this.waves.onEnemyKilled(slot.id, isFinisher, slot.ai.x, slot.ai.z);
         } else {
           this.mission.recordKill();
         }
@@ -1767,8 +1768,11 @@ export class Game {
           atk.name === 'HAYMAKER' ? 'heavy' :
           atk.name === 'HOOK' ? 'finisher' : 'light';
 
+        const dmgScale = this.mode === 'waves'
+          ? (this.waves.isInstaKoActive() ? 50 : this.waves.getPlayerDamageMult())
+          : 1;
         const outcome = slot.ai.takeHit(
-          atk.damage,
+          Math.round(atk.damage * dmgScale),
           atk.guardDamage ?? 18,
           dir,
           atk.knockback,
@@ -2042,6 +2046,10 @@ export class Game {
     for (const slot of this.enemies) {
       slot.rig.setHealthFraction(Math.max(0, Math.min(1, slot.ai.hp / slot.ai.spec.maxHp)));
       slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
+      if (this.mode === 'waves') {
+        const vaultY = this.waves.getEnemyVaultY(slot.id);
+        if (vaultY > 0.001) slot.rig.root.position.y += vaultY;
+      }
       this.ringOut.applyToRoot('enemy:' + slot.id, slot.rig.root, this.gameTime);
     }
     if (this.cinematicCounter.isActive()) {

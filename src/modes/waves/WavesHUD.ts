@@ -1,7 +1,8 @@
 import type { ActiveInteractState } from './InteractableSystem';
 import type { AllyFighter } from './AllyAI';
 import type { MysteryBoxState } from './MysteryBoxSystem';
-import type { PointsPopup, WavesStats } from './types';
+import { WAVES_PERK_STATIONS } from './WavesMap';
+import type { PerkId, PointsPopup, WavesStats } from './types';
 
 export class WavesHUD {
   private rootEl = document.getElementById('waves-hud')!;
@@ -9,6 +10,8 @@ export class WavesHUD {
   private roundNumberEl = document.getElementById('waves-round-num')!;
   private roundTalliesEl = document.getElementById('waves-round-tallies')!;
   private roomNameEl = document.getElementById('waves-room-name')!;
+  private enemiesLeftEl = document.getElementById('waves-enemies-left');
+  private statusStripEl = document.getElementById('waves-status-strip');
   private pointsValueEl = document.getElementById('waves-points-val')!;
   private popupsContainerEl = document.getElementById('waves-points-popups')!;
   private interactBoxEl = document.getElementById('waves-interact-prompt')!;
@@ -25,6 +28,7 @@ export class WavesHUD {
   private goKillsEl = document.getElementById('waves-go-kills')!;
   private goPointsEl = document.getElementById('waves-go-points')!;
   private goBestEl = document.getElementById('waves-go-best')!;
+  private goDoorsEl = document.getElementById('waves-go-doors');
 
   private lastRoundShown = -1;
   private lastPointsShown = -1;
@@ -50,6 +54,7 @@ export class WavesHUD {
     this.goKillsEl.textContent = String(stats.kills);
     this.goPointsEl.textContent = String(stats.totalPointsEarned);
     this.goBestEl.textContent = String(stats.bestRound);
+    if (this.goDoorsEl) this.goDoorsEl.textContent = String(stats.doorsOpened);
   }
 
   public hideGameOver(): void {
@@ -84,6 +89,10 @@ export class WavesHUD {
     interact: ActiveInteractState | null,
     boxState: MysteryBoxState,
     allies: readonly AllyFighter[],
+    enemiesRemaining = 0,
+    ownedPerks?: ReadonlySet<PerkId>,
+    doublePointsTimer = 0,
+    instaKoTimer = 0,
   ): void {
     if (this.roundPulseTimer > 0) {
       this.roundPulseTimer = Math.max(0, this.roundPulseTimer - dt);
@@ -102,6 +111,28 @@ export class WavesHUD {
     }
 
     this.roomNameEl.textContent = roomName;
+    if (this.enemiesLeftEl) {
+      this.enemiesLeftEl.textContent = enemiesRemaining > 0 ? `${enemiesRemaining} LEFT` : 'CLEAR';
+    }
+    if (this.statusStripEl) {
+      let pills = '';
+      if (ownedPerks && ownedPerks.size > 0) {
+        for (const p of WAVES_PERK_STATIONS) {
+          if (ownedPerks.has(p.id)) {
+            pills += `<span class="waves-perk-pill" style="border-color:${p.accentCss};color:${p.accentCss}">${p.icon} ${p.name}</span>`;
+          }
+        }
+      }
+      if (doublePointsTimer > 0) {
+        pills += `<span class="waves-powerup-pill" style="border-color:#fde047;color:#fde047">2× PTS ${Math.ceil(doublePointsTimer)}s</span>`;
+      }
+      if (instaKoTimer > 0) {
+        pills += `<span class="waves-powerup-pill" style="border-color:#f87171;color:#f87171">INSTA-KO ${Math.ceil(instaKoTimer)}s</span>`;
+      }
+      if (this.statusStripEl.innerHTML !== pills) {
+        this.statusStripEl.innerHTML = pills;
+      }
+    }
 
     // Interact prompt + contextual touch button
     if (interact) {

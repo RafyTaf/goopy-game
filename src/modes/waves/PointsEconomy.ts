@@ -16,6 +16,7 @@ export class PointsEconomy {
   private _totalEarned: number = WAVES_POINTS.startingPoints;
   private _barricadeEarnedThisRound = 0;
   private _roundCap = 40;
+  private _multiplier = 1;
   private nextPopupId = 1;
   private popupListeners: Array<(popup: PointsPopup) => void> = [];
 
@@ -44,6 +45,7 @@ export class PointsEconomy {
     this._totalEarned = WAVES_POINTS.startingPoints;
     this._barricadeEarnedThisRound = 0;
     this._roundCap = 40;
+    this._multiplier = 1;
   }
 
   public onRoundStart(round: number): void {
@@ -56,12 +58,17 @@ export class PointsEconomy {
     return this._points >= cost;
   }
 
+  public setMultiplier(mult: number): void {
+    this._multiplier = Math.max(1, mult);
+  }
+
   public award(amount: number, reason = ''): number {
     if (amount <= 0) return 0;
-    this._points += amount;
-    this._totalEarned += amount;
-    this.emitPopup(amount, reason);
-    return amount;
+    const scaled = Math.round(amount * this._multiplier);
+    this._points += scaled;
+    this._totalEarned += scaled;
+    this.emitPopup(scaled, this._multiplier > 1 && reason ? reason + ' 2×' : reason);
+    return scaled;
   }
 
   public awardHit(): number {

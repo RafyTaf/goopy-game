@@ -13,12 +13,13 @@ import { WavesHUD } from './WavesHUD';
 import {
   WAVES_BARRICADES,
   WAVES_DOORS,
+  WAVES_PERK_STATIONS,
   WAVES_PLAYER_START,
   getUnlockedWavesRooms,
   getWavesRoomContaining,
   resolveWavesCollision,
 } from './WavesMap';
-import type { AllyArchetypeDef, WavesEnemyMeta, WavesScreen, WavesStats } from './types';
+import type { AllyArchetypeDef, PerkId, PowerupDrop, PowerupKind, WavesEnemyMeta, WavesScreen, WavesStats } from './types';
 
 const BEST_ROUND_STORAGE_KEY = 'goopy_waves_best_round';
 
@@ -55,6 +56,11 @@ export class WavesMode {
   public readonly hud: WavesHUD;
 
   public readonly openDoors = new Set<string>();
+  public readonly ownedPerks = new Set<PerkId>();
+  public readonly powerups: PowerupDrop[] = [];
+  public doublePointsTimer = 0;
+  public instaKoTimer = 0;
+  private nextPowerupId = 1;
   public readonly allies: AllyFighter[] = [];
   private nextAllyId = 1;
 
@@ -125,6 +131,10 @@ export class WavesMode {
     this.alliesRolled = 0;
     this.doorsOpened = 0;
     this.openDoors.clear();
+    this.ownedPerks.clear();
+    this.powerups.length = 0;
+    this.doublePointsTimer = 0;
+    this.instaKoTimer = 0;
     this.enemyMeta.clear();
     this.clearAllies();
     this.points.reset();
@@ -145,6 +155,10 @@ export class WavesMode {
   public stop(): void {
     this.screen = 'inactive';
     this.clearAllies();
+    this.powerups.length = 0;
+    this.ownedPerks.clear();
+    this.doublePointsTimer = 0;
+    this.instaKoTimer = 0;
     this.enemyMeta.clear();
     this.visuals.setVisible(false);
     this.hud.setVisible(false);
@@ -186,12 +200,32 @@ export class WavesMode {
     return this.enemyMeta.get(enemyId)?.speedMult ?? 1;
   }
 
+  public getEnemyVaultY(enemyId: number): number {
+    return this.enemyMeta.get(enemyId)?.vaultY ?? 0;
+  }
+
+  public getPlayerMaxHp(): number {
+    return this.ownedPerks.has('jugger') ? 160 : 100;
+  }
+
+  public getPlayerDamageMult(): number {
+    return this.ownedPerks.has('power_fists') ? 1.45 : 1.0;
+  }
+
+  public getPlayerSpeedMult(): number {
+    return this.ownedPerks.has('speed_goop') ? 1.22 : 1.0;
+  }
+
+  public isInstaKoActive(): boolean {
+    return this.instaKoTimer > 0;
+  }
+
   public onPlayerHitEnemy(): void {
     if (this.screen !== 'playing') return;
     this.points.awardHit();
   }
 
-  public onEnemyKilled(enemyId: number, isFinisherOrExec: boolean): void {
+  public onEnemyKilled(enemyId: number, isFinisherOrExec: boolean, deathX?: number, deathZ?: number): void {
     if (this.screen !== 'playing') return;
     this.kills++;
     const meta = this.enemyMeta.get(enemyId);
@@ -203,6 +237,53 @@ export class WavesMode {
       this.enemyMeta.delete(enemyId);
     }
     this.points.awardKill(isFinisherOrExec);
+
+    // Classic Zombies power-up drop chance (~16%, max 3 drops on floor)
+    if (deathX !== undefined && deathZ !== undefined && this.powerups.length < 3 && Math.random() < 0.16) {
+      this.spawnRandomPowerup(deathX, deathZ);
+    }
+  }
+
+  private spawnRandomPowerup(x: number, z: number): void {
+    const specs: Array<{ kind: PowerupKind; colorHex: number; accentCss: string; label: string }> = [
+      { kind: 'double_points', colorHex: 0xfde047, accentCss: '#fde047', label: 'DOUBLE POINTS!' },
+      { kind: 'insta_ko', colorHex: 0xef4444, accentCss: '#f87171', label: 'INSTA-KO!' },
+      { kind: 'carpenter', colorHex: 0x38bdf8, accentCss: '#38bdf8', label: 'CARPENTER!' },
+      { kind: 'max_health', colorHex: 0x4ade80, accentCss: '#4ade80', label: 'MAX HEALTH!' },
+    ];
+    const pick = specs[Math.floor(Math.random() * specs.length)];
+    this.powerups.push({
+      id: this.nextPowerupId++,
+      kind: pick.kind,
+      x,
+      z,
+      colorHex: pick.colorHex,
+      accentCss: pick.accentCss,
+      label: pick.label,
+      age: 0,
+      lifetime: 22,
+    });
+    this.effects.spawnImpactRing(x, 0.16, z, pick.colorHex, 0.35, 2.2, 0.4);
+  }
+
+  private collectPowerup(drop: PowerupDrop): void {
+    this.audio.playPowerupPickup();
+    this.effects.spawnImpactRing(drop.x, 0.2, drop.z, drop.colorHex, 0.4, 3.0, 0.45);
+    this.effects.spawnSparks(drop.x, 1.0, drop.z, drop.colorHex, 16, 3, 8, 0.9);
+    this.host.showCallout(drop.label, drop.accentCss, true);
+
+    if (drop.kind === 'double_points') {
+      this.doublePointsTimer = 20;
+      this.points.setMultiplier(2);
+    } else if (drop.kind === 'insta_ko') {
+      this.instaKoTimer = 15;
+    } else if (drop.kind === 'carpenter') {
+      const unlocked = getUnlockedWavesRooms(this.openDoors);
+      this.barricades.rebuildAll(unlocked);
+      this.points.award(200, 'CARPENTER');
+    } else if (drop.kind === 'max_health') {
+      this.host.healPlayer(200);
+    }
   }
 
   private clearAllies(): void {
@@ -452,6 +533,48 @@ export class WavesMode {
         return true;
       },
     });
+
+    // 4. Buyable Perk Kiosks (Speed Goop, Jugger-Goop, Power Fists)
+    for (const perk of WAVES_PERK_STATIONS) {
+      this.interactables.register({
+        id: 'int_perk_' + perk.id,
+        kind: 'perk',
+        x: perk.x,
+        z: perk.z,
+        radius: 2.9,
+        holdDuration: 0.35,
+        isAvailable: () => {
+          if (this.ownedPerks.has(perk.id)) return false;
+          return getUnlockedWavesRooms(this.openDoors).has(perk.roomId);
+        },
+        getPrompt: () => {
+          const ok = this.points.canAfford(perk.cost);
+          return {
+            title: `${WavesMode.interactKey()} ${perk.name} · ${perk.cost}`,
+            subtitle: ok ? perk.shortDesc : `need ${perk.cost - this.points.points} more`,
+            cost: perk.cost,
+            affordable: ok,
+            accentColor: perk.accentCss,
+          };
+        },
+        onComplete: () => {
+          if (this.ownedPerks.has(perk.id)) return false;
+          if (!this.points.spend(perk.cost, perk.name)) {
+            this.audio.playErrorBuzz();
+            return false;
+          }
+          this.ownedPerks.add(perk.id);
+          this.audio.playPerkBuy();
+          this.effects.spawnImpactRing(perk.x, 0.2, perk.z, perk.colorHex, 0.4, 3.2, 0.5);
+          this.effects.spawnSparks(perk.x, 1.3, perk.z, perk.colorHex, 20, 3, 9, 1.0);
+          if (perk.id === 'jugger') {
+            this.host.healPlayer(200);
+          }
+          this.host.showCallout(`${perk.name}!`, perk.accentCss, true);
+          return true;
+        },
+      });
+    }
   }
 
   private beginRound(roundNum: number): void {
@@ -518,6 +641,7 @@ export class WavesMode {
     handle.ai.x = chosen.spawnX;
     handle.ai.z = chosen.spawnZ;
     handle.ai.rotation = Math.atan2(chosen.inX, chosen.inZ);
+    handle.ai.finishSpawnAnim();
 
     this.enemyMeta.set(handle.id, {
       enemyId: handle.id,
@@ -526,6 +650,8 @@ export class WavesMode {
       barricadeId: chosen.id,
       climbProgress: 0,
       tearCooldown: 0.45,
+      tearSwingTimer: 0,
+      vaultY: 0.42,
       speedMult: this.getSpeedMultiplierForRound(),
     });
     this.remainingToSpawn--;
@@ -558,6 +684,8 @@ export class WavesMode {
         this.barricades,
         this.openDoors,
         this.mysteryBox.getState(),
+        this.ownedPerks,
+        this.powerups,
       );
       return;
     }
@@ -656,6 +784,27 @@ export class WavesMode {
       }
     }
 
+    // 5b. Power-up timers & floor drop pickups
+    if (this.doublePointsTimer > 0) {
+      this.doublePointsTimer = Math.max(0, this.doublePointsTimer - dt);
+      if (this.doublePointsTimer <= 0) this.points.setMultiplier(1);
+    }
+    if (this.instaKoTimer > 0) {
+      this.instaKoTimer = Math.max(0, this.instaKoTimer - dt);
+    }
+    for (let i = this.powerups.length - 1; i >= 0; i--) {
+      const drop = this.powerups[i];
+      drop.age += dt;
+      if (drop.age >= drop.lifetime) {
+        this.powerups.splice(i, 1);
+        continue;
+      }
+      if (Math.hypot(drop.x - playerPos.x, drop.z - playerPos.z) < 1.65) {
+        this.powerups.splice(i, 1);
+        this.collectPowerup(drop);
+      }
+    }
+
     // 6. Visuals & HUD
     this.visuals.update(
       dt,
@@ -665,9 +814,12 @@ export class WavesMode {
       this.barricades,
       this.openDoors,
       this.mysteryBox.getState(),
+      this.ownedPerks,
+      this.powerups,
     );
 
     const curRoom = getWavesRoomContaining(playerPos.x, playerPos.z);
+    const enemiesRemaining = this.remainingToSpawn + livingEnemies.length;
     this.hud.update(
       dt,
       this.round,
@@ -676,6 +828,10 @@ export class WavesMode {
       activeInteract,
       this.mysteryBox.getState(),
       this.allies,
+      enemiesRemaining,
+      this.ownedPerks,
+      this.doublePointsTimer,
+      this.instaKoTimer,
     );
   }
 
@@ -692,15 +848,16 @@ export class WavesMode {
       }
 
       const def = bar.def;
-      const standX = def.x - def.inX * 0.95;
-      const standZ = def.z - def.inZ * 0.95;
+      const standX = def.x - def.inX * 0.85;
+      const standZ = def.z - def.inZ * 0.85;
 
       if (meta.state === 'approaching_barricade') {
+        meta.vaultY = 0.42;
         const dx = standX - handle.ai.x;
         const dz = standZ - handle.ai.z;
         const dist = Math.hypot(dx, dz);
         handle.ai.rotation = Math.atan2(def.inX, def.inZ);
-        if (dist > 0.2) {
+        if (dist > 0.18) {
           const spd = handle.ai.spec.moveSpeed * 0.72 * meta.speedMult;
           const step = Math.min(dist, spd * dt);
           handle.ai.x += (dx / dist) * step;
@@ -712,15 +869,19 @@ export class WavesMode {
           handle.ai.vx = 0;
           handle.ai.vz = 0;
           meta.state = bar.boards > 0 ? 'tearing_barricade' : 'climbing';
-          meta.tearCooldown = 0.4;
+          meta.tearCooldown = 0.42;
+          meta.tearSwingTimer = 0;
         }
       } else if (meta.state === 'tearing_barricade') {
-        handle.ai.x = standX;
-        handle.ai.z = standZ;
+        meta.vaultY = 0.42;
+        if (meta.tearSwingTimer > 0) meta.tearSwingTimer = Math.max(0, meta.tearSwingTimer - dt);
+        const lunge = meta.tearSwingTimer > 0 ? Math.sin((meta.tearSwingTimer / 0.24) * Math.PI) * 0.28 : 0;
+        handle.ai.x = standX + def.inX * lunge;
+        handle.ai.z = standZ + def.inZ * lunge;
         handle.ai.vx = 0;
         handle.ai.vz = 0;
         handle.ai.rotation = Math.atan2(def.inX, def.inZ);
-        handle.ai.state = 'attack_windup';
+        handle.ai.state = meta.tearSwingTimer > 0 ? 'attack_active' : 'attack_windup';
 
         if (bar.boards <= 0) {
           meta.state = 'climbing';
@@ -731,9 +892,10 @@ export class WavesMode {
         meta.tearCooldown -= dt;
         if (meta.tearCooldown <= 0) {
           meta.tearCooldown = tearInterval;
+          meta.tearSwingTimer = 0.24;
           if (this.barricades.tearBoard(bar.def.id)) {
             this.audio.playBoardTear();
-            this.effects.spawnSparks(def.x, 1.35, def.z, 0xf59e0b, 10, 3, 7, 0.75);
+            this.effects.spawnSparks(def.x, 1.45, def.z, 0xf59e0b, 14, 3, 8, 0.85);
           }
           if (bar.boards <= 0) {
             meta.state = 'climbing';
@@ -741,7 +903,9 @@ export class WavesMode {
           }
         }
       } else if (meta.state === 'climbing') {
-        meta.climbProgress = Math.min(1, meta.climbProgress + dt / 0.65);
+        meta.climbProgress = Math.min(1, meta.climbProgress + dt / 0.62);
+        // Smooth parabolic vault OVER the window sill!
+        meta.vaultY = (1 - meta.climbProgress) * 0.42 + Math.sin(meta.climbProgress * Math.PI) * 0.78;
         handle.ai.x = THREE.MathUtils.lerp(standX, def.entryX, meta.climbProgress);
         handle.ai.z = THREE.MathUtils.lerp(standZ, def.entryZ, meta.climbProgress);
         handle.ai.rotation = Math.atan2(def.inX, def.inZ);
@@ -749,10 +913,12 @@ export class WavesMode {
         handle.ai.vz = def.inZ * 3.0;
         handle.ai.state = 'move';
         if (meta.climbProgress >= 1) {
+          meta.vaultY = 0;
           meta.state = 'combat';
           handle.ai.state = 'idle';
           handle.ai.vx = 0;
           handle.ai.vz = 0;
+          this.effects.spawnImpactRing(def.entryX, 0.12, def.entryZ, 0x38bdf8, 0.25, 1.25, 0.25);
           if (bar.tearingEnemyId === handle.id) {
             bar.tearingEnemyId = null;
           }

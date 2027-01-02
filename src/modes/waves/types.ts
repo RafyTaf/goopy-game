@@ -121,6 +121,36 @@ export interface PointsPopup {
   readonly createdAt: number;
 }
 
+export type PerkId = 'jugger' | 'power_fists' | 'speed_goop';
+
+export interface PerkStationDef {
+  readonly id: PerkId;
+  readonly roomId: WavesRoomId;
+  readonly name: string;
+  readonly shortDesc: string;
+  readonly cost: number;
+  readonly x: number;
+  readonly z: number;
+  readonly rotY: number;
+  readonly colorHex: number;
+  readonly accentCss: string;
+  readonly icon: string;
+}
+
+export type PowerupKind = 'double_points' | 'insta_ko' | 'carpenter' | 'max_health';
+
+export interface PowerupDrop {
+  readonly id: number;
+  readonly kind: PowerupKind;
+  readonly x: number;
+  readonly z: number;
+  readonly colorHex: number;
+  readonly accentCss: string;
+  readonly label: string;
+  age: number;
+  readonly lifetime: number;
+}
+
 export interface WavesEnemyMeta {
   readonly enemyId: number;
   readonly archetype: EnemyTypeId;
@@ -128,6 +158,8 @@ export interface WavesEnemyMeta {
   barricadeId: string;
   climbProgress: number;
   tearCooldown: number;
+  tearSwingTimer: number;
+  vaultY: number;
   speedMult: number;
 }
 

@@ -7,10 +7,12 @@ import {
   WAVES_MYSTERY_BOX_SPOTS,
   WAVES_ORIGIN_X,
   WAVES_ORIGIN_Z,
+  WAVES_PERK_STATIONS,
   WAVES_ROOMS,
 } from './WavesMap';
 import { MAX_BARRICADE_BOARDS, type BarricadeSystem } from './BarricadeSystem';
 import type { MysteryBoxState } from './MysteryBoxSystem';
+import type { PerkId, PowerupDrop } from './types';
 
 interface WallCutawayEntry {
   mesh: THREE.Object3D;
@@ -18,11 +20,41 @@ interface WallCutawayEntry {
   baseY: number;
 }
 
+interface BoardAnimState {
+  mesh: THREE.Mesh;
+  baseY: number;
+  baseZ: number;
+  baseRotZ: number;
+  mode: 'intact' | 'flying' | 'missing' | 'rebuilding';
+  timer: number;
+  velX: number;
+  velY: number;
+  velZ: number;
+  spinX: number;
+  spinZ: number;
+}
+
 interface BarricadeVisual {
   id: string;
   group: THREE.Group;
-  boards: THREE.Mesh[];
+  boards: BoardAnimState[];
   frameGlowMat: THREE.MeshStandardMaterial;
+  lastEventSeq: number;
+}
+
+interface PerkStationVisual {
+  id: PerkId;
+  group: THREE.Group;
+  emblem: THREE.Mesh;
+  glowMat: THREE.MeshStandardMaterial;
+  signMesh: THREE.Mesh;
+}
+
+interface PowerupDropVisual {
+  id: number;
+  group: THREE.Group;
+  orb: THREE.Mesh;
+  ring: THREE.Mesh;
 }
 
 interface DoorVisual {
@@ -67,6 +99,8 @@ export class WavesVisuals {
   private cutawayWalls: WallCutawayEntry[] = [];
   private barricadeVisuals = new Map<string, BarricadeVisual>();
   private doorVisuals = new Map<string, DoorVisual>();
+  private perkVisuals = new Map<PerkId, PerkStationVisual>();
+  private powerupVisuals = new Map<number, PowerupDropVisual>();
 
   // Mystery Box visuals
   private boxGroup = new THREE.Group();
@@ -102,6 +136,7 @@ export class WavesVisuals {
     this.buildDoors();
     this.buildHoloCore();
     this.buildRoomDetails();
+    this.buildPerkStations();
 
     // Build Mystery Box
     this.boxBeamMat = new THREE.MeshBasicMaterial({
@@ -331,42 +366,126 @@ export class WavesVisuals {
 
   private buildBarricades(): void {
     const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x1e1b2e,
-      roughness: 0.4,
-      metalness: 0.65,
+      color: 0x1a162b,
+      roughness: 0.38,
+      metalness: 0.72,
     });
-    const ventVoidMat = new THREE.MeshBasicMaterial({ color: 0x160a2c, side: THREE.BackSide });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x3b335c,
+      roughness: 0.45,
+      metalness: 0.55,
+    });
+    const catwalkFloorMat = new THREE.MeshStandardMaterial({
+      color: 0x2c2448,
+      emissive: 0x1c1438,
+      emissiveIntensity: 0.55,
+      roughness: 0.5,
+      metalness: 0.45,
+    });
+    const bayWallMat = new THREE.MeshStandardMaterial({
+      color: 0x221a3d,
+      emissive: 0x150e2e,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const backBackdropMat = new THREE.MeshBasicMaterial({
+      color: 0x4c1d95,
+    });
+    const overheadLightMat = new THREE.MeshBasicMaterial({
+      color: 0xc4b5fd,
+    });
+    const glassMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.30,
+      side: THREE.DoubleSide,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.3,
+    });
     const plankMat = new THREE.MeshStandardMaterial({
       color: 0xd97706,
-      emissive: 0x78350f,
+      emissive: 0x7c2d12,
       emissiveIntensity: 0.25,
-      roughness: 0.55,
-      metalness: 0.2,
+      roughness: 0.52,
+      metalness: 0.22,
     });
     const plankBorderMat = new THREE.MeshBasicMaterial({ color: 0x11151c });
 
     for (const def of WAVES_BARRICADES) {
       const g = new THREE.Group();
       g.position.set(def.x, 0, def.z);
-      // Orient local +Z pointing into the room
+      // Orient local +Z pointing INTO the playable room, -Z pointing OUTSIDE
       g.rotation.y = Math.atan2(def.inX, def.inZ);
 
-      // Dark outer breach chamber behind the window so enemies emerge from a shadowy space vent
-      const chamber = new THREE.Mesh(new THREE.BoxGeometry(3.1, 3.2, 3.2), ventVoidMat);
-      chamber.position.set(0, 1.6, -1.7);
-      g.add(chamber);
+      // --- Lit exterior breach catwalk/bay so enemies outside are clearly visible! ---
+      // Exterior metal grating floor extending 3.4m outside
+      const extFloor = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 3.5), catwalkFloorMat);
+      extFloor.position.set(0, 0.36, -1.85);
+      g.add(extFloor);
 
-      // Left / Right / Top / Sill heavy frame pillars
-      const pillarGeo = new THREE.BoxGeometry(0.32, 3.6, 0.66);
+      // Glowing floor guide strips on exterior catwalk so silhouettes pop
+      const floorStripL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 3.2), overheadLightMat);
+      floorStripL.position.set(-1.32, 0.44, -1.8);
+      const floorStripR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 3.2), overheadLightMat);
+      floorStripR.position.set(1.32, 0.44, -1.8);
+      g.add(floorStripL, floorStripR);
+
+      // Side bulkhead walls of the exterior alcove (low-enough / clean framing)
+      const sideW = new THREE.BoxGeometry(0.22, 3.3, 3.5);
+      const bayL = new THREE.Mesh(sideW, bayWallMat);
+      bayL.position.set(-1.68, 1.65, -1.85);
+      const bayR = new THREE.Mesh(sideW, bayWallMat);
+      bayR.position.set(1.68, 1.65, -1.85);
+      g.add(bayL, bayR);
+
+      // Glowing space viewport back wall (backlights enemies approaching from outside!)
+      const backWall = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.3), backBackdropMat);
+      backWall.position.set(0, 1.65, -3.55);
+      g.add(backWall);
+
+      // Bright overhead breach light strip inside the exterior alcove
+      const lightPanel = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.10, 2.2), overheadLightMat);
+      lightPanel.position.set(0, 3.18, -1.55);
+      g.add(lightPanel);
+
+      // --- Sleek architectural window frame (3.1m wide x 2.55m tall opening) ---
+      const pillarGeo = new THREE.BoxGeometry(0.30, 3.7, 0.72);
       const pL = new THREE.Mesh(pillarGeo, frameMat);
-      pL.position.set(-1.35, 1.8, 0);
+      pL.position.set(-1.58, 1.85, 0);
       const pR = new THREE.Mesh(pillarGeo, frameMat);
-      pR.position.set(1.35, 1.8, 0);
-      const header = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.9, 0.66), frameMat);
-      header.position.set(0, 3.15, 0);
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.65, 0.72), frameMat);
-      sill.position.set(0, 0.32, 0);
-      g.add(pL, pR, header, sill);
+      pR.position.set(1.58, 1.85, 0);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(3.46, 0.62, 0.74), frameMat);
+      header.position.set(0, 3.40, 0);
+      // Low window sill (0.62m) so enemy torso & head stand clearly visible above it
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(3.16, 0.62, 0.78), frameMat);
+      sill.position.set(0, 0.31, 0);
+      const sillTrim = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.10, 0.82), hazardMat);
+      sillTrim.position.set(0, 0.63, 0);
+      // Vertical window mullions inside the opening edges
+      const mullionL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.48, 0.24), trimMat);
+      mullionL.position.set(-1.36, 1.88, -0.05);
+      const mullionR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.48, 0.24), trimMat);
+      mullionR.position.set(1.36, 1.88, -0.05);
+      g.add(pL, pR, header, sill, sillTrim, mullionL, mullionR);
+
+      // Translucent shattered glass shards in the upper corners
+      const shardGeo = new THREE.BufferGeometry();
+      shardGeo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([0, 0, 0, 0.68, 0, 0, 0, -0.58, 0], 3),
+      );
+      const shardL = new THREE.Mesh(shardGeo, glassMat);
+      shardL.position.set(-1.42, 3.08, -0.06);
+      const shardR = new THREE.Mesh(shardGeo, glassMat);
+      shardR.position.set(1.42, 3.08, -0.06);
+      shardR.scale.x = -1;
+      g.add(shardL, shardR);
 
       // Glowing breach status strip above the window
       const glowMat = new THREE.MeshStandardMaterial({
@@ -375,30 +494,99 @@ export class WavesVisuals {
         emissiveIntensity: 1.85,
         toneMapped: false,
       });
-      const glowBar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.74), glowMat);
-      glowBar.position.set(0, 2.75, 0.04);
+      const glowBar = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.14, 0.78), glowMat);
+      glowBar.position.set(0, 3.08, 0.04);
       g.add(glowBar);
 
-      // 6 removable barricade planks across the window opening
-      const boards: THREE.Mesh[] = [];
+      // 5 well-spaced reinforced barricade planks (wide sightline gaps so you see enemies outside!)
+      const boards: BoardAnimState[] = [];
       for (let i = 0; i < MAX_BARRICADE_BOARDS; i++) {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.22, 0.12), plankMat);
-        const y = 0.82 + i * 0.31;
-        const tilt = ((i % 2 === 0 ? 1 : -1) * 0.045);
-        plank.position.set(0, y, 0.16 + (i % 2) * 0.06);
-        plank.rotation.z = tilt;
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.17, 0.11), plankMat);
+        const baseY = 0.88 + i * 0.36;
+        const baseZ = 0.22 + (i % 2) * 0.05;
+        const baseRotZ = (i % 2 === 0 ? 1 : -1) * 0.032;
+        plank.position.set(0, baseY, baseZ);
+        plank.rotation.z = baseRotZ;
 
-        // Crisp dark outline trim on plank
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.26, 0.08), plankBorderMat);
-        edge.position.z = -0.02;
+        // Crisp dark outline trim + end bolt plates
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.21, 0.07), plankBorderMat);
+        edge.position.z = -0.025;
         plank.add(edge);
 
         g.add(plank);
-        boards.push(plank);
+        boards.push({
+          mesh: plank,
+          baseY,
+          baseZ,
+          baseRotZ,
+          mode: 'intact',
+          timer: 0,
+          velX: 0,
+          velY: 0,
+          velZ: 0,
+          spinX: 0,
+          spinZ: 0,
+        });
       }
 
       this.root.add(g);
-      this.barricadeVisuals.set(def.id, { id: def.id, group: g, boards, frameGlowMat: glowMat });
+      this.barricadeVisuals.set(def.id, {
+        id: def.id,
+        group: g,
+        boards,
+        frameGlowMat: glowMat,
+        lastEventSeq: 0,
+      });
+    }
+  }
+
+  private buildPerkStations(): void {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1533,
+      roughness: 0.35,
+      metalness: 0.65,
+    });
+    for (const def of WAVES_PERK_STATIONS) {
+      const g = new THREE.Group();
+      g.position.set(def.x, 0, def.z);
+      g.rotation.y = def.rotY;
+
+      // Pedestal + kiosk cabinet
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.24, 1.15), bodyMat);
+      base.position.y = 0.12;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.35, 0.88), bodyMat);
+      body.position.y = 1.38;
+      g.add(base, body);
+
+      // Glowing side neon tubes
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: def.colorHex,
+        emissive: def.colorHex,
+        emissiveIntensity: 1.3,
+        roughness: 0.2,
+      });
+      const tubeL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8), glowMat);
+      tubeL.position.set(-0.68, 1.4, 0.34);
+      const tubeR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 8), glowMat);
+      tubeR.position.set(0.68, 1.4, 0.34);
+      g.add(tubeL, tubeR);
+
+      // Floating rotating emblem above the kiosk
+      const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), glowMat);
+      emblem.position.set(0, 2.95, 0);
+      g.add(emblem);
+
+      // Crisp readable price sign
+      const tex = makeCanvasLabel(def.name, def.cost + ' PTS', def.accentCss);
+      const signMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.16, 0.52),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
+      );
+      signMesh.position.set(0, 1.85, 0.46);
+      g.add(signMesh);
+
+      this.root.add(g);
+      this.perkVisuals.set(def.id, { id: def.id, group: g, emblem, glowMat, signMesh });
     }
   }
 
@@ -804,6 +992,8 @@ export class WavesVisuals {
     barricades: BarricadeSystem,
     openDoors: ReadonlySet<string>,
     boxState: MysteryBoxState,
+    ownedPerks?: ReadonlySet<PerkId>,
+    powerups?: readonly PowerupDrop[],
   ): void {
     // 1. Follow player light smoothly
     this.roomLight.position.x += (playerPos.x - this.roomLight.position.x) * Math.min(1, dt * 4);
@@ -817,13 +1007,77 @@ export class WavesVisuals {
       cw.mesh.visible = cw.mesh.position.y > cw.baseY - 3.6;
     }
 
-    // 3. Update barricade planks & glow status
+    // 3. Update barricade planks (with fly-off tear & slap-in rebuild animations!) & glow status
     for (const [id, vis] of this.barricadeVisuals) {
       const rt = barricades.get(id);
       if (!rt) continue;
-      for (let i = 0; i < vis.boards.length; i++) {
-        vis.boards[i].visible = i < rt.boards;
+
+      if (rt.lastEvent && rt.lastEvent.seq !== vis.lastEventSeq) {
+        vis.lastEventSeq = rt.lastEvent.seq;
+        const bAnim = vis.boards[rt.lastEvent.boardIndex];
+        if (bAnim) {
+          if (rt.lastEvent.type === 'tear') {
+            bAnim.mode = 'flying';
+            bAnim.timer = 0.48;
+            bAnim.velX = (Math.random() - 0.5) * 2.4;
+            bAnim.velY = 2.4 + Math.random() * 1.1;
+            bAnim.velZ = -3.2 - Math.random() * 1.4; // ripped outward by the alien!
+            bAnim.spinX = (Math.random() - 0.5) * 8;
+            bAnim.spinZ = (Math.random() > 0.5 ? 1 : -1) * (4.5 + Math.random() * 3.5);
+          } else {
+            bAnim.mode = 'rebuilding';
+            bAnim.timer = 0.22;
+            bAnim.mesh.visible = true;
+            bAnim.mesh.position.set(0, bAnim.baseY, bAnim.baseZ + 0.35);
+            bAnim.mesh.rotation.set(0, 0, bAnim.baseRotZ);
+            bAnim.mesh.scale.set(1.14, 1.14, 1.14);
+          }
+        }
       }
+
+      for (let i = 0; i < vis.boards.length; i++) {
+        const b = vis.boards[i];
+        const shouldBeIntact = i < rt.boards;
+        if (b.mode === 'flying') {
+          b.timer -= dt;
+          if (b.timer <= 0) {
+            b.mode = shouldBeIntact ? 'intact' : 'missing';
+          } else {
+            b.mesh.visible = true;
+            b.velY -= 12.5 * dt;
+            b.mesh.position.x += b.velX * dt;
+            b.mesh.position.y += b.velY * dt;
+            b.mesh.position.z += b.velZ * dt;
+            b.mesh.rotation.x += b.spinX * dt;
+            b.mesh.rotation.z += b.spinZ * dt;
+            const s = Math.max(0.05, b.timer / 0.48);
+            b.mesh.scale.setScalar(s);
+            continue;
+          }
+        } else if (b.mode === 'rebuilding') {
+          b.timer -= dt;
+          if (b.timer <= 0) {
+            b.mode = shouldBeIntact ? 'intact' : 'missing';
+          } else {
+            const p = 1 - b.timer / 0.22;
+            b.mesh.visible = true;
+            b.mesh.position.set(0, b.baseY, b.baseZ + (1 - p) * 0.35);
+            b.mesh.rotation.set(0, 0, b.baseRotZ);
+            const sc = 1 + (1 - p) * 0.14;
+            b.mesh.scale.set(sc, sc, sc);
+            continue;
+          }
+        }
+
+        b.mode = shouldBeIntact ? 'intact' : 'missing';
+        b.mesh.visible = shouldBeIntact;
+        if (shouldBeIntact) {
+          b.mesh.position.set(0, b.baseY, b.baseZ);
+          b.mesh.rotation.set(0, 0, b.baseRotZ);
+          b.mesh.scale.set(1, 1, 1);
+        }
+      }
+
       const isBroken = rt.boards === 0;
       const isDamaged = rt.boards < MAX_BARRICADE_BOARDS;
       const col = isBroken ? 0xef4444 : isDamaged ? 0xf59e0b : 0x38bdf8;
@@ -872,6 +1126,61 @@ export class WavesVisuals {
       this.boxHoloOrb.rotation.y += dt * (boxState.phase === 'rolling' ? 9 : 2.5);
       this.boxHoloMat.color.setHex(boxState.displayedAlly.tintColor);
       this.boxHoloMat.emissive.setHex(boxState.displayedAlly.tintColor);
+    }
+
+    // 7. Animate Perk Kiosks
+    for (const [id, pv] of this.perkVisuals) {
+      const owned = ownedPerks?.has(id) ?? false;
+      pv.emblem.rotation.y += dt * (owned ? 0.6 : 2.2);
+      pv.emblem.position.y = 2.95 + Math.sin(gameTime * 3.5) * 0.12;
+      pv.glowMat.emissiveIntensity = owned ? 0.25 : 1.15 + Math.sin(gameTime * 4) * 0.35;
+      pv.signMesh.visible = !owned;
+    }
+
+    // 8. Sync 3D Power-Up Drop orbs
+    const activeIds = new Set<number>();
+    if (powerups) {
+      for (const drop of powerups) {
+        activeIds.add(drop.id);
+        let pv = this.powerupVisuals.get(drop.id);
+        if (!pv) {
+          const g = new THREE.Group();
+          const orbMat = new THREE.MeshStandardMaterial({
+            color: drop.colorHex,
+            emissive: drop.colorHex,
+            emissiveIntensity: 1.6,
+            roughness: 0.15,
+            metalness: 0.2,
+          });
+          const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), orbMat);
+          orb.position.y = 0.95;
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: drop.colorHex,
+            transparent: true,
+            opacity: 0.65,
+            side: THREE.DoubleSide,
+          });
+          const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.82, 24), ringMat);
+          ring.rotation.x = -Math.PI * 0.5;
+          ring.position.y = 0.06;
+          g.add(orb, ring);
+          this.root.add(g);
+          pv = { id: drop.id, group: g, orb, ring };
+          this.powerupVisuals.set(drop.id, pv);
+        }
+        pv.group.position.set(drop.x, 0, drop.z);
+        pv.orb.rotation.y += dt * 3.2;
+        pv.orb.position.y = 0.95 + Math.sin(gameTime * 5 + drop.id) * 0.16;
+        pv.ring.rotation.z -= dt * 2.0;
+        const timeLeft = drop.lifetime - drop.age;
+        pv.group.visible = timeLeft > 5 ? true : Math.floor(gameTime * 8) % 2 === 0;
+      }
+    }
+    for (const [id, pv] of this.powerupVisuals) {
+      if (!activeIds.has(id)) {
+        this.root.remove(pv.group);
+        this.powerupVisuals.delete(id);
+      }
     }
   }
 }

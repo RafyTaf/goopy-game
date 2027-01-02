@@ -1,6 +1,7 @@
 import type {
   BarricadeDef,
   MysteryBoxSpotDef,
+  PerkStationDef,
   RectBounds,
   WavesCorridorDef,
   WavesDoorDef,
@@ -275,6 +276,49 @@ export const WAVES_BARRICADES: readonly BarricadeDef[] = [
     spawnZ: wz(-48.1),
     entryX: wx(29.7),
     entryZ: wz(-48.1),
+  },
+];
+
+
+export const WAVES_PERK_STATIONS: readonly PerkStationDef[] = [
+  {
+    id: 'speed_goop',
+    roomId: 'start',
+    name: 'SPEED GOOP',
+    shortDesc: '+22% Speed & Fast Repair',
+    cost: 1250,
+    x: wx(8.9),
+    z: wz(-7.2),
+    rotY: -Math.PI * 0.25,
+    colorHex: 0x38bdf8,
+    accentCss: '#38bdf8',
+    icon: '⚡',
+  },
+  {
+    id: 'jugger',
+    roomId: 'medbay',
+    name: 'JUGGER-GOOP',
+    shortDesc: 'Max HP 160 + Full Heal',
+    cost: 1500,
+    x: wx(7.8),
+    z: wz(-15.8),
+    rotY: -Math.PI * 0.5,
+    colorHex: 0xf43f5e,
+    accentCss: '#fb7185',
+    icon: '❤️',
+  },
+  {
+    id: 'power_fists',
+    roomId: 'reactor',
+    name: 'POWER FISTS',
+    shortDesc: '+45% Punch & Counter DMG',
+    cost: 1750,
+    x: wx(28.5),
+    z: wz(-6.8),
+    rotY: -Math.PI * 0.35,
+    colorHex: 0xfbbf24,
+    accentCss: '#fde047',
+    icon: '🥊',
   },
 ];
 

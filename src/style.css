@@ -1092,3 +1092,54 @@ body.touch-device #waves-interact-title {
 button, .touch-btn, .touch-btn-label, .touch-btn-sub, .bar-label, #controls-hint, #waves-hud {
   font-family: var(--font-ui);
 }
+
+/* Waves Revamp: enemies remaining + perks & power-up status strip */
+.waves-round-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.waves-enemies-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde047;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(253, 224, 71, 0.14);
+  border: 1px solid rgba(253, 224, 71, 0.45);
+}
+#waves-status-strip {
+  position: fixed;
+  top: max(76px, calc(env(safe-area-inset-top) + 68px));
+  left: max(18px, env(safe-area-inset-left));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: min(360px, 60vw);
+  pointer-events: none;
+  z-index: 12;
+}
+body.touch-device #waves-status-strip {
+  top: max(168px, calc(env(safe-area-inset-top) + 158px));
+  left: max(14px, env(safe-area-inset-left));
+}
+.waves-perk-pill,
+.waves-powerup-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(14, 10, 30, 0.86);
+  border: 1.5px solid #38bdf8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.waves-powerup-pill {
+  animation: wavesPowerPulse 0.8s ease-in-out infinite alternate;
+}
+@keyframes wavesPowerPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
