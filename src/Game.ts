@@ -492,10 +492,7 @@ export class Game {
     this.pendingBufferedInput = null;
     this.effects.setCinematicMode(false);
     const keepHidden = this.captiveNpc.isPanActive() || this.dialogueUI.isActive();
-    this.hudEl.classList.toggle('hud-cutscene-hidden', keepHidden);
-    this.controlsHintEl.classList.toggle('hud-cutscene-hidden', keepHidden);
-    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', keepHidden);
-    document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', keepHidden);
+    this.setCutsceneHudHidden(keepHidden);
     this.playerRig.setCinematicClip(null);
     this.ringOut.clearPrefix('enemy:');
   }
@@ -662,6 +659,18 @@ export class Game {
     this.effects.updateGpuParticles(rawDt, this.gameTime, this.player.x, this.player.z);
     this.post.setCinematicState(cinActive, focusDist);
     this.post.render(rawDt);
+  }
+
+  private setCutsceneHudHidden(hidden: boolean): void {
+    this.hudEl.classList.toggle('hud-cutscene-hidden', hidden);
+    this.controlsHintEl.classList.toggle('hud-cutscene-hidden', hidden);
+    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', hidden);
+    this.missionIntroEl?.classList.toggle('hud-cutscene-hidden', hidden);
+    this.objectivePromptEl?.classList.toggle('hud-cutscene-hidden', hidden);
+    this.calloutEl.classList.toggle('hud-cutscene-hidden', hidden);
+    this.counterPrompt.classList.toggle('hud-cutscene-hidden', hidden);
+    document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', hidden);
+    document.getElementById('waves-box-banner')?.classList.toggle('hud-cutscene-hidden', hidden);
   }
 
   private onResize(): void {
@@ -1010,9 +1019,7 @@ export class Game {
       this.audio.playGoopyEmote('goopy_vocal_gasp');
       if (this.captiveNpc.isPanActive()) {
         this.calloutEl.classList.remove('show', 'big');
-        this.hudEl.classList.add('hud-cutscene-hidden');
-        this.controlsHintEl.classList.add('hud-cutscene-hidden');
-        this.touchControlsEl.classList.add('hud-cutscene-hidden');
+        this.setCutsceneHudHidden(true);
       }
     }
   }
@@ -1165,10 +1172,7 @@ export class Game {
     const cinActive = this.cinematicCounter.isActive();
     const cutsceneHideHud = panActive || dlgActive || cinActive;
     this.dialogueUI.setPanOverlayVisible(panActive);
-    this.hudEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
-    this.controlsHintEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
-    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
-    document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', cutsceneHideHud);
+    this.setCutsceneHudHidden(cutsceneHideHud);
     const isTouch = document.body.classList.contains('touch-device');
     const pipInRange = !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z);
     const nearContainer =
@@ -2353,10 +2357,7 @@ export class Game {
     slot.ai.isCounterVulnerable = false;
     this.effects.setCinematicMode(true);
     this.cinematicAudioLog = [];
-    this.hudEl.classList.add('hud-cutscene-hidden');
-    this.controlsHintEl.classList.add('hud-cutscene-hidden');
-    this.touchControlsEl.classList.add('hud-cutscene-hidden');
-    document.getElementById('waves-hud')?.classList.add('hud-cutscene-hidden');
+    this.setCutsceneHudHidden(true);
     this.playerRig.setCinematicClip(act.spec.goopyClip, act.spec.duration);
     slot.rig.setCinematicClip(act.spec.enemyClip, act.spec.duration);
     this.slowMoTimer = 0;

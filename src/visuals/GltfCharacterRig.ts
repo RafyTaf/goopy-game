@@ -44,6 +44,22 @@ export class GltfCharacterVisual implements CharacterVisual {
   private actions = new Map<string, THREE.AnimationAction>();
   private currentClip = '';
   private currentAction: THREE.AnimationAction | null = null;
+  // Stage 4: Procedural secondary motion (damped springs layered cleanly over Blender clips)
+  private secSquash = 0;
+  private secSquashVel = 0;
+  private secFlinch = 0;
+  private secFlinchVel = 0;
+  private secLeanX = 0;
+  private secLeanZ = 0;
+  private prevVx = 0;
+  private prevVz = 0;
+  private hatLagX = 0;
+  private hatLagZ = 0;
+  private hatLagVelX = 0;
+  private hatLagVelZ = 0;
+  private hatFollowNodes: Array<{ obj: THREE.Object3D; baseRotX: number; baseRotZ: number }> = [];
+  private secQ = new THREE.Quaternion();
+  private secAxisX = new THREE.Vector3(1, 0, 0);
 
   private bodyMaterials: THREE.MeshStandardMaterial[] = [];
   private leftSocket: THREE.Object3D | null = null;
@@ -870,20 +886,20 @@ export class GltfCharacterVisual implements CharacterVisual {
           return;
         }
       }
-      if (speed > 4.6) {
-        const runRate = THREE.MathUtils.clamp(speed / 7.4, 0.72, 1.35);
-        this.playClip('Run', { loop: true, fade: 0.11, timeScale: runRate });
+      if (speed > 4.4) {
+        const runRate = THREE.MathUtils.clamp(speed / 6.8, 0.72, 1.42);
+        this.playClip('Run', { loop: true, fade: 0.14, timeScale: runRate });
       } else {
-        const walkRate = THREE.MathUtils.clamp(speed / 4.2, 0.55, 1.30);
-        this.playClip('Walk', { loop: true, fade: 0.12, timeScale: walkRate });
+        const walkRate = THREE.MathUtils.clamp(speed / 3.8, 0.55, 1.35);
+        this.playClip('Walk', { loop: true, fade: 0.15, timeScale: walkRate });
       }
       return;
     }
 
     if (state.isExhausted) {
-      this.playClip('Exhausted', { loop: true, fade: 0.12 });
+      this.playClip('Exhausted', { loop: true, fade: 0.15 });
     } else {
-      this.playClip('Idle', { loop: true, fade: 0.12 });
+      this.playClip('Idle', { loop: true, fade: 0.15 });
     }
   }
 
@@ -1039,6 +1055,22 @@ export class GltfCharacterVisual implements CharacterVisual {
     } else {
       this.selectEnemyClip(state, dt);
     }
+    // Stage 4: Secondary motion impulses (disabled during cinematics & death)
+    if (!this.cinematicClip && state.state !== 'dead') {
+      if (state.state === 'attack_active' && this.prevState !== 'attack_active') {
+        const isBig = state.attackName === 'HAYMAKER' || state.attackName === 'COUNTER' || state.attackName === 'HOOK';
+        this.secSquashVel += isBig ? 2.1 : 1.35;
+      }
+      if (this.prevState === 'dodge' && state.state !== 'dodge') {
+        // Snappy cartoon landing squash coming out of dodge roll
+        this.secSquashVel -= 2.2;
+      }
+      if (state.state === 'hitstun' && this.prevState !== 'hitstun') {
+        this.secSquashVel -= 1.85;
+        this.secFlinchVel -= 5.2;
+      }
+    }
+
     this.prevState = state.state;
     this.prevAttackName = state.attackName;
     this.prevStateProgress = state.stateProgress;
@@ -1093,6 +1125,70 @@ export class GltfCharacterVisual implements CharacterVisual {
 
 
 
+    // Stage 4: Update damped 2nd-order secondary-motion springs (purely additive, zero effect during cinematics/death)
+    const clampedDt = Math.min(Math.max(dt, 0.0001), 0.04);
+    const activeSecondary = !this.cinematicClip && state.state !== 'dead';
+    if (activeSecondary) {
+      // Squash & stretch spring (stiffness 180, damping 15)
+      this.secSquashVel += (-180 * this.secSquash - 15 * this.secSquashVel) * clampedDt;
+      this.secSquash = THREE.MathUtils.clamp(this.secSquash + this.secSquashVel * clampedDt, -0.15, 0.15);
+
+      // Enemy flinch recoil spring on bodyBone
+      this.secFlinchVel += (-160 * this.secFlinch - 14 * this.secFlinchVel) * clampedDt;
+      this.secFlinch = THREE.MathUtils.clamp(this.secFlinch + this.secFlinchVel * clampedDt, -0.35, 0.25);
+      if (this.bodyBone && Math.abs(this.secFlinch) > 0.003) {
+        this.secQ.setFromAxisAngle(this.secAxisX, this.secFlinch);
+        this.bodyBone.quaternion.multiply(this.secQ);
+      }
+
+      // Subtle weighty acceleration lean & Goopy hat/knob overlap follow-through
+      const fwdX = Math.sin(state.rotation);
+      const fwdZ = Math.cos(state.rotation);
+      const rightX = Math.cos(state.rotation);
+      const rightZ = -Math.sin(state.rotation);
+      const localFwd = state.vx * fwdX + state.vz * fwdZ;
+      const localSide = state.vx * rightX + state.vz * rightZ;
+      const targetLeanX = state.state === 'move' ? THREE.MathUtils.clamp(localFwd * 0.011, -0.075, 0.085) : 0;
+      const targetLeanZ = state.state === 'move' ? THREE.MathUtils.clamp(-localSide * 0.012, -0.08, 0.08) : 0;
+      const leanBlend = 1 - Math.exp(-10 * clampedDt);
+      this.secLeanX += (targetLeanX - this.secLeanX) * leanBlend;
+      this.secLeanZ += (targetLeanZ - this.secLeanZ) * leanBlend;
+      if ((state.tumbleX ?? 0) === 0 && (state.tumbleZ ?? 0) === 0) {
+        this.modelGroup.rotation.x = this.secLeanX;
+        this.modelGroup.rotation.z = this.secLeanZ;
+      }
+
+      if (this.role === 'player' && this.hatFollowNodes.length > 0) {
+        const ax = (state.vx - this.prevVx) / clampedDt;
+        const az = (state.vz - this.prevVz) / clampedDt;
+        const localAccFwd = THREE.MathUtils.clamp(ax * fwdX + az * fwdZ, -22, 22);
+        const localAccSide = THREE.MathUtils.clamp(ax * rightX + az * rightZ, -22, 22);
+        this.hatLagVelX += (-140 * this.hatLagX - 11 * this.hatLagVelX - localAccFwd * 0.14) * clampedDt;
+        this.hatLagVelZ += (-140 * this.hatLagZ - 11 * this.hatLagVelZ + localAccSide * 0.14) * clampedDt;
+        this.hatLagX = THREE.MathUtils.clamp(this.hatLagX + this.hatLagVelX * clampedDt, -0.16, 0.16);
+        this.hatLagZ = THREE.MathUtils.clamp(this.hatLagZ + this.hatLagVelZ * clampedDt, -0.16, 0.16);
+        for (const hn of this.hatFollowNodes) {
+          hn.obj.rotation.x = hn.baseRotX + this.hatLagX;
+          hn.obj.rotation.z = hn.baseRotZ + this.hatLagZ;
+        }
+      }
+      this.prevVx = state.vx;
+      this.prevVz = state.vz;
+    } else {
+      this.secSquash = 0;
+      this.secSquashVel = 0;
+      this.secFlinch = 0;
+      this.secFlinchVel = 0;
+      this.secLeanX = 0;
+      this.secLeanZ = 0;
+      if (this.role === 'player' && this.hatFollowNodes.length > 0) {
+        for (const hn of this.hatFollowNodes) {
+          hn.obj.rotation.x = hn.baseRotX;
+          hn.obj.rotation.z = hn.baseRotZ;
+        }
+      }
+    }
+
     let sx = 1;
     let sy = 1;
     let sz = 1;
@@ -1107,6 +1203,15 @@ export class GltfCharacterVisual implements CharacterVisual {
       sx = 0.95;
       sy = 0.96;
       sz = 1.1;
+    }
+    if (activeSecondary) {
+      // Alive idle breathing + volume-preserving squash & stretch
+      const breath = state.state === 'idle' ? Math.sin(this.animTime * 2.8) * 0.018 : 0;
+      const totalY = Math.max(0.84, 1 + this.secSquash + breath);
+      const invXZ = 1 / Math.sqrt(totalY);
+      sx *= invXZ;
+      sy *= totalY;
+      sz *= invXZ;
     }
     this.modelGroup.scale.set(sx, sy, sz);
 
