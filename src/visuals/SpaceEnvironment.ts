@@ -28,7 +28,7 @@ export class SpaceEnvironment {
 
   constructor(scene: THREE.Scene) {
     scene.background = new THREE.Color(0x0a051a);
-    scene.fog = null;
+    // Fog managed by AtmosphereManager
 
     // 1. Deep Purple Stylized Cartoon Nebula Skybox Dome
     this.root.add(this.createPurpleNebulaDome());
@@ -47,11 +47,29 @@ export class SpaceEnvironment {
     // 3. Load Blender-modeled 3D Space Props (beveled + bold black cartoon outlines!)
     const base = getBaseUrl();
 
-    // Hero Ringed Purple Gas Giant (back-left horizon, great at 25-36° camera pitch)
+    // Hero Ringed Pink/Magenta Gas Giant (back-left horizon — colorful finale payoff!)
     this.loader.load(base + 'models/space_planet_ringed.glb', (gltf) => {
       const planet = gltf.scene;
-      planet.scale.setScalar(7.2);
+      planet.scale.setScalar(7.5);
       planet.position.set(-30, -3, -52);
+      planet.traverse((child) => {
+        if (!(child as THREE.Mesh).isMesh) return;
+        const m = child as THREE.Mesh;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const next = mats.map((mat) => {
+          if (!mat || mat.name.includes('Outline')) return mat;
+          const cm = mat.clone() as THREE.MeshStandardMaterial;
+          if (/ring/i.test(mat.name + ' ' + m.name)) {
+            cm.color.setHex(0xffe082);
+            if (cm.emissive) { cm.emissive.setHex(0xf59e0b); cm.emissiveIntensity = 0.35; }
+          } else {
+            cm.color.setHex(0xff5ec4);
+            if (cm.emissive) { cm.emissive.setHex(0xe828a8); cm.emissiveIntensity = 0.32; }
+          }
+          return cm;
+        });
+        m.material = Array.isArray(m.material) ? next : next[0];
+      });
       this.root.add(planet);
       this.drifters.push({
         obj: planet,
@@ -164,12 +182,12 @@ export class SpaceEnvironment {
     const cloned = mat.clone() as THREE.MeshStandardMaterial;
     if (cloned.color) {
       if (mat.name.includes('Crater')) {
-        cloned.color.setHex(0x0284c7);
+        cloned.color.setHex(0x0d9488);
       } else {
-        cloned.color.setHex(0x7dd3fc);
+        cloned.color.setHex(0x6ee74a);
         if (cloned.emissive) {
-          cloned.emissive.setHex(0x38bdf8);
-          cloned.emissiveIntensity = 0.28;
+          cloned.emissive.setHex(0x22c55e);
+          cloned.emissiveIntensity = 0.34;
         }
       }
     }
@@ -193,14 +211,15 @@ export class SpaceEnvironment {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Lush purple/violet/magenta nebula clouds + crisp cyan cosmic wisps across the horizon
+    // Vivid purple/magenta AND electric teal nebula clouds (Rick & Morty x Lilo & Stitch payoff!)
     const clouds = [
-      { x: 160, y: 215, r: 210, c0: 'rgba(168, 85, 247, 0.34)', c1: 'rgba(168, 85, 247, 0.08)' },
-      { x: 390, y: 195, r: 235, c0: 'rgba(124, 58, 237, 0.32)', c1: 'rgba(124, 58, 237, 0.08)' },
-      { x: 630, y: 225, r: 215, c0: 'rgba(217, 70, 239, 0.28)', c1: 'rgba(217, 70, 239, 0.07)' },
-      { x: 860, y: 205, r: 200, c0: 'rgba(139, 92, 246, 0.32)', c1: 'rgba(139, 92, 246, 0.08)' },
-      { x: 510, y: 250, r: 175, c0: 'rgba(56, 189, 248, 0.16)', c1: 'rgba(56, 189, 248, 0.04)' },
-      { x: 270, y: 245, r: 155, c0: 'rgba(232, 121, 249, 0.22)', c1: 'rgba(232, 121, 249, 0.05)' },
+      { x: 150, y: 215, r: 230, c0: 'rgba(192, 38, 211, 0.44)', c1: 'rgba(168, 85, 247, 0.12)' },
+      { x: 360, y: 190, r: 245, c0: 'rgba(20, 184, 166, 0.42)', c1: 'rgba(45, 212, 191, 0.10)' },
+      { x: 575, y: 225, r: 235, c0: 'rgba(232, 65, 218, 0.42)', c1: 'rgba(192, 38, 211, 0.10)' },
+      { x: 790, y: 200, r: 240, c0: 'rgba(6, 182, 212, 0.40)', c1: 'rgba(56, 189, 248, 0.10)' },
+      { x: 960, y: 220, r: 210, c0: 'rgba(139, 92, 246, 0.40)', c1: 'rgba(139, 92, 246, 0.10)' },
+      { x: 470, y: 255, r: 185, c0: 'rgba(34, 211, 238, 0.34)', c1: 'rgba(20, 184, 166, 0.08)' },
+      { x: 255, y: 245, r: 175, c0: 'rgba(244, 114, 182, 0.32)', c1: 'rgba(232, 121, 249, 0.08)' },
     ];
     for (const c of clouds) {
       const cg = ctx.createRadialGradient(c.x, c.y, 12, c.x, c.y, c.r);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GpuParticleSystem } from './GpuParticles';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -72,6 +73,7 @@ function createStarGeo(): THREE.BufferGeometry {
 }
 
 export class EffectsManager {
+  public readonly gpuParticles: GpuParticleSystem;
   private scene: THREE.Scene;
   private particles: Particle[] = [];
   private rings: ExpandingRing[] = [];
@@ -239,6 +241,16 @@ export class EffectsManager {
     const dz = dirZ / len;
     const palette = [0xdc2626, 0xb91c1c, 0x991b1b, 0xef4444];
 
+    // Crisp HDR crimson blood glint droplets on the GPU particle pool
+    this.gpuParticles.emitBurst(x, y, z, 0xff2233, Math.min(16, Math.max(5, Math.floor(count * 0.7))), {
+      speedMin: speedBase * 0.65,
+      speedMax: speedBase * 1.35,
+      life: 0.42,
+      size: 0.85,
+      gravity: 16.0,
+      stretch: 2.2,
+      hdrBoost: 1.3,
+    });
     for (let i = 0; i < count; i++) {
       const spread = intensity === 'fountain' ? Math.PI * 2 : 1.05;
       const baseAngle = Math.atan2(dx, dz);
@@ -284,6 +296,7 @@ export class EffectsManager {
   }
 
   constructor(scene: THREE.Scene) {
+    this.gpuParticles = new GpuParticleSystem(scene);
     this.scene = scene;
   }
 
@@ -526,6 +539,10 @@ export class EffectsManager {
     }
   }
 
+  public updateGpuParticles(dt: number, time: number, anchorX: number, anchorZ: number): void {
+    this.gpuParticles.update(dt, time, anchorX, anchorZ);
+  }
+
   public spawnSparks(
     x: number,
     y: number,
@@ -536,6 +553,14 @@ export class EffectsManager {
     speedMax: number,
     scale = 1.0,
   ): void {
+    this.gpuParticles.emitBurst(x, y, z, color, Math.min(18, Math.max(4, count)), {
+      speedMin: speedMin * 0.85,
+      speedMax: speedMax * 1.2,
+      life: 0.32,
+      size: scale * 1.05,
+      stretch: 2.8,
+      hdrBoost: 1.55,
+    });
     for (let i = 0; i < count; i++) {
       const useStar = i % 3 === 0;
       const mat = new THREE.MeshBasicMaterial({

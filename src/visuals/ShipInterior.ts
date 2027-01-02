@@ -12,6 +12,7 @@ import {
 import { DoorManager } from '../level/Doors';
 import { getDeckTextures, getHullWallTextures } from './ProceduralTextures';
 import { buildRainbowReactorCore, buildSlimePuddle, type RainbowReactorHandle } from './RainbowReactorProp';
+import { createVolumetricBeam, type VolumetricBeamHandle } from './Atmosphere';
 
 function getBaseUrl(): string {
   return (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
@@ -50,6 +51,7 @@ export class ShipInterior {
   private guideGroup = new THREE.Group();
   private padCores: THREE.MeshStandardMaterial[] = [];
   private reactors: RainbowReactorHandle[] = [];
+  private beams: VolumetricBeamHandle[] = [];
 
   private roomLight: THREE.PointLight;
   private flankLight: THREE.PointLight;
@@ -464,6 +466,34 @@ export class ShipInterior {
       this.root.add(puddle);
     }
 
+    // 6. Soft Fake Volumetric Light Beams (over Rainbow Reactors, Pip's captive spot & key rooms!)
+    const beamDefs: Array<{ x: number; z: number; color: number; topR: number; botR: number; h: number; op: number }> = [
+      // Room 1 Cargo Bay: cyan overhead shaft + warm golden shaft over mini-reactor
+      { x: 0, z: 136, color: 0x22d3ee, topR: 1.1, botR: 3.4, h: 6.4, op: 0.085 },
+      { x: -10.8, z: 132.2, color: 0xffd166, topR: 0.9, botR: 2.6, h: 5.8, op: 0.13 },
+      // Room 2 Security Junction: magenta overhead shaft
+      { x: 0, z: 116, color: 0xf028e8, topR: 1.0, botR: 3.2, h: 6.4, op: 0.085 },
+      // Room 3 Engine Bay: dramatic warm spotlight beam over captive Pip + rainbow-gold shaft over hero Reactor!
+      { x: 18.2, z: 80.5, color: 0xffe082, topR: 0.7, botR: 2.5, h: 6.0, op: 0.16 },
+      { x: 14.8, z: 76.0, color: 0xff66e0, topR: 1.3, botR: 3.6, h: 6.6, op: 0.14 },
+      // Room 4 Armory & Lab: violet-lime shaft
+      { x: 0, z: 54, color: 0xa855f7, topR: 1.1, botR: 3.4, h: 6.4, op: 0.085 },
+      // Room 5 Airlock Command: electric cyan shaft
+      { x: 0, z: 32, color: 0x38bdf8, topR: 1.0, botR: 3.0, h: 6.4, op: 0.09 },
+    ];
+    for (const bd of beamDefs) {
+      const b = createVolumetricBeam({
+        topRadius: bd.topR,
+        bottomRadius: bd.botR,
+        height: bd.h,
+        color: bd.color,
+        opacity: bd.op,
+      });
+      b.mesh.position.set(bd.x, bd.h * 0.5, bd.z);
+      this.root.add(b.mesh);
+      this.beams.push(b);
+    }
+
     this.loaded = true;
   }
 
@@ -611,6 +641,7 @@ export class ShipInterior {
     }
 
     for (const r of this.reactors) r.update(time);
+    for (const b of this.beams) b.material.uniforms.uTime.value = time;
 
     // Pulse spawn pad cores subtly
     const padPulse = 1.3 + Math.sin(time * 3.8) * 0.45;

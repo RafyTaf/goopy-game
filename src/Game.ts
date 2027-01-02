@@ -28,6 +28,7 @@ import { EffectsManager } from './visuals/Effects';
 import { QualityManager, type QualityInfo, type QualityTier } from './visuals/QualityManager';
 import { PostProcessingPipeline } from './visuals/PostProcessing';
 import { buildSpaceStationEnvMap } from './visuals/EnvironmentMap';
+import { AtmosphereManager } from './visuals/Atmosphere';
 import { CaptiveNpc } from './npc/CaptiveNpc';
 import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
@@ -46,6 +47,7 @@ export class Game {
   private camera: THREE.PerspectiveCamera;
   private quality!: QualityManager;
   private post!: PostProcessingPipeline;
+  private atmosphere!: AtmosphereManager;
   private audio = new CombatAudio();
   private input: InputManager;
   private raycaster = new THREE.Raycaster();
@@ -178,6 +180,7 @@ export class Game {
     this.scene.environment = buildSpaceStationEnvMap(this.renderer);
     this.scene.environmentIntensity = 0.88;
     this.arena = buildArena(this.scene);
+    this.atmosphere = new AtmosphereManager(this.scene);
     this.arena.setShadowMapSize(this.quality.getShadowMapSize());
     this.post = new PostProcessingPipeline(this.renderer, this.scene, this.camera, this.quality.getTier());
     this.post.setSize(window.innerWidth, window.innerHeight);
@@ -652,6 +655,11 @@ export class Game {
       const mz = cinSlot ? (this.player.z + cinSlot.ai.z) * 0.5 : this.player.z;
       focusDist = Math.hypot(this.camera.position.x - mx, this.camera.position.y - 1.15, this.camera.position.z - mz);
     }
+    const isOutdoor = this.mode === 'mission' && this.mission.isInOutdoorZone(this.player.z);
+    const curRoom = this.mode === 'mission' ? this.mission.getCurrentRoom() : null;
+    this.atmosphere.setZoneAtmosphere(isOutdoor, curRoom?.accentColor);
+    this.atmosphere.update(rawDt, this.gameTime);
+    this.effects.updateGpuParticles(rawDt, this.gameTime, this.player.x, this.player.z);
     this.post.setCinematicState(cinActive, focusDist);
     this.post.render(rawDt);
   }
