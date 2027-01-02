@@ -16,6 +16,7 @@ import { ShipInterior } from './visuals/ShipInterior';
 import { CollectibleManager, type CollectibleDef, type CollectibleStats } from './level/Collectibles';
 import { MissionFlow, type MissionScreen, type MissionStats } from './level/MissionFlow';
 import { WavesMode } from './modes/waves/WavesMode';
+import { getWavesRoomForCinematic } from './modes/waves/WavesMap';
 import type { GameModeId } from './modes/waves/types';
 import { SHIP_ROOMS, getRoomContaining, resolveShipCollision, type RoomDef } from './level/ShipLayout';
 import { buildArena, type ArenaController } from './visuals/Arena';
@@ -2151,20 +2152,31 @@ export class Game {
         ? forceExec
         : slot.ai.hp <= CONFIG.player.counterAttack.damage || slot.ai.guard >= slot.ai.spec.maxGuard;
 
-    const activeRoom = getRoomContaining(this.player.x, this.player.z) ?? this.mission.getCurrentRoom();
-    const roomCtx: CinematicBoundsContext = activeRoom.isOutdoor
-      ? {
-          isOutdoor: true,
-          bounds: activeRoom.bounds,
-          obstacles: CONFIG.arena.obstacles,
-          resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
-        }
-      : {
-          isOutdoor: false,
-          bounds: activeRoom.bounds,
-          obstacles: activeRoom.props.map((p) => ({ x: p.x, z: p.z, radius: p.radius })),
-          resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
-        };
+    let roomCtx: CinematicBoundsContext;
+    if (this.mode === 'waves') {
+      const wRoom = getWavesRoomForCinematic(this.player.x, this.player.z);
+      roomCtx = {
+        isOutdoor: false,
+        bounds: wRoom.bounds,
+        obstacles: (wRoom.obstacles ?? []).map((o) => ({ x: o.x, z: o.z, radius: o.radius })),
+        resolveCollision: (pos, r) => this.waves.resolveCollision(pos, r),
+      };
+    } else {
+      const activeRoom = getRoomContaining(this.player.x, this.player.z) ?? this.mission.getCurrentRoom();
+      roomCtx = activeRoom.isOutdoor
+        ? {
+            isOutdoor: true,
+            bounds: activeRoom.bounds,
+            obstacles: CONFIG.arena.obstacles,
+            resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
+          }
+        : {
+            isOutdoor: false,
+            bounds: activeRoom.bounds,
+            obstacles: activeRoom.props.map((p) => ({ x: p.x, z: p.z, radius: p.radius })),
+            resolveCollision: (pos, r) => resolveArenaCollision(pos, r),
+          };
+    }
 
     this.pendingBufferedInput = null;
     this.player.setCinematicInvulnerable(true);

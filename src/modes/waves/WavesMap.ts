@@ -304,6 +304,24 @@ export function getWavesRoomContaining(x: number, z: number): WavesRoomDef | nul
   return null;
 }
 
+/** Returns the room containing (x,z), or the closest Waves room (e.g. when standing in a corridor). */
+export function getWavesRoomForCinematic(x: number, z: number): WavesRoomDef {
+  const exact = getWavesRoomContaining(x, z);
+  if (exact) return exact;
+  let best = WAVES_ROOMS[0];
+  let bestDistSq = Infinity;
+  for (const r of WAVES_ROOMS) {
+    const cx = Math.max(r.bounds.minX, Math.min(r.bounds.maxX, x));
+    const cz = Math.max(r.bounds.minZ, Math.min(r.bounds.maxZ, z));
+    const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = r;
+    }
+  }
+  return best;
+}
+
 export function getUnlockedWavesRooms(openDoors: ReadonlySet<string>): Set<WavesRoomId> {
   const unlocked = new Set<WavesRoomId>(['start']);
   // Propagate connectivity through open doors
@@ -349,13 +367,18 @@ export function resolveWavesCollision(
 
   for (const c of WAVES_CORRIDORS) {
     if (!openDoors.has(c.doorId)) continue;
-    // Shrink only perpendicular to corridor direction so transitions are seamless
-    const isNS = (c.bounds.maxZ - c.bounds.minZ) >= (c.bounds.maxX - c.bounds.minX);
+    // Use the door's explicit orientation (short wide corridors have width > length, so aspect ratio is wrong!)
+    const door = WAVES_DOORS.find((d) => d.id === c.doorId);
+    const isNS = door
+      ? door.orientation === 'ns'
+      : (c.bounds.maxZ - c.bounds.minZ) >= (c.bounds.maxX - c.bounds.minX);
+    // Extend longitudinal ends deep enough into both connected rooms to overlap their shrunk rects for any entity radius
+    const endOverlap = radius + 0.65;
     walkable.push({
-      minX: isNS ? c.bounds.minX + radius : c.bounds.minX - 0.2,
-      maxX: isNS ? c.bounds.maxX - radius : c.bounds.maxX + 0.2,
-      minZ: isNS ? c.bounds.minZ - 0.2 : c.bounds.minZ + radius,
-      maxZ: isNS ? c.bounds.maxZ + 0.2 : c.bounds.maxZ - radius,
+      minX: isNS ? c.bounds.minX + radius : c.bounds.minX - endOverlap,
+      maxX: isNS ? c.bounds.maxX - radius : c.bounds.maxX + endOverlap,
+      minZ: isNS ? c.bounds.minZ - endOverlap : c.bounds.minZ + radius,
+      maxZ: isNS ? c.bounds.maxZ + endOverlap : c.bounds.maxZ - radius,
     });
   }
 

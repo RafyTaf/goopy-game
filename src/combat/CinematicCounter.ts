@@ -470,6 +470,13 @@ export interface ActiveCinematicCounter {
   dirX: number;
   dirZ: number;
   sideSign: number;
+  /** Chosen unobstructed camera direction unit vector (from midpoint toward camera) */
+  camDirX: number;
+  camDirZ: number;
+  /** Extra elevation (m) if tight corner / prop occlusion required a higher 3/4 angle */
+  camElevBoost: number;
+  /** Distance multiplier for tight-corner candidate */
+  camDistScale: number;
   contactPunch: number;
   roomCtx: CinematicBoundsContext;
   buffered: BufferedPostInput;
@@ -508,62 +515,226 @@ export class CinematicCounterManager {
     return chosen;
   }
 
-  private scoreCameraSide(
+  /** Returns minimum distance from obstacle center to segment (ax,az)->(bx,bz). */
+  private static distPointToSegment(
+    px: number,
+    pz: number,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+  ): number {
+    const sx = bx - ax;
+    const sz = bz - az;
+    const lenSq = sx * sx + sz * sz || 1e-6;
+    const t = Math.max(0, Math.min(1, ((px - ax) * sx + (pz - az) * sz) / lenSq));
+    const cx = ax + sx * t;
+    const cz = az + sz * t;
+    return Math.hypot(px - cx, pz - cz);
+  }
+
+  /** Analytical ray-AABB max distance from origin (ox,oz) along unit (dx,dz) staying inside [minX,maxX]x[minZ,maxZ]. */
+  private static rayBoxMaxDist(
+    ox: number,
+    oz: number,
+    dx: number,
+    dz: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+  ): number {
+    let tMax = Infinity;
+    if (Math.abs(dx) > 1e-5) {
+      const tx = dx > 0 ? (maxX - ox) / dx : (minX - ox) / dx;
+      if (tx >= 0) tMax = Math.min(tMax, tx);
+      else return 0;
+    }
+    if (Math.abs(dz) > 1e-5) {
+      const tz = dz > 0 ? (maxZ - oz) / dz : (minZ - oz) / dz;
+      if (tz >= 0) tMax = Math.min(tMax, tz);
+      else return 0;
+    }
+    return Math.max(0, tMax);
+  }
+
+  /**
+   * Evaluates multiple candidate camera angles around the fighters (side-on preferred, then
+   * front-3/4, elevated 3/4, and high gameplay-side fallback) and picks the highest-scoring
+   * angle that stays inside room bounds, avoids walls/props, and never sits behind Goopy.
+   */
+  private selectBestCameraCandidate(
     midX: number,
     midZ: number,
-    perpX: number,
-    perpZ: number,
-    dist: number,
+    pX: number,
+    pZ: number,
+    eX: number,
+    eZ: number,
+    dirX: number,
+    dirZ: number,
+    probeDist: number,
     roomCtx: CinematicBoundsContext,
-  ): number {
-    const camX = midX + perpX * dist;
-    const camZ = midZ + perpZ * dist;
-    let score = 0;
+  ): { sideSign: 1 | -1; camDirX: number; camDirZ: number; camElevBoost: number; camDistScale: number } {
+    const rightX = -dirZ;
+    const rightZ = dirX;
 
-    if (roomCtx.isOutdoor) {
-      // 1. Prefer keeping the camera well inside the platform edge
-      const camR = Math.hypot(camX, camZ);
-      const safeR = CONFIG.arena.radius - 1.1;
-      if (camR > safeR) {
-        score -= (camR - safeR) * 18;
+    interface CandSpec {
+      sideSign: 1 | -1;
+      yawOffsetDeg: number;
+      elevBoost: number;
+      distScale: number;
+      basePref: number;
+      fixedDir?: [number, number];
+    }
+
+    const candidates: CandSpec[] = [
+      // 1. Preferred dead-on perpendicular side-on views (right & left)
+      { sideSign: 1, yawOffsetDeg: 0, elevBoost: 0, distScale: 1.0, basePref: 14 },
+      { sideSign: -1, yawOffsetDeg: 0, elevBoost: 0, distScale: 1.0, basePref: 14 },
+      // 2. Slight front-3/4 toward enemy side (shows Goopy's punch clearly, never behind Goopy)
+      { sideSign: 1, yawOffsetDeg: 24, elevBoost: 0.15, distScale: 1.0, basePref: 10 },
+      { sideSign: -1, yawOffsetDeg: 24, elevBoost: 0.15, distScale: 1.0, basePref: 10 },
+      // 3. Slight 3/4 toward Goopy side (still well off Goopy's back)
+      { sideSign: 1, yawOffsetDeg: -22, elevBoost: 0.25, distScale: 1.0, basePref: 8.5 },
+      { sideSign: -1, yawOffsetDeg: -22, elevBoost: 0.25, distScale: 1.0, basePref: 8.5 },
+      // 4. Elevated closer 3/4 side angles for tight walls & corners
+      { sideSign: 1, yawOffsetDeg: 14, elevBoost: 1.45, distScale: 0.80, basePref: 5.5 },
+      { sideSign: -1, yawOffsetDeg: 14, elevBoost: 1.45, distScale: 0.80, basePref: 5.5 },
+      { sideSign: 1, yawOffsetDeg: -14, elevBoost: 1.45, distScale: 0.80, basePref: 4.5 },
+      { sideSign: -1, yawOffsetDeg: -14, elevBoost: 1.45, distScale: 0.80, basePref: 4.5 },
+      // 5. High gameplay-camera (+Z) fallback — guaranteed clear in almost any corner
+      { sideSign: 1, yawOffsetDeg: 0, elevBoost: 2.1, distScale: 0.85, basePref: 2.0, fixedDir: [0, 1] },
+    ];
+
+    let bestScore = -Infinity;
+    let bestResult = {
+      sideSign: 1 as 1 | -1,
+      camDirX: rightX,
+      camDirZ: rightZ,
+      camElevBoost: 0,
+      camDistScale: 1.0,
+    };
+
+    const wallPad = 0.78;
+    const b = roomCtx.bounds;
+
+    for (const c of candidates) {
+      let cxDir: number;
+      let czDir: number;
+      if (c.fixedDir) {
+        cxDir = c.fixedDir[0];
+        czDir = c.fixedDir[1];
       } else {
-        score += Math.min(3, (safeR - camR) * 0.45);
+        const px = rightX * c.sideSign;
+        const pz = rightZ * c.sideSign;
+        const rad = THREE.MathUtils.degToRad(c.yawOffsetDeg);
+        const cosA = Math.cos(rad);
+        const sinA = Math.sin(rad);
+        cxDir = px * cosA + dirX * sinA;
+        czDir = pz * cosA + dirZ * sinA;
+        const len = Math.hypot(cxDir, czDir) || 1;
+        cxDir /= len;
+        czDir /= len;
       }
-    } else {
-      // 1. Indoor room: strongly avoid placing camera behind solid West/East/North walls.
-      // South walls (+Z) cut away cleanly in ShipInterior, so slight South overhang is fine.
-      const b = roomCtx.bounds;
-      const pad = 0.75;
-      if (camX < b.minX + pad) score -= (b.minX + pad - camX) * 28;
-      if (camX > b.maxX - pad) score -= (camX - (b.maxX - pad)) * 28;
-      if (camZ < b.minZ + pad) score -= (b.minZ + pad - camZ) * 32;
-      if (camZ > b.maxZ + 2.2) score -= (camZ - (b.maxZ + 2.2)) * 12;
 
-      const clearanceX = Math.min(camX - b.minX, b.maxX - camX);
-      const clearanceN = camZ - b.minZ;
-      score += Math.min(2.5, Math.max(0, Math.min(clearanceX, clearanceN)) * 0.5);
+      const desiredDist = probeDist * c.distScale;
+      let score = c.basePref;
+
+      // 1. Check wall clearance / available ray distance inside room bounds
+      if (roomCtx.isOutdoor) {
+        const camX = midX + cxDir * desiredDist;
+        const camZ = midZ + czDir * desiredDist;
+        const camR = Math.hypot(camX, camZ);
+        const safeR = CONFIG.arena.radius - 1.1;
+        if (camR > safeR) {
+          score -= (camR - safeR) * 20;
+        } else {
+          score += Math.min(3, (safeR - camR) * 0.45);
+        }
+      } else {
+        const maxRay = CinematicCounterManager.rayBoxMaxDist(
+          midX,
+          midZ,
+          cxDir,
+          czDir,
+          b.minX + wallPad,
+          b.maxX - wallPad,
+          b.minZ + wallPad,
+          b.maxZ - wallPad * 0.65,
+        );
+        if (maxRay < desiredDist) {
+          const shortfall = desiredDist - maxRay;
+          score -= shortfall * 38;
+          if (maxRay < 2.6) {
+            score -= (2.6 - maxRay) * 90;
+          }
+        } else {
+          score += Math.min(3.5, (maxRay - desiredDist) * 0.6);
+        }
+      }
+
+      const testDist = roomCtx.isOutdoor
+        ? desiredDist
+        : Math.min(
+            desiredDist,
+            CinematicCounterManager.rayBoxMaxDist(
+              midX,
+              midZ,
+              cxDir,
+              czDir,
+              b.minX + wallPad,
+              b.maxX - wallPad,
+              b.minZ + wallPad,
+              b.maxZ - wallPad * 0.65,
+            ),
+          );
+      const camX = midX + cxDir * testDist;
+      const camZ = midZ + czDir * testDist;
+
+      // 2. Check prop/obstacle occlusion along sightlines to Goopy, midpoint, and enemy
+      const obsPenaltyScale = c.elevBoost > 1.0 ? 0.45 : 1.0;
+      for (const obs of roomCtx.obstacles) {
+        const clearR = obs.radius + 0.72;
+        const dCam = Math.hypot(camX - obs.x, camZ - obs.z);
+        if (dCam < clearR) {
+          score -= (clearR - dCam) * 45 * obsPenaltyScale;
+        }
+        const dMid = CinematicCounterManager.distPointToSegment(obs.x, obs.z, camX, camZ, midX, midZ);
+        const dP = CinematicCounterManager.distPointToSegment(obs.x, obs.z, camX, camZ, pX, pZ);
+        const dE = CinematicCounterManager.distPointToSegment(obs.x, obs.z, camX, camZ, eX, eZ);
+        const dMin = Math.min(dMid, dP, dE);
+        if (dMin < obs.radius + 0.52) {
+          score -= (obs.radius + 0.52 - dMin) * 55 * obsPenaltyScale;
+        }
+      }
+
+      // 3. Never sit behind Goopy (camera offset pointing in -dir) or directly behind enemy (+dir)
+      const dotWithFightAxis = cxDir * dirX + czDir * dirZ;
+      const absDot = Math.abs(dotWithFightAxis);
+      if (dotWithFightAxis < -0.35) {
+        score -= (-dotWithFightAxis - 0.35) * 48;
+      } else if (absDot > 0.55) {
+        score -= (absDot - 0.55) * 28;
+      }
+      const crossSep = Math.abs(cxDir * dirZ - czDir * dirX);
+      score += crossSep * 3.2;
+
+      // 4. Gentle tie-breaker favoring gameplay camera (+Z) side for smooth ease-in
+      score += czDir * (roomCtx.isOutdoor ? 1.4 : 2.1);
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestResult = {
+          sideSign: c.sideSign,
+          camDirX: cxDir,
+          camDirZ: czDir,
+          camElevBoost: c.elevBoost,
+          camDistScale: c.distScale,
+        };
+      }
     }
 
-    // 2. Avoid obstacles/props at camera position AND along the sightline to midpoint
-    for (const obs of roomCtx.obstacles) {
-      const clearR = obs.radius + 0.95;
-      const dCam = Math.hypot(camX - obs.x, camZ - obs.z);
-      if (dCam < clearR) score -= (clearR - dCam) * 30;
-
-      // Closest point on segment (cam -> mid) to obstacle center
-      const sx = midX - camX;
-      const sz = midZ - camZ;
-      const lenSq = sx * sx + sz * sz || 1;
-      const t = Math.max(0, Math.min(1, ((obs.x - camX) * sx + (obs.z - camZ) * sz) / lenSq));
-      const cx = camX + sx * t;
-      const cz = camZ + sz * t;
-      const dRay = Math.hypot(cx - obs.x, cz - obs.z);
-      if (dRay < clearR) score -= (clearR - dRay) * 35;
-    }
-
-    // 3. Tie-breaker favoring the gameplay camera side (+Z) for smooth ease-in & South cutaway
-    score += perpZ * (roomCtx.isOutdoor ? 1.4 : 2.2);
-    return score;
+    return bestResult;
   }
 
   public start(
@@ -646,12 +817,21 @@ export class CinematicCounterManager {
     const playerRot = Math.atan2(dirX, dirZ);
     const enemyRot = Math.atan2(-dirX, -dirZ);
 
-    // Pick whichever perpendicular side avoids walls, props and platform edge
+    // Pick the best unobstructed candidate angle (side-on preferred, then 3/4, elevated 3/4, fallback)
     const probeDist =
-      enemyType === 'heavy' ? 5.45 : enemyType === 'trickster' ? 4.65 : CONFIG.cinematicCounter.cameraDistance;
-    const rightScore = this.scoreCameraSide(finalMidX, finalMidZ, -dirZ, dirX, probeDist, roomCtx);
-    const leftScore = this.scoreCameraSide(finalMidX, finalMidZ, dirZ, -dirX, probeDist, roomCtx);
-    const sideSign = rightScore >= leftScore ? 1 : -1;
+      enemyType === 'heavy' ? 7.15 : enemyType === 'trickster' ? 5.05 : CONFIG.cinematicCounter.cameraDistance + 0.55;
+    const camChoice = this.selectBestCameraCandidate(
+      finalMidX,
+      finalMidZ,
+      pTarget.x,
+      pTarget.z,
+      eTarget.x,
+      eTarget.z,
+      dirX,
+      dirZ,
+      probeDist,
+      roomCtx,
+    );
 
     this.active = {
       spec,
@@ -672,7 +852,11 @@ export class CinematicCounterManager {
       enemyRot,
       dirX,
       dirZ,
-      sideSign,
+      sideSign: camChoice.sideSign,
+      camDirX: camChoice.camDirX,
+      camDirZ: camChoice.camDirZ,
+      camElevBoost: camChoice.camElevBoost,
+      camDistScale: camChoice.camDistScale,
       contactPunch: 0,
       roomCtx,
       buffered: { attack: false, parry: false, dodge: false },
@@ -926,38 +1110,42 @@ export class CinematicCounterManager {
       dist = minDist;
     }
 
-    // Perpendicular side-on vector with slight heroic angle & gentle parallax drift
-    const perpX = -act.dirZ * act.sideSign;
-    const perpZ = act.dirX * act.sideSign;
-    const angleDeg = THREE.MathUtils.lerp(cc.cameraSideAngleStartDeg, cc.cameraSideAngleEndDeg, progress);
-    const angleRad = THREE.MathUtils.degToRad(angleDeg);
-    const cosA = Math.cos(angleRad);
-    const sinA = Math.sin(angleRad);
+    // Use the winning unobstructed candidate direction with subtle parallax drift
+    const driftDeg = THREE.MathUtils.lerp(cc.cameraSideAngleStartDeg, cc.cameraSideAngleEndDeg, progress);
+    const driftRad = THREE.MathUtils.degToRad(driftDeg);
+    const cosD = Math.cos(driftRad);
+    const sinD = Math.sin(driftRad);
+    const sideX = act.camDirX * cosD - act.camDirZ * sinD;
+    const sideZ = act.camDirX * sinD + act.camDirZ * cosD;
 
-    // Slight angle back toward Goopy's side at start, drifting gently across midpoint
-    const sideX = perpX * cosA - act.dirX * sinA;
-    const sideZ = perpZ * cosA - act.dirZ * sinA;
-
-    let camX = midX + sideX * dist;
-    let camZ = midZ + sideZ * dist;
-    let finalCamY = camY - (act.contactPunch + finalPush) * 0.14;
+    let finalDist = dist * act.camDistScale;
+    let finalCamY = camY + act.camElevBoost - (act.contactPunch + finalPush) * 0.14;
 
     if (!act.roomCtx.isOutdoor) {
       const b = act.roomCtx.bounds;
-      const wallMargin = 0.65;
-      camX = THREE.MathUtils.clamp(camX, b.minX + wallMargin, b.maxX - wallMargin);
-      // Never go behind solid North wall; South wall (+Z) cuts away cleanly so allow slight overhang
-      camZ = THREE.MathUtils.clamp(camZ, b.minZ + wallMargin, b.maxZ + 3.2);
-
-      // If wall clamping squeezed the camera too close to the fighters, elevate to a clean higher 3/4 angle
-      const clampedDist = Math.hypot(camX - midX, camZ - midZ);
-      const minComfortDist = Math.min(dist, 3.1);
-      if (clampedDist < minComfortDist) {
-        const squeeze01 = 1 - clampedDist / minComfortDist;
-        finalCamY += squeeze01 * 1.45;
-        camZ = Math.min(b.maxZ + 3.2, camZ + squeeze01 * 1.35);
+      const wallMargin = 0.72;
+      // Analytical ray-AABB clamp along the exact camera ray so the camera NEVER enters a wall
+      // and NEVER slides sideways behind Goopy!
+      const maxRay = CinematicCounterManager.rayBoxMaxDist(
+        midX,
+        midZ,
+        sideX,
+        sideZ,
+        b.minX + wallMargin,
+        b.maxX - wallMargin,
+        b.minZ + wallMargin,
+        b.maxZ - wallMargin * 0.65,
+      );
+      if (maxRay < finalDist) {
+        const clamped = Math.max(2.15, maxRay);
+        const squeeze01 = Math.max(0, Math.min(1, (finalDist - clamped) / Math.max(1.2, finalDist * 0.55)));
+        finalDist = clamped;
+        finalCamY += squeeze01 * 1.65;
       }
     }
+
+    const camX = midX + sideX * finalDist;
+    const camZ = midZ + sideZ * finalDist;
 
     return {
       blend,
