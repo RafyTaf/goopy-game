@@ -174,15 +174,15 @@ export function buildArena(scene: THREE.Scene): ArenaController {
   scene.add(keyLight);
   scene.add(keyLight.target);
 
-  // Electric-cyan back-left rim light so characters & dark outlines pop cleanly!
-  const rimCyan = new THREE.DirectionalLight(0x22d3ee, 1.48);
-  rimCyan.position.set(-13, 11, -15);
-  scene.add(rimCyan);
+  // Clean neutral warm-white back separation light so characters stay crisp against purple space with NO cyan halo!
+  const rimNeutral = new THREE.DirectionalLight(0xf8f6ff, 0.96);
+  rimNeutral.position.set(-13, 11, -15);
+  scene.add(rimNeutral);
 
-  // Vivid magenta-violet opposite rim light (Rainbow Reactor colorful cartoon rim!)
-  const rimMagenta = new THREE.DirectionalLight(0xf472b6, 0.88);
-  rimMagenta.position.set(14, 9, -11);
-  scene.add(rimMagenta);
+  // Subtle warm opposite flank fill for crisp silhouette separation
+  const rimWarm = new THREE.DirectionalLight(0xfff1dc, 0.58);
+  rimWarm.position.set(14, 9, -11);
+  scene.add(rimWarm);
 
   let shadowFollowX = 0;
   let shadowFollowZ = 0;

@@ -48,6 +48,7 @@ export class Game {
   private camera: THREE.PerspectiveCamera;
   private quality!: QualityManager;
   private post!: PostProcessingPipeline;
+  private postPrewarmed = false;
   private atmosphere!: AtmosphereManager;
   private audio = new CombatAudio();
   private input: InputManager;
@@ -666,6 +667,10 @@ export class Game {
     this.atmosphere.setZoneAtmosphere(isOutdoor, curRoom?.accentColor);
     this.atmosphere.update(rawDt, this.gameTime);
     this.effects.updateGpuParticles(rawDt, this.gameTime, this.player.x, this.player.z);
+    if (!this.postPrewarmed && this.playerRig.isLoaded() && this.ship.loaded) {
+      this.postPrewarmed = true;
+      this.post.prewarm();
+    }
     this.post.setCinematicState(cinActive, focusDist);
     this.post.render(rawDt);
   }
@@ -2182,7 +2187,7 @@ export class Game {
     }
     for (const slot of this.enemies) {
       slot.rig.setHealthFraction(Math.max(0, Math.min(1, slot.ai.hp / slot.ai.spec.maxHp)));
-      slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id), dt);
+      slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id && !this.cinematicCounter.isActive()), dt);
       if (this.mode === 'waves') {
         const vaultY = this.waves.getEnemyVaultY(slot.id);
         if (vaultY > 0.001) slot.rig.root.position.y += vaultY;

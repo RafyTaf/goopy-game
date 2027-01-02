@@ -151,18 +151,32 @@ function drawBruise(
  *   u = 0.5 -> front face (-Y), canvas x = 256
  *   v = 0.5 -> equator, canvas y = 256 (Three.js flipY=true maps v=1 to canvas y=0, v=0 to y=512)
  */
+const DAMAGE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+const IS_TOUCH_DEVICE = typeof window !== 'undefined' && (
+  'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0
+);
+
 function buildDamageTexture(
   baseHex: string,
   stage: DamageStage,
   isBody: boolean,
   seed: number,
 ): THREE.CanvasTexture {
+  const variant = Math.abs(seed) % 3;
+  const size = IS_TOUCH_DEVICE ? 256 : 512;
+  const cacheKey = `${baseHex}|${stage}|${isBody ? 1 : 0}|${variant}|${size}`;
+  const cached = DAMAGE_TEX_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const W = 512;
   const H = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  if (size !== 512) {
+    ctx.scale(size / 512, size / 512);
+  }
 
   // Base fill
   ctx.fillStyle = baseHex;
@@ -172,6 +186,7 @@ function buildDamageTexture(
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
+    DAMAGE_TEX_CACHE.set(cacheKey, tex);
     return tex;
   }
 
@@ -252,6 +267,7 @@ function buildDamageTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
+  DAMAGE_TEX_CACHE.set(cacheKey, tex);
   return tex;
 }
 
@@ -434,7 +450,6 @@ export class EnemyDamageVisual {
       if (s.appliedStage !== this.stage) {
         s.appliedStage = this.stage;
         s.mat.map = s.textures[this.stage];
-        s.mat.needsUpdate = true;
       }
       // Subtle darkening at heavy wear while keeping blood bright & readable
       const shade = 1 - this.wear * 0.045;

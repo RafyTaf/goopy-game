@@ -149,7 +149,7 @@ export class PostProcessingPipeline {
     this.dofEffect = null;
     this.dofPass = null;
 
-    const multisampling = tier === 'high' ? 4 : tier === 'medium' ? 2 : 0;
+    const multisampling = tier === 'high' ? 4 : 0;
     this.composer = new EffectComposer(this.renderer, {
       frameBufferType: THREE.HalfFloatType,
       multisampling,
@@ -232,11 +232,15 @@ export class PostProcessingPipeline {
 
   public applyQuality(tier: QualityTier, width: number, height: number, pixelRatio: number): void {
     this.renderer.setPixelRatio(pixelRatio);
-    if (tier !== this.currentTier) {
+    const tierChanged = tier !== this.currentTier;
+    if (tierChanged) {
       this.currentTier = tier;
       this.buildComposer(tier);
     }
     this.composer.setSize(width, height, false);
+    if (tierChanged) {
+      this.prewarm();
+    }
   }
 
   public setSize(width: number, height: number): void {
@@ -296,6 +300,29 @@ export class PostProcessingPipeline {
     }
 
     this.composer.render(dt);
+  }
+
+  /**
+   * Compiles all post-processing passes (including finisher DOF if present) once at load
+   * so the first punch, finisher, or room transition never causes a shader-compile freeze!
+   */
+  public prewarm(): void {
+    try {
+      this.composer.render(0.016);
+      if (this.dofEffect && this.dofPass) {
+        this.dofPass.enabled = true;
+        this.dofPass.renderToScreen = true;
+        this.mainPass.renderToScreen = false;
+        this.dofEffect.bokehScale = 2.0;
+        this.composer.render(0.016);
+        this.dofEffect.bokehScale = 0.0;
+        this.dofPass.enabled = false;
+        this.dofPass.renderToScreen = false;
+        this.mainPass.renderToScreen = true;
+      }
+    } catch {
+      // Ignore prewarm failures on constrained contexts
+    }
   }
 
   public dispose(): void {
