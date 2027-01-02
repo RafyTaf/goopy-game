@@ -49,9 +49,14 @@ export class ShipInterior {
   private padCores: THREE.MeshStandardMaterial[] = [];
 
   private roomLight: THREE.PointLight;
+  private flankLight: THREE.PointLight;
   private doorLight: THREE.PointLight;
+  private pipSpotLight: THREE.PointLight;
   private targetLightColor = new THREE.Color(0x38bdf8);
+  private targetFlankColor = new THREE.Color(0xf59e0b);
   private targetLightPos = new THREE.Vector3(0, 5.2, 116);
+  private targetFlankPos = new THREE.Vector3(8, 4.2, 114);
+  private isEngineBayActive = false;
 
   private beamGeo = new THREE.CylinderGeometry(0.62, 0.72, 4.4, 14, 1, true);
   private ringGeo = new THREE.RingGeometry(0.45, 0.92, 20);
@@ -62,14 +67,23 @@ export class ShipInterior {
     this.root.add(this.guideGroup);
     scene.add(this.root);
 
-    // Lightweight dynamic per-room accent lights (2 total for 60fps mobile perf)
-    this.roomLight = new THREE.PointLight(0x38bdf8, 1.65, 46, 1.35);
-    this.roomLight.position.set(0, 5.2, 116);
+    // Curated per-room cinematic light rig (key-accent + contrasting flank + door + captive spotlight)
+    this.roomLight = new THREE.PointLight(0x38bdf8, 2.35, 48, 1.25);
+    this.roomLight.position.set(0, 5.8, 116);
     this.root.add(this.roomLight);
 
-    this.doorLight = new THREE.PointLight(0x34ff88, 0.95, 18, 1.5);
+    this.flankLight = new THREE.PointLight(0xf59e0b, 1.45, 34, 1.35);
+    this.flankLight.position.set(7.5, 4.2, 114);
+    this.root.add(this.flankLight);
+
+    this.doorLight = new THREE.PointLight(0x34ff88, 1.25, 20, 1.45);
     this.doorLight.position.set(0, 3.2, 110);
     this.root.add(this.doorLight);
+
+    // Dramatic captive spotlight over Pip in Engine Bay (Room 3)
+    this.pipSpotLight = new THREE.PointLight(0xffe4b5, 0.0, 16, 1.4);
+    this.pipSpotLight.position.set(0, 4.4, 58);
+    this.root.add(this.pipSpotLight);
 
     // Build crisp glowing floor chevron geometry
     const shape = new THREE.Shape();
@@ -139,6 +153,56 @@ export class ShipInterior {
               m.castShadow = name !== 'ship_floor_tile' && name !== 'ship_spawn_pad';
               m.receiveShadow = true;
               m.frustumCulled = true;
+              // Rainbow Reactor palette & selective HDR bloom ONLY on true neon/glow materials
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mat of mats) {
+                const sm = mat as THREE.MeshStandardMaterial;
+                if (!sm || !sm.emissive) continue;
+                const matName = sm.name || '';
+                const eLuma = sm.emissive.r * 0.3 + sm.emissive.g * 0.6 + sm.emissive.b * 0.1;
+                const isTrueGlow = eLuma > 0.22 || /Mat_Glow|Mat_Status_Light|PadCore/i.test(matName);
+                if (isTrueGlow) {
+                  if (matName === 'Mat_Glow_Cyan') {
+                    if (name === 'ship_wall_panel') {
+                      // Vivid neon magenta vertical strips on solid wall panels (alternating with cyan windows/floors!)
+                      sm.color.setHex(0xff5cf4);
+                      sm.emissive.setHex(0xe828e0);
+                    } else {
+                      sm.color.setHex(0x38f2ff);
+                      sm.emissive.setHex(0x22d3ee);
+                    }
+                  } else if (matName === 'Mat_Glow_Magenta') {
+                    sm.color.setHex(0xff5cf4);
+                    sm.emissive.setHex(0xe828e0);
+                  }
+                  sm.emissiveIntensity = Math.max(sm.emissiveIntensity || 1.0, 1.75);
+                  sm.toneMapped = false;
+                } else if (matName === 'Mat_Hull_Dark') {
+                  sm.color.setHex(0x1b1230);
+                  sm.roughness = 0.52;
+                  sm.metalness = 0.38;
+                } else if (matName === 'Mat_Hull_Mid') {
+                  sm.color.setHex(0x332257);
+                  sm.roughness = 0.48;
+                  sm.metalness = 0.35;
+                } else if (matName === 'Mat_Hull_Light') {
+                  sm.color.setHex(0x4c357a);
+                  sm.roughness = 0.44;
+                  sm.metalness = 0.32;
+                } else if (matName === 'Mat_Deck_Center') {
+                  sm.color.setHex(0x3b2c63);
+                  sm.roughness = 0.46;
+                  sm.metalness = 0.28;
+                } else if (matName === 'Mat_Deck_Trim') {
+                  sm.color.setHex(0x271a47);
+                  sm.roughness = 0.42;
+                  sm.metalness = 0.42;
+                } else if (matName === 'Mat_Hazard_Gold') {
+                  sm.color.setHex(0xffbe2e);
+                  sm.emissive.setHex(0xf59e0b);
+                  sm.emissiveIntensity = 0.45;
+                }
+              }
             }
           });
           loadedMap.set(name, gltf.scene);
@@ -344,7 +408,21 @@ export class ShipInterior {
     const cx = (room.bounds.minX + room.bounds.maxX) * 0.5;
     const cz = (room.bounds.minZ + room.bounds.maxZ) * 0.5;
     this.targetLightPos.set(cx, 6.2, cz);
-    this.roomLight.intensity = room.ambientIntensity;
+    this.roomLight.intensity = room.isOutdoor ? 0.5 : Math.max(2.1, room.ambientIntensity * 1.4);
+
+    // Rainbow Reactor per-room palette: vivid magenta, electric cyan, warm amber & reactor gold
+    const keyPalette = [0x22d3ee, 0xf028e8, 0xffd166, 0xa855f7, 0x38bdf8, 0x38bdf8];
+    const flankPalette = [0xf028e8, 0x22d3ee, 0xf028e8, 0x84cc16, 0xf59e0b, 0x38bdf8];
+    const roomIdx = Math.max(0, SHIP_ROOMS.indexOf(room));
+    this.targetLightColor.setHex(keyPalette[roomIdx % keyPalette.length]);
+    this.targetFlankColor.setHex(flankPalette[roomIdx % flankPalette.length]);
+    this.targetFlankPos.set(cx + (roomIdx % 2 === 0 ? 7.5 : -7.5), 4.4, cz - 2.5);
+    this.flankLight.intensity = room.isOutdoor ? 0.0 : 2.15;
+
+    this.isEngineBayActive = roomIdx === 2;
+    if (this.isEngineBayActive) {
+      this.pipSpotLight.position.set(cx, 4.6, cz - 1.5);
+    }
   }
 
   public setGuideWaypoints(waypoints: { x: number; z: number }[]): void {
@@ -434,6 +512,10 @@ export class ShipInterior {
     const lightBlend = 1 - Math.exp(-3.5 * dt);
     this.roomLight.color.lerp(this.targetLightColor, lightBlend);
     this.roomLight.position.lerp(this.targetLightPos, lightBlend);
+    this.flankLight.color.lerp(this.targetFlankColor, lightBlend);
+    this.flankLight.position.lerp(this.targetFlankPos, lightBlend);
+    const pipTarget = this.isEngineBayActive ? 2.4 + Math.sin(time * 2.2) * 0.25 : 0.0;
+    this.pipSpotLight.intensity += (pipTarget - this.pipSpotLight.intensity) * lightBlend;
 
     // Smooth opacity-only fade for doorways or room north walls that sit directly on the
     // camera-to-player sightline (e.g. after passing a doorway or in an E-W dogleg corridor).

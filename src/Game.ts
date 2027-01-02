@@ -25,6 +25,8 @@ import { CinematicCounterManager, type BufferedPostInput, type CinematicBoundsCo
 import { EnemyBrawlerRig, PlayerGoopyRig } from './visuals/CharacterRig';
 import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
+import { QualityManager, type QualityInfo, type QualityTier } from './visuals/QualityManager';
+import { PostProcessingPipeline } from './visuals/PostProcessing';
 import { CaptiveNpc } from './npc/CaptiveNpc';
 import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
@@ -41,6 +43,8 @@ export class Game {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private quality!: QualityManager;
+  private post!: PostProcessingPipeline;
   private audio = new CombatAudio();
   private input: InputManager;
   private raycaster = new THREE.Raycaster();
@@ -142,15 +146,16 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false, // MSAA handled inside HDR EffectComposer
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.quality = new QualityManager((info) => this.applyQualityInfo(info));
+    this.renderer.setPixelRatio(this.quality.getEffectivePixelRatio());
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -162,6 +167,9 @@ export class Game {
 
     this.scene.userData.camera = this.camera;
     this.arena = buildArena(this.scene);
+    this.arena.setShadowMapSize(this.quality.getShadowMapSize());
+    this.post = new PostProcessingPipeline(this.renderer, this.scene, this.camera, this.quality.getTier());
+    this.post.setSize(window.innerWidth, window.innerHeight);
 
     const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
     this.playerRig = new GltfCharacterVisual(this.scene, {
@@ -597,8 +605,38 @@ export class Game {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    this.post.dispose();
     this.playerRig.dispose();
     this.clearEnemies();
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    this.quality.setTier(tier, true);
+  }
+
+  public getQualityInfo(): QualityInfo {
+    return this.quality.getInfo();
+  }
+
+  private applyQualityInfo(info: QualityInfo): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.arena.setShadowMapSize(info.shadowMapSize);
+    this.post.applyQuality(info.tier, w, h, info.effectivePixelRatio);
+  }
+
+  private renderFrame(rawDt: number): void {
+    this.quality.recordFrame(rawDt);
+    const cinActive = this.cinematicCounter.isActive();
+    let focusDist = 7.5;
+    if (cinActive) {
+      const cinSlot = this.enemies.find((s) => s.id === (this.cinematicCounter as unknown as { enemyId?: number }).enemyId);
+      const mx = cinSlot ? (this.player.x + cinSlot.ai.x) * 0.5 : this.player.x;
+      const mz = cinSlot ? (this.player.z + cinSlot.ai.z) * 0.5 : this.player.z;
+      focusDist = Math.hypot(this.camera.position.x - mx, this.camera.position.y - 1.15, this.camera.position.z - mz);
+    }
+    this.post.setCinematicState(cinActive, focusDist);
+    this.post.render(rawDt);
   }
 
   private onResize(): void {
@@ -606,7 +644,9 @@ export class Game {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.quality.getEffectivePixelRatio());
     this.renderer.setSize(w, h);
+    this.post.setSize(w, h);
   }
 
   private flashFade(): void {
@@ -983,6 +1023,10 @@ export class Game {
   private triggerHitStop(duration: number, shake: number): void {
     this.hitStopTimer = Math.max(this.hitStopTimer, duration);
     this.shakeAmp = Math.max(this.shakeAmp, shake);
+    if (shake >= 0.14 || duration >= 0.045) {
+      const punch = Math.min(1.0, Math.max(shake * 2.2, duration * 8.0));
+      this.post.triggerImpactPunch(punch);
+    }
   }
 
   private step(rawDt: number): void {
@@ -1002,7 +1046,7 @@ export class Game {
       this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
       this.updateCamera(rawDt);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(rawDt);
       return;
     }
 
@@ -1055,7 +1099,7 @@ export class Game {
       this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
       this.updateCamera(rawDt);
       this.updateHUD();
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(rawDt);
       return;
     }
 
@@ -1078,7 +1122,7 @@ export class Game {
       this.updateScreenFeedback(rawDt * 0.25);
       this.updateCamera(rawDt);
       this.updateHUD();
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(rawDt);
       return;
     }
 
@@ -2048,7 +2092,7 @@ export class Game {
     this.collectibles.update(rawDt, this.gameTime, this.player, (def, stats) => this.handleCollectiblePickup(def, stats));
     this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
     this.updateHUD();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame(rawDt);
   }
 
   private cleanupCinematicState(cinSlot?: EnemySlot | null): void {

@@ -6,6 +6,7 @@ import { SpaceEnvironment } from './SpaceEnvironment';
 export interface ArenaController {
   update: (dt: number, time: number, playerPos?: { x: number; z: number }, camPos?: THREE.Vector3) => void;
   setPlayerEdgeDanger: (danger01: number, playerX: number, playerZ: number) => void;
+  setShadowMapSize: (size: number) => void;
 }
 
 function getBaseUrl(): string {
@@ -152,33 +153,39 @@ export function buildArena(scene: THREE.Scene): ArenaController {
   const spaceEnv = new SpaceEnvironment(scene);
 
   // 2. High-contrast 3-Point Space Lighting so BOTH red Goopy AND purple enemies pop!
-  const hemi = new THREE.HemisphereLight(0xe9d5ff, 0x475569, 1.18);
+  const hemi = new THREE.HemisphereLight(0xd8b4fe, 0x22103d, 0.86);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xfff8f0, 1.65);
+  const keyLight = new THREE.DirectionalLight(0xfff2d6, 1.95);
   keyLight.position.set(12, 22, 13);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.mapSize.set(2048, 2048);
   keyLight.shadow.camera.near = 2;
-  keyLight.shadow.camera.far = 56;
-  const d = 17.5;
+  keyLight.shadow.camera.far = 62;
+  const d = 19.5;
   keyLight.shadow.camera.left = -d;
   keyLight.shadow.camera.right = d;
   keyLight.shadow.camera.top = d;
   keyLight.shadow.camera.bottom = -d;
-  keyLight.shadow.bias = -0.0004;
-  keyLight.shadow.radius = 2.5;
+  keyLight.shadow.bias = -0.00035;
+  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.radius = 2.6;
   scene.add(keyLight);
+  scene.add(keyLight.target);
 
-  // Strong electric-cyan back rim light so purple enemies & dark outlines pop cleanly against purple space!
-  const rimCyan = new THREE.DirectionalLight(0x7dd3fc, 1.2);
+  // Electric-cyan back-left rim light so characters & dark outlines pop cleanly!
+  const rimCyan = new THREE.DirectionalLight(0x22d3ee, 1.48);
   rimCyan.position.set(-13, 11, -15);
   scene.add(rimCyan);
 
-  // Subtle warm-gold opposite flank fill for extra silhouette separation
-  const rimWarm = new THREE.DirectionalLight(0xfde68a, 0.42);
-  rimWarm.position.set(14, 8, -11);
-  scene.add(rimWarm);
+  // Vivid magenta-violet opposite rim light (Rainbow Reactor colorful cartoon rim!)
+  const rimMagenta = new THREE.DirectionalLight(0xf472b6, 0.88);
+  rimMagenta.position.set(14, 9, -11);
+  scene.add(rimMagenta);
+
+  let shadowFollowX = 0;
+  let shadowFollowZ = 0;
+  let shadowFollowInit = false;
 
   const R = CONFIG.arena.radius;
   const loader = new GLTFLoader();
@@ -311,6 +318,16 @@ export function buildArena(scene: THREE.Scene): ArenaController {
   let edgePlayerAngle = 0;
 
   return {
+    setShadowMapSize(size: number): void {
+      if (keyLight.shadow.mapSize.x !== size) {
+        keyLight.shadow.mapSize.set(size, size);
+        if (keyLight.shadow.map) {
+          keyLight.shadow.map.dispose();
+          keyLight.shadow.map = null;
+        }
+      }
+    },
+
     setPlayerEdgeDanger(danger01: number, playerX: number, playerZ: number): void {
       edgeDanger = Math.max(0, Math.min(1, danger01));
       if (edgeDanger > 0.01) {
@@ -318,8 +335,29 @@ export function buildArena(scene: THREE.Scene): ArenaController {
       }
     },
 
-    update(dt: number, time: number, _playerPos?: { x: number; z: number }, camPos?: THREE.Vector3): void {
+    update(dt: number, time: number, playerPos?: { x: number; z: number }, camPos?: THREE.Vector3): void {
       spaceEnv.update(dt, time, camPos);
+
+      // Follow player with directional shadow frustum so EVERY indoor room & Waves room gets real-time shadows!
+      if (playerPos) {
+        const jump = Math.hypot(playerPos.x - shadowFollowX, playerPos.z - shadowFollowZ);
+        if (!shadowFollowInit || jump > 12) {
+          shadowFollowX = playerPos.x;
+          shadowFollowZ = playerPos.z;
+          shadowFollowInit = true;
+        } else {
+          const b = 1 - Math.exp(-8 * dt);
+          shadowFollowX += (playerPos.x - shadowFollowX) * b;
+          shadowFollowZ += (playerPos.z - shadowFollowZ) * b;
+        }
+        // Snap lightly to texel grid to prevent shadow swimming
+        const snap = 0.25;
+        const sx = Math.round(shadowFollowX / snap) * snap;
+        const sz = Math.round(shadowFollowZ / snap) * snap;
+        keyLight.target.position.set(sx, 0, sz);
+        keyLight.position.set(sx + 12, 22, sz + 13);
+        keyLight.target.updateMatrixWorld();
+      }
 
       // Pulse the under-thruster energy rings
       const underPulse = 1.3 + Math.sin(time * 3.8) * 0.45;
@@ -346,13 +384,13 @@ export function buildArena(scene: THREE.Scene): ArenaController {
         if (edgeGlowMat) {
           edgeGlowMat.color.setHex(0x38bdf8);
           edgeGlowMat.emissive.setHex(0x38bdf8);
-          edgeGlowMat.emissiveIntensity = 1.35 + pulse * 0.55;
+          edgeGlowMat.emissiveIntensity = 1.65 + pulse * 0.65;
         }
         warningArcMat.opacity = 0;
       }
 
-      // Gently breathe space crystal emissive
-      const cGlow = 0.85 + Math.sin(time * 2.4) * 0.28;
+      // Gently breathe space crystal emissive (HDR > 1.0 for crisp selective bloom)
+      const cGlow = 1.48 + Math.sin(time * 2.4) * 0.35;
       for (const cm of crystalMats) {
         cm.emissiveIntensity = cGlow;
       }

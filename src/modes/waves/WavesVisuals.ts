@@ -90,8 +90,12 @@ export class WavesVisuals {
     this.roomLight.position.set(WAVES_ORIGIN_X, 6.2, WAVES_ORIGIN_Z);
     this.root.add(this.roomLight);
 
-    const hemi = new THREE.HemisphereLight(0xf1e9ff, 0x3b2a66, 1.95);
+    const hemi = new THREE.HemisphereLight(0xe9d5ff, 0x241347, 0.96);
     this.root.add(hemi);
+
+    const flank = new THREE.PointLight(0xf028e8, 2.25, 44, 1.2);
+    flank.position.set(WAVES_ORIGIN_X - 8, 4.5, WAVES_ORIGIN_Z - 6);
+    this.root.add(flank);
 
     this.buildFloorsAndWalls();
     this.buildBarricades();
@@ -117,7 +121,8 @@ export class WavesVisuals {
     this.boxHoloMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.95,
+      toneMapped: false,
       roughness: 0.2,
       metalness: 0.3,
     });
@@ -367,7 +372,8 @@ export class WavesVisuals {
       const glowMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x38bdf8,
-        emissiveIntensity: 1.2,
+        emissiveIntensity: 1.85,
+        toneMapped: false,
       });
       const glowBar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.74), glowMat);
       glowBar.position.set(0, 2.75, 0.04);
