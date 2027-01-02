@@ -38,12 +38,18 @@
           <div class="stat-item collectible-stat" id="stat-collectible-wrap">✦<span id="stat-collectibles">0/19</span></div>
           <div id="lock-badge" class="hidden">LOCKED</div>
           <button id="btn-mute" aria-label="Toggle Sound">🔊</button>
+          <button id="btn-pause" aria-label="Pause Game">⏸</button>
         </div>
         <div id="room-banner">CARGO BAY</div>
+        <div id="objective-prompt">Defeat the guards to unlock the bulkhead</div>
       </div>
     </div>
 
     <div id="callout"></div>
+    <div id="mission-intro-banner" class="hidden">
+      <div class="intro-kicker">MISSION 1 · BREAKOUT</div>
+      <div class="intro-sub">Fight through 6 decks to escape onto the Outer Hull</div>
+    </div>
     <div id="counter-prompt" class="hidden">COUNTER READY — PUNCH!</div>
 
     <div id="controls-hint" class="hidden">
@@ -83,6 +89,24 @@
       </div>
     </div>
 
+
+    <!-- Pause Menu Overlay (Story & Waves) -->
+    <div id="pause-overlay" class="mission-overlay hidden">
+      <div class="title-badge">PAUSED</div>
+      <h1 class="pause-title">GAME PAUSED</h1>
+      <div class="pause-volume-row">
+        <label for="pause-volume-slider">VOLUME</label>
+        <input id="pause-volume-slider" type="range" min="0" max="100" value="100" />
+        <span id="pause-volume-val">100%</span>
+      </div>
+      <div class="overlay-actions">
+        <button id="btn-pause-resume" class="mission-btn primary">RESUME</button>
+        <button id="btn-pause-retry" class="mission-btn secondary">RETRY ROOM</button>
+        <button id="btn-pause-restart" class="mission-btn secondary">RESTART</button>
+        <button id="btn-pause-menu" class="mission-btn ghost">MAIN MENU</button>
+      </div>
+    </div>
+
     <!-- Death / Checkpoint Overlay -->
     <div id="death-overlay" class="mission-overlay hidden">
       <h1 id="death-title">KNOCKED OUT</h1>
@@ -115,9 +139,12 @@
     <!-- Waves Mode HUD -->
     <div id="waves-hud" class="hidden">
       <div id="waves-top-right">
-        <div id="waves-points-plate">
-          <span class="pts-label">POINTS</span>
-          <strong id="waves-points-val">500</strong>
+        <div class="waves-top-row">
+          <div id="waves-points-plate">
+            <span class="pts-label">POINTS</span>
+            <strong id="waves-points-val">500</strong>
+          </div>
+          <button id="btn-waves-pause" class="waves-pause-btn" aria-label="Pause">⏸</button>
         </div>
         <div id="waves-points-popups"></div>
         <div id="waves-allies-list"></div>

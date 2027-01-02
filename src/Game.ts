@@ -131,6 +131,14 @@ export class Game {
   private controlsHintEl = document.getElementById('controls-hint')!;
   private touchControlsEl = document.getElementById('touch-controls')!;
   private roomBannerEl = document.getElementById('room-banner')!;
+  private objectivePromptEl = document.getElementById('objective-prompt');
+  private missionIntroEl = document.getElementById('mission-intro-banner');
+  private pauseOverlayEl = document.getElementById('pause-overlay');
+  private pauseRetryBtn = document.getElementById('btn-pause-retry');
+  private pauseVolSlider = document.getElementById('pause-volume-slider') as HTMLInputElement | null;
+  private pauseVolVal = document.getElementById('pause-volume-val');
+  private paused = false;
+  private missionIntroTimer = 0;
   private titleOverlay = document.getElementById('title-overlay')!;
   private victoryOverlay = document.getElementById('victory-overlay')!;
   private deathTitleEl = document.getElementById('death-title')!;
@@ -212,6 +220,11 @@ export class Game {
         }
         return;
       }
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (this.togglePause()) e.preventDefault();
+        return;
+      }
+      if (this.paused) return;
       if (e.code === 'KeyE') {
         if (this.tryInteract()) e.preventDefault();
       }
@@ -724,6 +737,9 @@ export class Game {
   }
 
   public startWaves(): void {
+    this.setPaused(false);
+    if (this.objectivePromptEl) this.objectivePromptEl.classList.add('hidden');
+    if (this.missionIntroEl) this.missionIntroEl.classList.add('hidden');
     this.mode = 'waves';
     this.kills = 0;
     this.perfectParries = 0;
@@ -740,7 +756,64 @@ export class Game {
     this.flashFade();
   }
 
+  private restoreShipModeState(): void {
+    this.mode = 'mission';
+    if (this.waves.isActive()) this.waves.stop();
+    this.ship.root.visible = true;
+    setLevelCollisionResolver((pos, radius) => {
+      resolveShipCollision(pos, radius, (doorId) => this.ship.doors.isBlocking(doorId));
+    });
+    if (this.objectivePromptEl) this.objectivePromptEl.classList.remove('hidden');
+  }
+
+  public togglePause(): boolean {
+    const isPlaying = this.mode === 'waves' ? this.waves.screen === 'playing' : this.mission.screen === 'playing';
+    if (!isPlaying || this.dialogueUI.isActive() || this.captiveNpc.isPanActive()) return false;
+    this.setPaused(!this.paused);
+    return true;
+  }
+
+  public setPaused(next: boolean): void {
+    this.paused = next;
+    if (this.pauseOverlayEl) {
+      this.pauseOverlayEl.classList.toggle('hidden', !next);
+    }
+    if (this.pauseRetryBtn) {
+      this.pauseRetryBtn.classList.toggle('hidden', this.mode !== 'mission');
+    }
+    this.touchControlsEl.classList.toggle('hud-cutscene-hidden', next);
+  }
+
+  private updateObjectivePrompt(): void {
+    if (!this.objectivePromptEl || this.mode !== 'mission') return;
+    const room = this.mission.getCurrentRoom();
+    const cleared = this.mission.clearedRooms.has(room.index);
+    const living = this.getLivingEnemies().length;
+    let text = '';
+    if (room.isOutdoor) {
+      text = living > 0 ? 'Break free! Defeat the final wave (watch the edge!)' : 'Outer Hull secured!';
+    } else if (!cleared && living > 0) {
+      if (room.index === this.captiveNpc.roomIndex) {
+        text = 'Defeat Pip\'s captors (' + living + ' remaining)';
+      } else {
+        text = 'Defeat the alien guards (' + living + ' remaining)';
+      }
+    } else if (room.index === this.captiveNpc.roomIndex && this.captiveNpc.canInteract()) {
+      text = 'Press [E] to talk to Pip — or proceed north';
+    } else if (room.exitDoorId === 'door_airlock') {
+      text = 'Step through the Airlock to the Outer Hull!';
+    } else {
+      const nextRoom = SHIP_ROOMS[room.index + 1];
+      text = nextRoom ? 'Proceed north to ' + nextRoom.name : 'Escape to the Outer Hull!';
+    }
+    if (this.objectivePromptEl.textContent !== text) {
+      this.objectivePromptEl.textContent = text;
+    }
+  }
+
   public startMission(): void {
+    this.setPaused(false);
+    this.restoreShipModeState();
     this.flashFade();
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
@@ -755,11 +828,19 @@ export class Game {
     this.placePlayerAt(startRoom.checkpointPos);
     this.ship.setRoomLighting(startRoom);
     this.roomBannerEl.textContent = startRoom.name;
+    // Show brief non-blocking Mission 1 Breakout intro banner
+    if (this.missionIntroEl) {
+      this.missionIntroEl.classList.remove('hidden');
+      this.missionIntroTimer = 3.8;
+    }
     // Immediately begin Room 1 encounter so action starts crisp!
     this.mission.beginRoomEncounter(startRoom);
+    this.updateObjectivePrompt();
   }
 
   public startMissionAtRoom(roomIndex: number): void {
+    this.setPaused(false);
+    this.restoreShipModeState();
     const idx = Math.max(0, Math.min(SHIP_ROOMS.length - 1, roomIndex));
     this.resetRuntimeVisualState();
     this.dialogueUI.close();
@@ -805,6 +886,10 @@ export class Game {
   }
 
   public quitToTitle(): void {
+    this.setPaused(false);
+    this.restoreShipModeState();
+    if (this.missionIntroEl) this.missionIntroEl.classList.add('hidden');
+    this.missionIntroTimer = 0;
     this.flashFade();
     this.resetRuntimeVisualState();
     this.placePlayerAt(SHIP_ROOMS[0].checkpointPos);
@@ -1031,6 +1116,8 @@ export class Game {
   }
 
   private step(rawDt: number): void {
+    if (this.paused) { this.renderFrame(0); return; }
+    if (this.missionIntroTimer > 0) { this.missionIntroTimer = Math.max(0, this.missionIntroTimer - rawDt); if (this.missionIntroTimer <= 0 && this.missionIntroEl) this.missionIntroEl.classList.add('hidden'); }
     const isPlaying = this.mode === 'waves' ? this.waves.screen === 'playing' : this.mission.screen === 'playing';
     if (!isPlaying) {
       if (this.mode === 'waves') {
@@ -2455,6 +2542,7 @@ export class Game {
 
     this.statWaveEl.textContent = (this.mission.currentRoomIndex + 1) + '/' + SHIP_ROOMS.length;
     this.statKillsEl.textContent = String(this.kills);
+    this.updateObjectivePrompt();
     this.statPerfectEl.textContent = String(this.perfectParries);
     this.lockBadgeEl.classList.toggle('hidden', this.getLockedEnemy() === null);
 

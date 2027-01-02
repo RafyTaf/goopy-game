@@ -152,6 +152,7 @@ export class CombatAudio {
   private masterFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private masterVolume = 1.0;
   private lastFootstepIdx = -1;
 
   private buffers = new Map<string, AudioBuffer>();
@@ -207,7 +208,7 @@ export class CombatAudio {
     this.ctx = ctx;
 
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 1;
+    this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
     this.masterGain.connect(ctx.destination);
 
     this.masterFilter = ctx.createBiquadFilter();
@@ -295,9 +296,22 @@ export class CombatAudio {
     if (this.masterGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(m ? 0 : 1, now, 0.03);
+      this.masterGain.gain.setTargetAtTime(m ? 0 : this.masterVolume, now, 0.03);
     }
     if (this.ctx && !m && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
+  public setVolume(v: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, v));
+    if (this.masterGain && this.ctx && !this.muted) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, now, 0.02);
+    }
+  }
+
+  public getVolume(): number {
+    return this.masterVolume;
   }
 
   public isMuted(): boolean {
