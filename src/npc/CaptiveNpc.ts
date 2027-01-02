@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { applyCartoonCelShading } from '../visuals/StylizedMaterials';
+import { getCharacterSuitNormalMap } from '../visuals/ProceduralTextures';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SHIP_ROOMS, type RoomDef } from '../level/ShipLayout';
 import type { NpcAnimMood } from '../story/types';

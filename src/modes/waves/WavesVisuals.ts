@@ -13,6 +13,8 @@ import {
 import { MAX_BARRICADE_BOARDS, type BarricadeSystem } from './BarricadeSystem';
 import type { MysteryBoxState } from './MysteryBoxSystem';
 import type { PerkId, PowerupDrop } from './types';
+import { getDeckTextures } from '../../visuals/ProceduralTextures';
+import { buildSlimePuddle } from '../../visuals/RainbowReactorProp';
 
 interface WallCutawayEntry {
   mesh: THREE.Object3D;
@@ -177,7 +179,18 @@ export class WavesVisuals {
   }
 
   private buildFloorsAndWalls(): void {
-    const floorMat = new THREE.MeshStandardMaterial({
+    const deckPbr = getDeckTextures();
+      const wavesFloorNorm = deckPbr.normalMap.clone();
+      wavesFloorNorm.needsUpdate = true;
+      wavesFloorNorm.repeat.set(5, 5);
+      const wavesFloorRough = deckPbr.roughnessMap.clone();
+      wavesFloorRough.needsUpdate = true;
+      wavesFloorRough.repeat.set(5, 5);
+      const floorMat = new THREE.MeshStandardMaterial({
+        normalMap: wavesFloorNorm,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: wavesFloorRough,
+        envMapIntensity: 1.2,
       color: 0x342a5c,
       roughness: 0.48,
       metalness: 0.38,
@@ -328,6 +341,14 @@ export class WavesVisuals {
       buildSegmentedWall('z', room.bounds.maxX, room.bounds.minZ, room.bounds.maxZ, false);
 
       // Room overhead light
+      // Add goopy lime-green slime puddles near room edges to match Rainbow Reactor ship aesthetic
+      const puddleA = buildSlimePuddle(1.35, 0.7 + room.id.length);
+      puddleA.position.set(cx - w * 0.34, 0.02, cz - d * 0.30);
+      this.root.add(puddleA);
+      const puddleB = buildSlimePuddle(1.1, 2.4 + room.id.length);
+      puddleB.position.set(cx + w * 0.35, 0.02, cz + d * 0.28);
+      this.root.add(puddleB);
+
       const pLight = new THREE.PointLight(room.accentColor, 2.4, 36, 1.25);
       pLight.position.set(cx, 4.8, cz);
       this.root.add(pLight);

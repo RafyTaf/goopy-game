@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyCartoonCelShading } from './StylizedMaterials';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -504,6 +505,19 @@ export class GltfCharacterVisual implements CharacterVisual {
                   if ((c as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
                     const sm = c as THREE.MeshStandardMaterial;
                     sm.emissive = sm.emissive || new THREE.Color(0x000000);
+                    const isGlossy = /hat|helmet|brass|gold|visor|metal|crown|glove/i.test((sm.name || '') + ' ' + m.name);
+                    if (isGlossy) {
+                      sm.roughness = Math.min(sm.roughness ?? 0.4, 0.22);
+                      sm.metalness = Math.max(sm.metalness ?? 0.2, 0.55);
+                      sm.envMapIntensity = 1.35;
+                    } else {
+                      sm.envMapIntensity = 0.85;
+                    }
+                    applyCartoonCelShading(sm, {
+                      rimColor: this.role === 'player' ? 0x38f2ff : 0xf472b6,
+                      rimStrength: this.role === 'player' ? 0.62 : 0.52,
+                      celStrength: 0.65,
+                    });
                     this.bodyMaterials.push(sm);
                   }
                   return c;
@@ -514,6 +528,19 @@ export class GltfCharacterVisual implements CharacterVisual {
                 if ((c as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
                   const sm = c as THREE.MeshStandardMaterial;
                   sm.emissive = sm.emissive || new THREE.Color(0x000000);
+                  const isGlossy = /hat|helmet|brass|gold|visor|metal|crown|glove/i.test((sm.name || '') + ' ' + m.name);
+                  if (isGlossy) {
+                    sm.roughness = Math.min(sm.roughness ?? 0.4, 0.22);
+                    sm.metalness = Math.max(sm.metalness ?? 0.2, 0.55);
+                    sm.envMapIntensity = 1.35;
+                  } else {
+                    sm.envMapIntensity = 0.85;
+                  }
+                  applyCartoonCelShading(sm, {
+                    rimColor: this.role === 'player' ? 0x38f2ff : 0xf472b6,
+                    rimStrength: this.role === 'player' ? 0.62 : 0.52,
+                    celStrength: 0.65,
+                  });
                   this.bodyMaterials.push(sm);
                 }
               }

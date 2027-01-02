@@ -27,6 +27,7 @@ import { GltfCharacterVisual } from './visuals/GltfCharacterRig';
 import { EffectsManager } from './visuals/Effects';
 import { QualityManager, type QualityInfo, type QualityTier } from './visuals/QualityManager';
 import { PostProcessingPipeline } from './visuals/PostProcessing';
+import { buildSpaceStationEnvMap } from './visuals/EnvironmentMap';
 import { CaptiveNpc } from './npc/CaptiveNpc';
 import { VoiceBarks } from './npc/VoiceBarks';
 import { DialogueUI } from './ui/Dialogue';
@@ -174,6 +175,8 @@ export class Game {
     );
 
     this.scene.userData.camera = this.camera;
+    this.scene.environment = buildSpaceStationEnvMap(this.renderer);
+    this.scene.environmentIntensity = 0.88;
     this.arena = buildArena(this.scene);
     this.arena.setShadowMapSize(this.quality.getShadowMapSize());
     this.post = new PostProcessingPipeline(this.renderer, this.scene, this.camera, this.quality.getTier());

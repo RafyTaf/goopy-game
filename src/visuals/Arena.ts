@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CONFIG } from '../config';
 import { SpaceEnvironment } from './SpaceEnvironment';
+import { getOutdoorDeckPbrMaps } from './ProceduralTextures';
 
 export interface ArenaController {
   update: (dt: number, time: number, playerPos?: { x: number; z: number }, camPos?: THREE.Vector3) => void;
@@ -215,10 +216,15 @@ export function buildArena(scene: THREE.Scene): ArenaController {
       if (!(child as THREE.Mesh).isMesh) return;
       const mesh = child as THREE.Mesh;
       if (mesh.name.includes('DeckTop')) {
+        const deckMaps = getOutdoorDeckPbrMaps();
         mesh.material = new THREE.MeshStandardMaterial({
           map: floorTex,
-          roughness: 0.58,
-          metalness: 0.14,
+          normalMap: deckMaps.normalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: deckMaps.roughnessMap,
+          roughness: 0.50,
+          metalness: 0.34,
+          envMapIntensity: 1.15,
         });
         mesh.receiveShadow = true;
       } else if (mesh.name.includes('EdgeGlowTrim')) {

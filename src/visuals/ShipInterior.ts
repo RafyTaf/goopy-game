@@ -10,6 +10,8 @@ import {
   type SpawnPadDef,
 } from '../level/ShipLayout';
 import { DoorManager } from '../level/Doors';
+import { getDeckTextures, getHullWallTextures } from './ProceduralTextures';
+import { buildRainbowReactorCore, buildSlimePuddle, type RainbowReactorHandle } from './RainbowReactorProp';
 
 function getBaseUrl(): string {
   return (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL || './';
@@ -47,6 +49,7 @@ export class ShipInterior {
   private guideArrows: GuideArrow[] = [];
   private guideGroup = new THREE.Group();
   private padCores: THREE.MeshStandardMaterial[] = [];
+  private reactors: RainbowReactorHandle[] = [];
 
   private roomLight: THREE.PointLight;
   private flankLight: THREE.PointLight;
@@ -127,6 +130,8 @@ export class ShipInterior {
 
   private async loadAndAssemble(): Promise<void> {
     const loader = new GLTFLoader();
+    const deckTex = getDeckTextures();
+    const hullTex = getHullWallTextures();
     const base = getBaseUrl() + 'models/';
     const names = [
       'ship_floor_tile',
@@ -178,25 +183,45 @@ export class ShipInterior {
                   sm.emissiveIntensity = Math.max(sm.emissiveIntensity || 1.0, 1.75);
                   sm.toneMapped = false;
                 } else if (matName === 'Mat_Hull_Dark') {
-                  sm.color.setHex(0x1b1230);
-                  sm.roughness = 0.52;
-                  sm.metalness = 0.38;
+                  sm.color.setHex(0x1f1438);
+                  sm.normalMap = hullTex.normalMap;
+                  sm.normalScale = new THREE.Vector2(0.75, 0.75);
+                  sm.roughnessMap = hullTex.roughnessMap;
+                  sm.roughness = 0.54;
+                  sm.metalness = 0.44;
+                  sm.envMapIntensity = 1.1;
                 } else if (matName === 'Mat_Hull_Mid') {
-                  sm.color.setHex(0x332257);
-                  sm.roughness = 0.48;
-                  sm.metalness = 0.35;
-                } else if (matName === 'Mat_Hull_Light') {
-                  sm.color.setHex(0x4c357a);
-                  sm.roughness = 0.44;
-                  sm.metalness = 0.32;
-                } else if (matName === 'Mat_Deck_Center') {
-                  sm.color.setHex(0x3b2c63);
+                  sm.color.setHex(0x382661);
+                  sm.normalMap = hullTex.normalMap;
+                  sm.normalScale = new THREE.Vector2(0.85, 0.85);
+                  sm.roughnessMap = hullTex.roughnessMap;
                   sm.roughness = 0.46;
-                  sm.metalness = 0.28;
-                } else if (matName === 'Mat_Deck_Trim') {
-                  sm.color.setHex(0x271a47);
-                  sm.roughness = 0.42;
                   sm.metalness = 0.42;
+                  sm.envMapIntensity = 1.15;
+                } else if (matName === 'Mat_Hull_Light') {
+                  sm.color.setHex(0x523985);
+                  sm.normalMap = hullTex.normalMap;
+                  sm.normalScale = new THREE.Vector2(0.7, 0.7);
+                  sm.roughnessMap = hullTex.roughnessMap;
+                  sm.roughness = 0.42;
+                  sm.metalness = 0.38;
+                  sm.envMapIntensity = 1.2;
+                } else if (matName === 'Mat_Deck_Center') {
+                  sm.color.setHex(0xd8ccff);
+                  sm.map = deckTex.map;
+                  sm.normalMap = deckTex.normalMap;
+                  sm.normalScale = new THREE.Vector2(1.05, 1.05);
+                  sm.roughnessMap = deckTex.roughnessMap;
+                  sm.roughness = 0.52;
+                  sm.metalness = 0.36;
+                  sm.envMapIntensity = 1.15;
+                } else if (matName === 'Mat_Deck_Trim') {
+                  sm.color.setHex(0x2b1c50);
+                  sm.normalMap = deckTex.normalMap;
+                  sm.normalScale = new THREE.Vector2(0.8, 0.8);
+                  sm.roughness = 0.38;
+                  sm.metalness = 0.48;
+                  sm.envMapIntensity = 1.25;
                 } else if (matName === 'Mat_Hazard_Gold') {
                   sm.color.setHex(0xffbe2e);
                   sm.emissive.setHex(0xf59e0b);
@@ -400,6 +425,45 @@ export class ShipInterior {
       }
     }
 
+    // 5. Rainbow Reactor Hero Centerpieces & Glossy Goopy Lime-Green Slime Puddles!
+    // Hero Rainbow Reactor in Engine Bay (Room 3) behind Pip & the Titan guard
+    const engineReactor = buildRainbowReactorCore(1.05, true);
+    engineReactor.group.position.set(14.8, 0, 76.0);
+    this.root.add(engineReactor.group);
+    this.reactors.push(engineReactor);
+
+    // Compact secondary Rainbow Reactor column in Room 1 Cargo Bay back-left alcove
+    const cargoReactor = buildRainbowReactorCore(0.68, true);
+    cargoReactor.group.position.set(-10.8, 0, 132.2);
+    this.root.add(cargoReactor.group);
+    this.reactors.push(cargoReactor);
+
+    // Glossy goopy lime-green slime puddles leaking near tubes, corners & walls across Rooms 1-5
+    const slimeSpots: Array<[number, number, number, number]> = [
+      // Room 1 Cargo Bay
+      [-10.2, 133.6, 1.55, 0.4],
+      [9.8, 134.0, 1.25, 1.9],
+      [-7.6, 141.8, 1.15, 2.7],
+      // Room 2 Security Junction
+      [-7.5, 114.5, 1.35, 1.1],
+      [7.8, 119.0, 1.20, 4.2],
+      // Room 3 Engine Bay (Pip's room — leaking around the reactor & tubes!)
+      [14.0, 77.6, 1.45, 0.8],
+      [5.5, 78.0, 1.50, 2.2],
+      [18.2, 88.8, 1.25, 3.6],
+      // Room 4 Armory & Lab
+      [-9.8, 50.2, 1.40, 1.4],
+      [9.6, 56.5, 1.30, 5.1],
+      // Room 5 Airlock Command
+      [-7.2, 31.5, 1.30, 0.5],
+      [7.4, 34.2, 1.25, 2.9],
+    ];
+    for (const [sx, sz, rad, rot] of slimeSpots) {
+      const puddle = buildSlimePuddle(rad, rot);
+      puddle.position.set(sx, 0.018, sz);
+      this.root.add(puddle);
+    }
+
     this.loaded = true;
   }
 
@@ -545,6 +609,8 @@ export class ShipInterior {
         occ.group.visible = occ.currentAlpha > 0.04;
       }
     }
+
+    for (const r of this.reactors) r.update(time);
 
     // Pulse spawn pad cores subtly
     const padPulse = 1.3 + Math.sin(time * 3.8) * 0.45;
