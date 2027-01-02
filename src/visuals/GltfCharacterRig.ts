@@ -29,6 +29,9 @@ export interface GltfCharacterOptions {
 }
 
 export class GltfCharacterVisual implements CharacterVisual {
+  /** Degrees to tilt Goopy's face + hat up toward the ~25° gameplay camera (0 = original). */
+  public static readonly FACE_PITCH_DEG = 18;
+
   public readonly root = new THREE.Group();
 
   private scene: THREE.Scene;
@@ -145,6 +148,11 @@ export class GltfCharacterVisual implements CharacterVisual {
   private eyeMap: THREE.Texture | null = null;
   private eyelidL: THREE.Object3D | null = null;
   private eyelidR: THREE.Object3D | null = null;
+  // Face pitch experiment: tilt Goopy's face + hat up toward the gameplay camera (degrees, + = look up)
+  private facePitchDeg = GltfCharacterVisual.FACE_PITCH_DEG;
+  private facePitchApplied = false;
+  private hatBone: THREE.Object3D | null = null;
+  private facePitchPivot: THREE.Object3D | null = null;
   private eyeLookWorldX: number | null = null;
   private eyeLookWorldZ: number | null = null;
   private curEyeU = 0;
@@ -697,6 +705,60 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
   }
 
+  /**
+   * Rotate Goopy's eye / eye-rim / face-detail vertices up around the ball's center so the face
+   * reads from the ~25° gameplay camera. The hat + eyelids are bones parented to the body bone
+   * (whose origin is the ball center), so they ride a pivot at that center that carries the same rotation.
+   * Art, proportions and animation clips are untouched.
+   */
+  private applyFacePitchGeometry(model: THREE.Object3D): void {
+    const deg = this.facePitchDeg;
+    if (!deg || !this.bodyBone) return;
+    model.updateMatrixWorld(true);
+    const center = new THREE.Vector3();
+    this.bodyBone.getWorldPosition(center);
+    model.worldToLocal(center);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -THREE.MathUtils.degToRad(deg));
+    const v = new THREE.Vector3();
+    model.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !/^Goopy_(Eyes|Eye_Rims|Face_Details)$/.test(m.name)) return;
+      m.geometry = m.geometry.clone();
+      const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+      const nor = m.geometry.attributes.normal as THREE.BufferAttribute | undefined;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).sub(center).applyQuaternion(q).add(center);
+        pos.setXYZ(i, v.x, v.y, v.z);
+        if (nor) {
+          v.fromBufferAttribute(nor, i).applyQuaternion(q);
+          nor.setXYZ(i, v.x, v.y, v.z);
+        }
+      }
+      pos.needsUpdate = true;
+      if (nor) nor.needsUpdate = true;
+      m.geometry.computeBoundingBox();
+      m.geometry.computeBoundingSphere();
+    });
+    this.facePitchApplied = true;
+  }
+
+  /**
+   * Put the hat + eyelid bones under a pivot at the body-bone origin (ball center). The pivot is not
+   * animated, so the pitch is stable: writing the bones directly would stack up, because the mixer
+   * only rewrites a bone when its animated value changes.
+   */
+  private setupFacePitchPivot(): void {
+    if (!this.bodyBone || this.facePitchPivot) return;
+    const pivot = new THREE.Group();
+    pivot.name = 'facePitchPivot';
+    this.bodyBone.add(pivot);
+    for (const bone of [this.hatBone, this.eyelidL, this.eyelidR]) {
+      if (bone && bone.parent === this.bodyBone) pivot.attach(bone);
+    }
+    pivot.rotation.x = -THREE.MathUtils.degToRad(this.facePitchDeg);
+    this.facePitchPivot = pivot;
+  }
+
   public setEyeLookTarget(worldX: number | null, worldZ: number | null): void {
     this.eyeLookWorldX = worldX;
     this.eyeLookWorldZ = worldZ;
@@ -802,6 +864,7 @@ export class GltfCharacterVisual implements CharacterVisual {
           }
           if (this.role === 'player') {
             if (obj.name === 'eyelid.L' || obj.name === 'eyelidL') this.eyelidL = obj;
+            if (obj.name === 'hat') this.hatBone = obj;
             if (obj.name === 'eyelid.R' || obj.name === 'eyelidR') this.eyelidR = obj;
             if ((obj as THREE.Mesh).isMesh && obj.name.toLowerCase().includes('goopy_eyes')) {
               const mat = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -821,6 +884,10 @@ export class GltfCharacterVisual implements CharacterVisual {
         }
         this.modelGroup.add(model);
         this.mixer = new THREE.AnimationMixer(model);
+        if (this.role === 'player') {
+          this.applyFacePitchGeometry(model);
+          if (this.facePitchApplied) this.setupFacePitchPivot();
+        }
 
         for (const clip of gltf.animations) {
           const action = this.mixer.clipAction(clip);
@@ -1693,6 +1760,7 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
     this.shadowBlob.visible = fadeAlpha > 0.15;
+
   }
 
   private updateAliveEyes(state: EntityVisualState, dt: number): void {
