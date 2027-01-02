@@ -407,7 +407,15 @@ export class InputManager {
     window.addEventListener('blur', reset);
     window.addEventListener('pagehide', reset);
     window.addEventListener('orientationchange', reset);
-    window.addEventListener('resize', reset);
+    // iOS Safari fires resize when its toolbar shows/hides mid-drag; only reset on a real orientation flip.
+    let wasLandscape = window.innerWidth > window.innerHeight;
+    window.addEventListener('resize', () => {
+      const isLandscape = window.innerWidth > window.innerHeight;
+      if (isLandscape !== wasLandscape) {
+        wasLandscape = isLandscape;
+        reset();
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) reset();
     });
