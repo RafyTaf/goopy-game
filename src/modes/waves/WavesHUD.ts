@@ -202,19 +202,9 @@ export class WavesHUD {
 
   private renderRoundNumber(round: number): void {
     this.lastRoundShown = round;
-    if (round <= 5) {
-      // Classic Zombies tally marks for rounds 1..5!
-      this.roundNumberEl.classList.add('hidden');
-      this.roundTalliesEl.classList.remove('hidden');
-      let marks = '';
-      for (let i = 0; i < round; i++) {
-        marks += `<span class="tally-mark${i === 4 ? ' tally-slash' : ''}"></span>`;
-      }
-      this.roundTalliesEl.innerHTML = marks;
-    } else {
-      this.roundTalliesEl.classList.add('hidden');
-      this.roundNumberEl.classList.remove('hidden');
-      this.roundNumberEl.textContent = String(round);
-    }
+    this.roundTalliesEl.classList.add('hidden');
+    this.roundNumberEl.classList.remove('hidden');
+    this.roundNumberEl.textContent = String(round);
   }
+
 }

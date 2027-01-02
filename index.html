@@ -38,8 +38,13 @@
               <rect x="2.8" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
               <rect x="9.4" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
             </svg>
-          </button>
-        </div>
+              </button>
+            </div>
+            <div class="waves-round-meta">
+              <div id="waves-room-name" class="waves-room-pill">HOLDING DECK</div>
+              <div id="waves-enemies-left" class="waves-enemies-pill">6 LEFT</div>
+            </div>
+          </div>
         <div id="objective-prompt">Defeat the guards to unlock the bulkhead</div>
         <div id="stat-collectible-wrap" class="hud-collectible-row">
           <svg class="hud-crystal-icon" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
@@ -147,25 +152,24 @@
             <span class="pts-label">POINTS</span>
             <strong id="waves-points-val">500</strong>
           </div>
-          <button id="btn-waves-pause" class="waves-pause-btn game-pause-btn" aria-label="Pause Game">
+          <div class="waves-round-stack">
+            <div class="waves-round-row">
+              <div id="waves-round-badge"><span class="round-label">ROUND</span> <span id="waves-round-num" class="round-num">1</span><span id="waves-round-tallies" class="round-tallies hidden"></span></div>
+              <button id="btn-waves-pause" class="waves-pause-btn game-pause-btn" aria-label="Pause Game">
             <svg class="pause-glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
               <rect x="2.8" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
               <rect x="9.4" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
             </svg>
-          </button>
+              </button>
+            </div>
+            <div class="waves-round-meta">
+              <div id="waves-room-name" class="waves-room-pill">HOLDING DECK</div>
+              <div id="waves-enemies-left" class="waves-enemies-pill">6 LEFT</div>
+            </div>
+          </div>
         </div>
         <div id="waves-points-popups"></div>
         <div id="waves-allies-list"></div>
-      </div>
-
-      <div id="waves-round-badge">
-        <div class="round-label">ROUND</div>
-        <div id="waves-round-tallies" class="round-tallies"></div>
-        <div id="waves-round-num" class="round-num hidden">1</div>
-        <div class="waves-round-meta">
-          <div id="waves-room-name" class="waves-room-pill">HOLDING DECK</div>
-          <div id="waves-enemies-left" class="waves-enemies-pill">6 LEFT</div>
-        </div>
       </div>
 
       <div id="waves-status-strip"></div>

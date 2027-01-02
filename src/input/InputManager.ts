@@ -12,7 +12,21 @@ export class InputManager {
 
   private joyX = 0;
   private joyZ = 0;
+  /** Mouse/pen pointer currently driving the stick (touch uses joyTouchId). */
   private joyPointerId: number | null = null;
+  /** Touch.identifier of the finger driving the stick. */
+  private joyTouchId: number | null = null;
+  private joyBaseEl: HTMLElement | null = null;
+  /** Touch identifiers currently on screen, tracked from touch events (no allocation after startup). */
+  private readonly activeTouches = new Set<number>();
+  private lastTouchEventAt = 0;
+  private attackPointerId: number | null = null;
+  private attackTouchId: number | null = null;
+  private parryPointerId: number | null = null;
+  private parryTouchId: number | null = null;
+  private dodgePointerId: number | null = null;
+  private dodgeTouchId: number | null = null;
+  private inputLocked = false;
   private joyCenterX = 0;
   private joyCenterY = 0;
   private joyRadius = 52;
@@ -38,6 +52,7 @@ export class InputManager {
     this.bindKeyboard();
     this.bindPointerAndMouse(canvas);
     this.bindTouchUI();
+    this.bindGlobalResets();
   }
 
   private fireGesture(): void {
@@ -76,16 +91,6 @@ export class InputManager {
       if (code === 'KeyJ') {
         this.attackReleasedQueue = true;
       }
-    });
-
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.mouseLeftDown = false;
-      this.mouseRightDown = false;
-      this.touchAttackHeld = false;
-      this.touchParryHeld = false;
-      this.joyX = 0;
-      this.joyZ = 0;
     });
   }
 
@@ -134,18 +139,53 @@ export class InputManager {
 
   private bindTouchUI(): void {
     const joyBase = document.getElementById('joy-base');
+    this.joyBaseEl = joyBase;
     this.joyKnobEl = document.getElementById('joy-knob');
 
     if (joyBase) {
+      // Touch: driven by Touch events and tracked by Touch.identifier, so the release is
+      // seen on window even if it lands outside the stick or pointer capture is lost.
+      joyBase.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          this.fireGesture();
+          if (this.inputLocked) return;
+          // A stale stick whose finger is gone must not block a fresh touch.
+          if (this.joyTouchId !== null && !this.activeTouches.has(this.joyTouchId)) this.releaseJoy();
+          if (this.joyTouchId !== null || this.joyPointerId !== null) return;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          this.joyTouchId = t.identifier;
+          this.activeTouches.add(t.identifier);
+          const rect = joyBase.getBoundingClientRect();
+          this.joyCenterX = rect.left + rect.width / 2;
+          this.joyCenterY = rect.top + rect.height / 2;
+          this.joyRadius = rect.width * 0.42;
+          this.updateJoyFromPoint(t.clientX, t.clientY);
+        },
+        { passive: false },
+      );
+
+      // Mouse / pen keep using pointer events.
       joyBase.addEventListener(
         'pointerdown',
         (e) => {
+          if (e.pointerType === 'touch') {
+            e.preventDefault();
+            return;
+          }
           e.preventDefault();
           e.stopPropagation();
           this.fireGesture();
-          if (this.joyPointerId !== null) return;
+          if (this.inputLocked) return;
+          if (this.joyPointerId !== null || this.joyTouchId !== null) return;
           this.joyPointerId = e.pointerId;
-          joyBase.setPointerCapture(e.pointerId);
+          try {
+            joyBase.setPointerCapture(e.pointerId);
+          } catch {
+            /* ignore */
+          }
           const rect = joyBase.getBoundingClientRect();
           this.joyCenterX = rect.left + rect.width / 2;
           this.joyCenterY = rect.top + rect.height / 2;
@@ -154,88 +194,125 @@ export class InputManager {
         },
         { passive: false },
       );
-
-      joyBase.addEventListener(
-        'pointermove',
-        (e) => {
-          if (e.pointerId !== this.joyPointerId) return;
-          e.preventDefault();
-          this.updateJoyFromPoint(e.clientX, e.clientY);
-        },
-        { passive: false },
-      );
-
-      const endJoy = (e: PointerEvent) => {
-        if (e.pointerId !== this.joyPointerId) return;
-        this.joyPointerId = null;
-        this.joyX = 0;
-        this.joyZ = 0;
-        if (this.joyKnobEl) {
-          this.joyKnobEl.style.transform = 'translate(-50%, -50%)';
-        }
-      };
-      joyBase.addEventListener('pointerup', endJoy);
-      joyBase.addEventListener('pointercancel', endJoy);
     }
 
-    const bindBtn = (id: string, onDown: () => void, onUp: () => void) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener(
-        'pointerdown',
-        (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.fireGesture();
-          el.classList.add('active');
-          onDown();
-        },
-        { passive: false },
-      );
-      const release = (e: PointerEvent) => {
-        e.preventDefault();
-        el.classList.remove('active');
-        onUp();
-      };
-      el.addEventListener('pointerup', release, { passive: false });
-      el.addEventListener('pointercancel', release, { passive: false });
-      el.addEventListener('pointerleave', (e) => {
-        if (el.classList.contains('active') && e.buttons === 0) {
-          el.classList.remove('active');
-          onUp();
-        }
-      });
+    // Window-level tracking for the stick finger / pointer.
+    const onTouchMove = (e: TouchEvent) => {
+      if (this.joyTouchId === null) return;
+      const t = this.findTouch(e.touches, this.joyTouchId) ?? this.findTouch(e.changedTouches, this.joyTouchId);
+      if (!t) return;
+      if (e.cancelable) e.preventDefault();
+      this.updateJoyFromPoint(t.clientX, t.clientY);
     };
+    window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+    const onTouchEnd = (e: TouchEvent) => {
+      if (this.joyTouchId !== null && this.findTouch(e.changedTouches, this.joyTouchId)) this.releaseJoy();
+    };
+    window.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
 
-    bindBtn(
-      'btn-attack',
-      () => {
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType === 'touch' || e.pointerId !== this.joyPointerId) return;
+        // Mouse released outside the window without a pointerup.
+        if (e.pointerType === 'mouse' && e.buttons === 0) {
+          this.releaseJoy();
+          return;
+        }
+        this.updateJoyFromPoint(e.clientX, e.clientY);
+      },
+      { capture: true },
+    );
+    const endJoyPointer = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (e.pointerId !== this.joyPointerId) return;
+      this.releaseJoy();
+    };
+    window.addEventListener('pointerup', endJoyPointer, { capture: true });
+    window.addEventListener('pointercancel', endJoyPointer, { capture: true });
+    window.addEventListener('lostpointercapture', endJoyPointer, { capture: true });
+
+    this.bindButton('btn-attack', 'attack');
+    this.bindButton('btn-parry', 'parry');
+    this.bindButton('btn-dodge', 'dodge');
+
+    // Window-level release for buttons, so sliding a finger off a button still releases it.
+    const endButtonPointer = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (e.pointerId === this.attackPointerId) this.releaseAttack();
+      if (e.pointerId === this.parryPointerId) this.releaseParry();
+      if (e.pointerId === this.dodgePointerId) {
+        this.dodgePointerId = null;
+        document.getElementById('btn-dodge')?.classList.remove('active');
+      }
+    };
+    window.addEventListener('pointerup', endButtonPointer, { capture: true });
+    window.addEventListener('pointercancel', endButtonPointer, { capture: true });
+    const endButtonTouch = (e: TouchEvent) => {
+      const ch = e.changedTouches;
+      for (let i = 0; i < ch.length; i++) {
+        const id = ch[i].identifier;
+        if (id === this.attackTouchId) this.releaseAttack();
+        if (id === this.parryTouchId) this.releaseParry();
+        if (id === this.dodgeTouchId) {
+          this.dodgeTouchId = null;
+          document.getElementById('btn-dodge')?.classList.remove('active');
+        }
+      }
+    };
+    window.addEventListener('touchend', endButtonTouch, { capture: true, passive: true });
+    window.addEventListener('touchcancel', endButtonTouch, { capture: true, passive: true });
+  }
+
+  private bindButton(id: string, kind: 'attack' | 'parry' | 'dodge'): void {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const press = () => {
+      this.fireGesture();
+      if (this.inputLocked) return false;
+      el.classList.add('active');
+      if (kind === 'attack') {
         this.touchAttackHeld = true;
         this.attackPressedQueue = true;
-      },
-      () => {
-        if (this.touchAttackHeld) this.attackReleasedQueue = true;
-        this.touchAttackHeld = false;
-      },
-    );
-
-    bindBtn(
-      'btn-parry',
-      () => {
+      } else if (kind === 'parry') {
         this.touchParryHeld = true;
         this.parryPressedQueue = true;
-      },
-      () => {
-        this.touchParryHeld = false;
-      },
-    );
-
-    bindBtn(
-      'btn-dodge',
-      () => {
+      } else {
         this.dodgePressedQueue = true;
+      }
+      return true;
+    };
+    el.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        if (!t) return;
+        if (!press()) return;
+        this.activeTouches.add(t.identifier);
+        if (kind === 'attack') this.attackTouchId = t.identifier;
+        else if (kind === 'parry') this.parryTouchId = t.identifier;
+        else this.dodgeTouchId = t.identifier;
       },
-      () => {},
+      { passive: false },
+    );
+    el.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        if (!press()) return;
+        if (kind === 'attack') this.attackPointerId = e.pointerId;
+        else if (kind === 'parry') this.parryPointerId = e.pointerId;
+        else this.dodgePointerId = e.pointerId;
+      },
+      { passive: false },
     );
   }
 
@@ -256,6 +333,134 @@ export class InputManager {
       const ky = Math.sin(angle) * clamped;
       this.joyKnobEl.style.transform = `translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
     }
+  }
+
+  /**
+   * Release every held input: stick, punch/heavy, parry/block, dodge, mouse buttons.
+   * Safe to call every frame; does nothing when nothing is held.
+   */
+  public resetAll(): void {
+    this.releaseJoy();
+    this.releaseAttack();
+    this.releaseParry();
+    this.dodgePointerId = null;
+    this.dodgeTouchId = null;
+    this.mouseLeftDown = false;
+    this.mouseRightDown = false;
+    document.getElementById('btn-dodge')?.classList.remove('active');
+  }
+
+  /**
+   * While locked (pause menu, dialogue, cinematic) touch controls ignore new presses and
+   * anything held is released, so nothing is stuck when control comes back.
+   */
+  public setInputLocked(locked: boolean): void {
+    if (locked === this.inputLocked) return;
+    this.inputLocked = locked;
+    if (locked) this.resetAll();
+  }
+
+  public isJoyActive(): boolean {
+    return this.joyPointerId !== null || this.joyTouchId !== null;
+  }
+
+  private releaseJoy(): void {
+    if (this.joyPointerId === null && this.joyTouchId === null && this.joyX === 0 && this.joyZ === 0) return;
+    const pid = this.joyPointerId;
+    this.joyPointerId = null;
+    this.joyTouchId = null;
+    this.joyX = 0;
+    this.joyZ = 0;
+    if (pid !== null && this.joyBaseEl) {
+      try {
+        if (this.joyBaseEl.hasPointerCapture(pid)) this.joyBaseEl.releasePointerCapture(pid);
+      } catch {
+        /* capture already gone */
+      }
+    }
+    if (this.joyKnobEl) {
+      this.joyKnobEl.style.transform = 'translate(-50%, -50%)';
+    }
+  }
+
+  private releaseAttack(): void {
+    if (this.touchAttackHeld) this.attackReleasedQueue = true;
+    this.touchAttackHeld = false;
+    this.attackPointerId = null;
+    this.attackTouchId = null;
+    document.getElementById('btn-attack')?.classList.remove('active');
+  }
+
+  private releaseParry(): void {
+    this.touchParryHeld = false;
+    this.parryPointerId = null;
+    this.parryTouchId = null;
+    document.getElementById('btn-parry')?.classList.remove('active');
+  }
+
+  private bindGlobalResets(): void {
+    const reset = () => {
+      this.keys.clear();
+      this.activeTouches.clear();
+      this.resetAll();
+    };
+    window.addEventListener('blur', reset);
+    window.addEventListener('pagehide', reset);
+    window.addEventListener('orientationchange', reset);
+    window.addEventListener('resize', reset);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) reset();
+    });
+
+    // Track which fingers are on the screen so a lost touchend can be detected.
+    const opts: AddEventListenerOptions = { capture: true, passive: true };
+    const syncTouches = (e: TouchEvent) => {
+      this.lastTouchEventAt = performance.now();
+      this.activeTouches.clear();
+      const t = e.touches;
+      for (let i = 0; i < t.length; i++) this.activeTouches.add(t[i].identifier);
+      this.watchdogTouches();
+    };
+    window.addEventListener('touchstart', syncTouches, opts);
+    window.addEventListener('touchmove', syncTouches, opts);
+    window.addEventListener('touchend', syncTouches, opts);
+    window.addEventListener('touchcancel', syncTouches, opts);
+
+    // Watchdog: stick or button held, but its finger is no longer on the screen.
+    window.setInterval(() => {
+      if (!this.isJoyActive() && !this.touchAttackHeld && !this.touchParryHeld) return;
+      if (this.joyTouchId !== null && !this.activeTouches.has(this.joyTouchId)) this.releaseJoy();
+      if (this.attackTouchId !== null && !this.activeTouches.has(this.attackTouchId)) this.releaseAttack();
+      if (this.parryTouchId !== null && !this.activeTouches.has(this.parryTouchId)) this.releaseParry();
+      // Nothing touched the screen for a while and no fingers are down: drop any stale hold.
+      if (
+        this.activeTouches.size === 0 &&
+        performance.now() - this.lastTouchEventAt > 400 &&
+        (this.joyTouchId !== null || this.attackTouchId !== null || this.parryTouchId !== null)
+      ) {
+        if (this.joyTouchId !== null) this.releaseJoy();
+        if (this.attackTouchId !== null) this.releaseAttack();
+        if (this.parryTouchId !== null) this.releaseParry();
+      }
+    }, 150);
+  }
+
+  /** Called after the active-touch set is refreshed by any touch event. */
+  private watchdogTouches(): void {
+    if (this.joyTouchId !== null && !this.activeTouches.has(this.joyTouchId)) this.releaseJoy();
+    if (this.attackTouchId !== null && !this.activeTouches.has(this.attackTouchId)) this.releaseAttack();
+    if (this.parryTouchId !== null && !this.activeTouches.has(this.parryTouchId)) this.releaseParry();
+    if (this.dodgeTouchId !== null && !this.activeTouches.has(this.dodgeTouchId)) {
+      this.dodgeTouchId = null;
+      document.getElementById('btn-dodge')?.classList.remove('active');
+    }
+  }
+
+  private findTouch(list: TouchList, id: number): Touch | null {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
   }
 
   public consumeRestart(): boolean {

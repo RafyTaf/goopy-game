@@ -14,6 +14,10 @@ export class InteractableSystem {
   private keyHeld = false;
   private touchHeld = false;
   private bound = false;
+  private touchId: number | null = null;
+  private pointerId: number | null = null;
+  private touchBtnEl: HTMLElement | null = null;
+  private locked = false;
 
   public clear(): void {
     this.items = [];
@@ -42,28 +46,85 @@ export class InteractableSystem {
     });
     window.addEventListener('blur', () => {
       this.keyHeld = false;
-      this.touchHeld = false;
+      this.releaseTouch();
     });
 
     if (touchBtn) {
+      this.touchBtnEl = touchBtn;
       touchBtn.addEventListener(
-        'pointerdown',
+        'touchstart',
         (e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (this.locked) return;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          this.touchId = t.identifier;
           this.touchHeld = true;
           touchBtn.classList.add('active');
         },
         { passive: false },
       );
-      const release = (e: PointerEvent) => {
-        e.preventDefault();
-        this.touchHeld = false;
-        touchBtn.classList.remove('active');
+      touchBtn.addEventListener(
+        'pointerdown',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.pointerType === 'touch' || this.locked) return;
+          this.pointerId = e.pointerId;
+          this.touchHeld = true;
+          touchBtn.classList.add('active');
+        },
+        { passive: false },
+      );
+      const endTouch = (e: TouchEvent) => {
+        if (this.touchId === null) return;
+        const ch = e.changedTouches;
+        for (let i = 0; i < ch.length; i++) {
+          if (ch[i].identifier === this.touchId) {
+            this.releaseTouch();
+            return;
+          }
+        }
+        // Watchdog: our finger is no longer among the touches on screen.
+        let present = false;
+        for (let i = 0; i < e.touches.length; i++) if (e.touches[i].identifier === this.touchId) present = true;
+        if (!present) this.releaseTouch();
       };
-      touchBtn.addEventListener('pointerup', release, { passive: false });
-      touchBtn.addEventListener('pointercancel', release, { passive: false });
+      window.addEventListener('touchend', endTouch, { capture: true, passive: true });
+      window.addEventListener('touchcancel', endTouch, { capture: true, passive: true });
+      window.addEventListener('touchmove', endTouch, { capture: true, passive: true });
+      window.addEventListener('touchstart', endTouch, { capture: true, passive: true });
+      const endPointer = (e: PointerEvent) => {
+        if (e.pointerType === 'touch' || this.pointerId === null || e.pointerId !== this.pointerId) return;
+        this.releaseTouch();
+      };
+      window.addEventListener('pointerup', endPointer, { capture: true });
+      window.addEventListener('pointercancel', endPointer, { capture: true });
     }
+    const reset = () => {
+      this.keyHeld = false;
+      this.releaseTouch();
+    };
+    window.addEventListener('pagehide', reset);
+    window.addEventListener('orientationchange', reset);
+    window.addEventListener('resize', reset);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) reset();
+    });
+  }
+
+  private releaseTouch(): void {
+    this.touchHeld = false;
+    this.touchId = null;
+    this.pointerId = null;
+    this.touchBtnEl?.classList.remove('active');
+  }
+
+  /** Release the hold and ignore new presses while menus/cinematics are up. */
+  public setLocked(locked: boolean): void {
+    if (locked && !this.locked) this.releaseTouch();
+    this.locked = locked;
   }
 
   public isInteractHeld(): boolean {

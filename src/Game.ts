@@ -917,6 +917,10 @@ export class Game {
       this.pauseRetryBtn.classList.toggle('hidden', this.mode !== 'mission');
     }
     this.touchControlsEl.classList.toggle('hud-cutscene-hidden', next);
+    if (next) {
+      this.input.resetAll();
+      this.waves.interactables.setLocked(true);
+    }
   }
 
   private updateObjectivePrompt(): void {
@@ -1313,6 +1317,9 @@ export class Game {
     const cutsceneHideHud = panActive || dlgActive || cinActive;
     this.dialogueUI.setPanOverlayVisible(panActive);
     this.setCutsceneHudHidden(cutsceneHideHud);
+    const inputLocked = cutsceneHideHud || this.paused;
+    this.input.setInputLocked(inputLocked);
+    this.waves.interactables.setLocked(inputLocked);
     const isTouch = document.body.classList.contains('touch-device');
     const pipInRange = !cutsceneHideHud && this.captiveNpc.isPlayerInRange(this.player.x, this.player.z);
     const nearContainer =

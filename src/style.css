@@ -880,19 +880,22 @@ body.touch-device #controls-hint {
   transition: width 0.12s linear;
 }
 
+/* Round indicator: subtle pill in the story room-name style, top right next to pause */
 #waves-round-badge {
-  position: fixed;
-  left: max(18px, env(safe-area-inset-left));
-  bottom: max(18px, env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: rgba(15, 8, 28, 0.82);
-  border: 3px solid #11151c;
-  box-shadow: 0 5px 0 #11151c;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(17, 15, 34, 0.88);
+  border: 2.5px solid #11151c;
+  box-shadow: 0 3px 0 #11151c;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
 }
 
 #waves-round-badge.round-pulse {
@@ -901,58 +904,50 @@ body.touch-device #controls-hint {
 
 @keyframes wavesRoundPulse {
   from { transform: scale(1); filter: brightness(1); }
-  to { transform: scale(1.12); filter: brightness(1.45); }
+  to { transform: scale(1.08); filter: brightness(1.45); }
 }
 
 #waves-round-badge .round-label {
   font-size: 10px;
   font-weight: 900;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   color: #fca5a5;
+  opacity: 0.85;
 }
 
-.round-num {
-  font-size: 46px;
+#waves-round-badge .round-num {
+  font-size: 12px;
   line-height: 1;
   font-weight: 900;
-  color: #ef4444;
-  -webkit-text-stroke: 2.5px #11151c;
-  text-shadow: 0 4px 0 #11151c, 0 0 18px rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-variant-numeric: tabular-nums;
 }
 
-.round-tallies {
+.round-tallies.hidden,
+.round-num.hidden {
+  display: none;
+}
+
+.waves-round-stack {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 44px;
-  position: relative;
-  padding: 2px 4px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
-.tally-mark {
-  display: inline-block;
-  width: 7px;
-  height: 38px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #ff5f6d 0%, #dc2626 100%);
-  border: 2px solid #11151c;
-  box-shadow: 0 2px 0 #11151c;
-  transform: rotate(-4deg);
-}
-
-.tally-mark.tally-slash {
-  position: absolute;
-  left: 22px;
-  height: 52px;
-  transform: rotate(62deg);
+.waves-round-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: auto;
 }
 
 .waves-room-pill {
-  margin-top: 2px;
   font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.13em;
-  color: #38bdf8;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #cbd5e1;
+  text-transform: uppercase;
 }
 
 /* Compact interact pill: small, clean, bottom-centre, never covers the action */
@@ -1062,32 +1057,6 @@ body.touch-device #controls-hint {
   color: #ef4444;
   -webkit-text-stroke: 3px #11151c;
   text-shadow: 0 6px 0 #11151c;
-}
-
-/* Keep round badge clear of mobile joystick on touch devices */
-body.touch-device #waves-round-badge {
-  bottom: auto;
-  top: max(84px, calc(env(safe-area-inset-top) + 74px));
-  left: max(14px, env(safe-area-inset-left));
-  padding: 5px 10px;
-}
-
-body.touch-device #waves-round-badge .round-num {
-  font-size: 30px;
-}
-
-body.touch-device #waves-round-badge .round-tallies {
-  height: 28px;
-}
-
-body.touch-device #waves-round-badge .tally-mark {
-  height: 24px;
-  width: 5px;
-}
-
-body.touch-device #waves-round-badge .tally-mark.tally-slash {
-  left: 16px;
-  height: 34px;
 }
 
 body.touch-device #waves-interact-prompt {
@@ -1234,14 +1203,15 @@ body.touch-device #waves-status-strip {
 }
 .waves-top-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
   pointer-events: auto;
 }
 .waves-pause-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 32px;
+  min-width: 32px;
+  border-radius: 999px;
+  padding: 0;
 }
 #mission-intro-banner {
   position: fixed;
