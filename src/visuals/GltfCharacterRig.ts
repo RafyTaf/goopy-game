@@ -70,8 +70,38 @@ export class GltfCharacterVisual implements CharacterVisual {
   private lowerArmR: THREE.Object3D | null = null;
   private handBoneL: THREE.Object3D | null = null;
   private handBoneR: THREE.Object3D | null = null;
+  private footBoneL: THREE.Object3D | null = null;
+  private footBoneR: THREE.Object3D | null = null;
   private bodyBone: THREE.Object3D | null = null;
   private bodySurfaceSamples: Array<{ mesh: THREE.Mesh; idx: number }> = [];
+
+  // Animation-driven footstep plant detector (zero per-frame allocations)
+  private readonly _footTmpVec = new THREE.Vector3();
+  private footPrevYL = 0;
+  private footPrevYR = 0;
+  private footPrevVelL = 0;
+  private footPrevVelR = 0;
+  private footLiftedL = false;
+  private footLiftedR = false;
+  private footCooldownL = 0;
+  private footCooldownR = 0;
+  private footGlobalCooldown = 0;
+  private footFloorY = 0.16;
+  private footSamplesInit = false;
+  private hasPendingFootstep = false;
+  private readonly pendingFootstep: {
+    foot: 'L' | 'R';
+    footY: number;
+    clip: string;
+    clipTime: number;
+    timeScale: number;
+  } = { foot: 'L', footY: 0, clip: '', clipTime: 0, timeScale: 1 };
+
+  // Corpse floor sampler (non-outline vertices, preallocated buffer, caches once settled)
+  private corpseSampleVerts: Array<{ mesh: THREE.Mesh; idx: number }> = [];
+  private corpseYSamples = new Float32Array(0);
+  private corpseSettledTimer = 0;
+  private prevWasKnockedDown = false;
 
   // Runtime cinematic striking-arm contact IK + enemy impact snap recoil
   private cinStrikeHand: 'left' | 'right' | 'both' | null = null;
@@ -255,6 +285,104 @@ export class GltfCharacterVisual implements CharacterVisual {
       if (v.y < minY) minY = v.y;
     }
     return minY === Infinity ? 0 : minY;
+  }
+
+  /**
+   * Samples a robust low percentile (~12th) of visible non-outline vertex world Ys
+   * so resting corpses sit visibly flush on the floor instead of hovering on one protruding toe/outline.
+   */
+  private sampleCorpseFloorY(): number {
+    const verts = this.corpseSampleVerts.length > 0 ? this.corpseSampleVerts : this.groundSampleVerts;
+    if (verts.length === 0) return 0;
+    if (this.corpseYSamples.length < verts.length) {
+      this.corpseYSamples = new Float32Array(verts.length);
+    }
+    this.root.updateMatrixWorld(true);
+    let count = 0;
+    const v = this._groundTmpVec;
+    for (let i = 0; i < verts.length; i++) {
+      const { mesh, idx } = verts[i];
+      if (!mesh.visible) continue;
+      const pos = mesh.geometry.attributes.position;
+      v.fromBufferAttribute(pos, idx);
+      const sm = mesh as THREE.SkinnedMesh;
+      if (sm.isSkinnedMesh && typeof sm.applyBoneTransform === 'function') {
+        sm.applyBoneTransform(idx, v);
+      }
+      v.applyMatrix4(mesh.matrixWorld);
+      this.corpseYSamples[count++] = v.y;
+    }
+    if (count === 0) return 0;
+    const slice = this.corpseYSamples.subarray(0, count);
+    slice.sort();
+    const pIdx = Math.min(count - 1, Math.max(0, Math.floor(count * 0.12)));
+    return slice[pIdx];
+  }
+
+  /** Debug/verification helper: returns lowest and 12th-percentile visible non-outline world Y. */
+  public getCorpseFloorMetrics(): { minY: number; p12Y: number; groundOffsetY: number } {
+    const verts = this.corpseSampleVerts.length > 0 ? this.corpseSampleVerts : this.groundSampleVerts;
+    if (verts.length === 0) return { minY: 0, p12Y: 0, groundOffsetY: this.groundOffsetY };
+    if (this.corpseYSamples.length < verts.length) {
+      this.corpseYSamples = new Float32Array(verts.length);
+    }
+    this.root.updateMatrixWorld(true);
+    let count = 0;
+    const v = this._groundTmpVec;
+    for (let i = 0; i < verts.length; i++) {
+      const { mesh, idx } = verts[i];
+      if (!mesh.visible) continue;
+      const pos = mesh.geometry.attributes.position;
+      v.fromBufferAttribute(pos, idx);
+      const sm = mesh as THREE.SkinnedMesh;
+      if (sm.isSkinnedMesh && typeof sm.applyBoneTransform === 'function') {
+        sm.applyBoneTransform(idx, v);
+      }
+      v.applyMatrix4(mesh.matrixWorld);
+      this.corpseYSamples[count++] = v.y;
+    }
+    if (count === 0) return { minY: 0, p12Y: 0, groundOffsetY: this.groundOffsetY };
+    const slice = this.corpseYSamples.subarray(0, count);
+    slice.sort();
+    const pIdx = Math.min(count - 1, Math.max(0, Math.floor(count * 0.12)));
+    return {
+      minY: Number(slice[0].toFixed(4)),
+      p12Y: Number(slice[pIdx].toFixed(4)),
+      groundOffsetY: Number(this.groundOffsetY.toFixed(4)),
+    };
+  }
+
+  public areIndicatorsVisible(): { stars: boolean; lockRing: boolean; unblockable: boolean; guardArc: boolean } {
+    return {
+      stars: this.staggerStarsGroup.visible,
+      lockRing: this.lockRingGroup.visible,
+      unblockable: this.unblockableRing.visible,
+      guardArc: this.guardArc.visible,
+    };
+  }
+
+  /** Consume the latest animation-synced foot-plant event (returns null if no plant this frame). */
+  public consumeFootstep(): {
+    foot: 'L' | 'R';
+    footY: number;
+    clip: string;
+    clipTime: number;
+    timeScale: number;
+  } | null {
+    if (!this.hasPendingFootstep) return null;
+    this.hasPendingFootstep = false;
+    return this.pendingFootstep;
+  }
+
+  /** Debug helper: current local foot bone heights above Goopy's root. */
+  public getFootHeights(): { yL: number; yR: number; floorY: number; clip: string; timeScale: number } {
+    return {
+      yL: Number(this.footPrevYL.toFixed(4)),
+      yR: Number(this.footPrevYR.toFixed(4)),
+      floorY: Number(this.footFloorY.toFixed(4)),
+      clip: this.currentClip,
+      timeScale: this.currentAction ? Number(this.currentAction.timeScale.toFixed(3)) : 1,
+    };
   }
 
   public isLoaded(): boolean {
@@ -657,6 +785,8 @@ export class GltfCharacterVisual implements CharacterVisual {
           if (obj.name === 'lower_arm.R' || obj.name === 'lower_armR') this.lowerArmR = obj;
           if (obj.name === 'hand.L' || obj.name === 'handL') this.handBoneL = obj;
           if (obj.name === 'hand.R' || obj.name === 'handR') this.handBoneR = obj;
+          if (obj.name === 'foot.L' || obj.name === 'footL') this.footBoneL = obj;
+          if (obj.name === 'foot.R' || obj.name === 'footR') this.footBoneR = obj;
           if (obj.name === 'body') this.bodyBone = obj;
           if (
             obj instanceof THREE.Mesh &&
@@ -721,16 +851,23 @@ export class GltfCharacterVisual implements CharacterVisual {
         }
         // Build fast distributed vertex sample table for exact floor clamping & corpse settling
         this.groundSampleVerts = [];
+        this.corpseSampleVerts = [];
         model.traverse((obj) => {
           const m = obj as THREE.Mesh;
           if (!m.isMesh || !m.geometry?.attributes?.position) return;
           if (/^Decap_/i.test(m.name)) return;
+          const isOutline = /Outline/i.test(m.name) ||
+            (!Array.isArray(m.material) && /Outline/i.test((m.material as THREE.Material | undefined)?.name ?? ''));
           const count = m.geometry.attributes.position.count;
           const step = Math.max(1, Math.floor(count / 32));
           for (let i = 0; i < count; i += step) {
             this.groundSampleVerts.push({ mesh: m, idx: i });
+            if (!isOutline) {
+              this.corpseSampleVerts.push({ mesh: m, idx: i });
+            }
           }
         });
+        this.corpseYSamples = new Float32Array(Math.max(this.corpseSampleVerts.length, this.groundSampleVerts.length));
         this.fallback.root.visible = false;
         this.loaded = true;
       })
@@ -1003,9 +1140,18 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
     if (state.state === 'stagger') {
-      this.playClip('Stagger', { loop: true, fade: 0.08 });
+      if (state.isKnockedDown) {
+        this.playClip('Death', { loop: false, fade: 0.09, clamp: true });
+        this.prevWasKnockedDown = true;
+      } else {
+        // Smooth get-up blend when rising from a counter knockdown
+        const fade = this.prevWasKnockedDown ? 0.30 : 0.08;
+        this.playClip('Stagger', { loop: true, fade });
+        this.prevWasKnockedDown = false;
+      }
       return;
     }
+    this.prevWasKnockedDown = false;
 
     if (state.state === 'hitstun') {
       this.playClip('Hit_React', { loop: false, fade: 0.04, forceRestart: this.prevState !== 'hitstun' });
@@ -1328,8 +1474,13 @@ export class GltfCharacterVisual implements CharacterVisual {
       this.modelGroup.visible = !this.damage.isGone();
     }
 
-    // Exact ground contact (post-scale): zero floor penetration during cinematics AND flush corpse settling on y=0
+    // Exact ground contact (post-scale): zero floor penetration during cinematics AND natural grounded corpse/knockdown settling
+    const isRestingBody =
+      this.role === 'enemy' &&
+      (state.state === 'dead' || state.isKnockedDown) &&
+      (state.y ?? 0) <= 0.025;
     if (this.cinematicClip) {
+      this.corpseSettledTimer = 0;
       this.modelGroup.position.y = 0;
       const minY = this.sampleLowestWorldY();
       if (minY < -0.002) {
@@ -1339,17 +1490,116 @@ export class GltfCharacterVisual implements CharacterVisual {
         if (Math.abs(this.groundOffsetY) < 0.001) this.groundOffsetY = 0;
       }
       this.modelGroup.position.y = this.groundOffsetY;
-    } else if (this.role === 'enemy' && state.state === 'dead' && (state.y ?? 0) <= 0.025) {
-      this.modelGroup.position.y = 0;
-      const minY = this.sampleLowestWorldY();
-      const desiredOffset = -minY;
-      const blend = 1 - Math.exp(-20 * Math.max(dt, 0.001));
-      this.groundOffsetY += (desiredOffset - this.groundOffsetY) * blend;
+    } else if (isRestingBody) {
+      // Cache corpse settling after 0.65s so resting corpses don't re-skin vertices every frame on iPhone
+      if (state.state !== 'dead' || this.corpseSettledTimer < 0.65) {
+        this.modelGroup.position.y = 0;
+        const bodyFloorY = this.sampleCorpseFloorY();
+        const naturalSink = 0.055 * this.modelScale;
+        const desiredOffset = -bodyFloorY - naturalSink;
+        const blend = 1 - Math.exp(-22 * Math.max(dt, 0.001));
+        this.groundOffsetY += (desiredOffset - this.groundOffsetY) * blend;
+        if (state.state === 'dead') this.corpseSettledTimer += dt;
+      }
       this.modelGroup.position.y = this.groundOffsetY;
-    } else if (Math.abs(this.groundOffsetY) > 0.001) {
-      this.groundOffsetY *= Math.exp(-18 * Math.max(dt, 0.001));
-      if (Math.abs(this.groundOffsetY) < 0.001) this.groundOffsetY = 0;
-      this.modelGroup.position.y = this.groundOffsetY;
+    } else {
+      this.corpseSettledTimer = 0;
+      if (Math.abs(this.groundOffsetY) > 0.001) {
+        this.groundOffsetY *= Math.exp(-18 * Math.max(dt, 0.001));
+        if (Math.abs(this.groundOffsetY) < 0.001) this.groundOffsetY = 0;
+        this.modelGroup.position.y = this.groundOffsetY;
+      }
+    }
+
+    // Animation-driven footstep plant detector for Goopy (tracks actual foot.L / foot.R bone contacts!)
+    if (this.role === 'player' && this.footBoneL && this.footBoneR) {
+      this.footCooldownL = Math.max(0, this.footCooldownL - dt);
+      this.footCooldownR = Math.max(0, this.footCooldownR - dt);
+      this.footGlobalCooldown = Math.max(0, this.footGlobalCooldown - dt);
+      const isLocomoting =
+        !this.cinematicClip &&
+        state.state === 'move' &&
+        Math.hypot(state.vx, state.vz) > 0.55 &&
+        (this.currentClip === 'Run' ||
+          this.currentClip === 'Walk' ||
+          this.currentClip === 'Strafe_L' ||
+          this.currentClip === 'Strafe_R' ||
+          this.currentClip === 'Strafe_Back');
+      if (isLocomoting && dt > 0.0001) {
+        this.root.updateMatrixWorld(true);
+        const rootY = this.root.position.y;
+        this.footBoneL.getWorldPosition(this._footTmpVec);
+        const yL = this._footTmpVec.y - rootY;
+        this.footBoneR.getWorldPosition(this._footTmpVec);
+        const yR = this._footTmpVec.y - rootY;
+
+        if (!this.footSamplesInit) {
+          this.footPrevYL = yL;
+          this.footPrevYR = yR;
+          this.footPrevVelL = 0;
+          this.footPrevVelR = 0;
+          this.footFloorY = Math.min(yL, yR);
+          this.footSamplesInit = true;
+        } else {
+          // Track lowest observed foot bone height smoothly (adapts to clip pivot)
+          const minNow = Math.min(yL, yR);
+          if (minNow < this.footFloorY) {
+            this.footFloorY = minNow;
+          } else {
+            this.footFloorY += (minNow - this.footFloorY) * Math.min(1, dt * 0.35);
+          }
+
+          const liftThresh = this.footFloorY + 0.048;
+          const plantThresh = this.footFloorY + 0.030;
+          const valleyThresh = this.footFloorY + 0.068;
+
+          const velL = (yL - this.footPrevYL) / dt;
+          const velR = (yR - this.footPrevYR) / dt;
+
+          if (yL > liftThresh) this.footLiftedL = true;
+          if (yR > liftThresh) this.footLiftedR = true;
+
+          const plantL =
+            this.footLiftedL &&
+            this.footCooldownL <= 0 &&
+            this.footGlobalCooldown <= 0 &&
+            (yL <= plantThresh || (this.footPrevVelL < -0.05 && velL >= -0.02 && yL <= valleyThresh));
+
+          const plantR =
+            this.footLiftedR &&
+            this.footCooldownR <= 0 &&
+            this.footGlobalCooldown <= 0 &&
+            (yR <= plantThresh || (this.footPrevVelR < -0.05 && velR >= -0.02 && yR <= valleyThresh));
+
+          if (plantL || plantR) {
+            const foot: 'L' | 'R' = plantL && (!plantR || yL <= yR) ? 'L' : 'R';
+            if (foot === 'L') {
+              this.footLiftedL = false;
+              this.footCooldownL = 0.14;
+            } else {
+              this.footLiftedR = false;
+              this.footCooldownR = 0.14;
+            }
+            this.footGlobalCooldown = 0.09;
+            this.pendingFootstep.foot = foot;
+            this.pendingFootstep.footY = foot === 'L' ? yL : yR;
+            this.pendingFootstep.clip = this.currentClip;
+            this.pendingFootstep.clipTime = this.currentAction ? this.currentAction.time : 0;
+            this.pendingFootstep.timeScale = this.currentAction ? this.currentAction.timeScale : 1;
+            this.hasPendingFootstep = true;
+          }
+
+          this.footPrevYL = yL;
+          this.footPrevYR = yR;
+          this.footPrevVelL = velL;
+          this.footPrevVelR = velR;
+        }
+      } else {
+        this.footSamplesInit = false;
+        this.footLiftedL = false;
+        this.footLiftedR = false;
+        this.hasPendingFootstep = false;
+      }
     }
 
     const isEnemyWindup = this.role === 'enemy' && state.state === 'attack_windup';
@@ -1398,7 +1648,10 @@ export class GltfCharacterVisual implements CharacterVisual {
       }
     }
 
-    this.lockRingGroup.visible = this.role === 'enemy' && state.isLockedOn && state.state !== 'dead';
+    const suppressIndicators = Boolean(state.hideIndicators || this.cinematicClip);
+
+    this.lockRingGroup.visible =
+      !suppressIndicators && this.role === 'enemy' && state.isLockedOn && state.state !== 'dead';
     if (this.lockRingGroup.visible) {
       this.lockRingGroup.rotation.y += dt * 1.9;
       const pulse = 1 + Math.sin(this.animTime * 8) * 0.05;
@@ -1406,7 +1659,10 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
     this.unblockableRing.visible =
-      this.role === 'enemy' && state.isUnblockable && state.state === 'attack_windup';
+      !suppressIndicators &&
+      this.role === 'enemy' &&
+      state.isUnblockable &&
+      state.state === 'attack_windup';
     if (this.unblockableRing.visible) {
       const sizeScale = this.modelScale / 1.38;
       const p = (0.85 + Math.abs(Math.sin(this.animTime * 20)) * 0.32) * sizeScale;
@@ -1414,8 +1670,10 @@ export class GltfCharacterVisual implements CharacterVisual {
     }
 
     const showStars =
-      (this.role === 'enemy' && (state.isCounterVulnerable || state.state === 'stagger')) ||
-      (this.role === 'player' && state.state === 'stagger');
+      !suppressIndicators &&
+      !state.isKnockedDown &&
+      ((this.role === 'enemy' && (state.isCounterVulnerable || state.state === 'stagger')) ||
+        (this.role === 'player' && state.state === 'stagger'));
     this.staggerStarsGroup.visible = showStars && state.state !== 'dead';
     if (this.staggerStarsGroup.visible) {
       this.staggerStarsGroup.rotation.y += dt * 4.2;
@@ -1424,7 +1682,7 @@ export class GltfCharacterVisual implements CharacterVisual {
       }
     }
 
-    if (state.state === 'block' || state.state === 'parry_active') {
+    if (!suppressIndicators && (state.state === 'block' || state.state === 'parry_active')) {
       this.guardArc.visible = true;
       this.guardArcMat.color.setHex(
         state.state === 'parry_active' ? 0x38bdf8 : this.role === 'enemy' ? 0xa855f7 : 0x60a5fa,

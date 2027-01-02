@@ -20,7 +20,7 @@ export const ALLY_ROSTER: readonly AllyArchetypeDef[] = [
     attackCooldown: 0.62,
     tintColor: 0x38bdf8,
     accentHex: '#38bdf8',
-    iconEmoji: '⭐',
+    iconEmoji: 'star',
   },
   {
     id: 'reformed_brute',
@@ -36,7 +36,7 @@ export const ALLY_ROSTER: readonly AllyArchetypeDef[] = [
     attackCooldown: 0.92,
     tintColor: 0x60a5fa,
     accentHex: '#60a5fa',
-    iconEmoji: '🛡️',
+    iconEmoji: 'shield',
   },
   {
     id: 'spark_zip',
@@ -52,7 +52,7 @@ export const ALLY_ROSTER: readonly AllyArchetypeDef[] = [
     attackCooldown: 0.44,
     tintColor: 0x34d399,
     accentHex: '#34d399',
-    iconEmoji: '⚡',
+    iconEmoji: 'bolt',
   },
   {
     id: 'aegis_titan',
@@ -68,7 +68,7 @@ export const ALLY_ROSTER: readonly AllyArchetypeDef[] = [
     attackCooldown: 1.18,
     tintColor: 0xfde047,
     accentHex: '#fde047',
-    iconEmoji: '👑',
+    iconEmoji: 'crown',
   },
 ];
 

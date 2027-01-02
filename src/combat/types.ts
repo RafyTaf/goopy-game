@@ -52,6 +52,8 @@ export interface EntityVisualState {
   heavyChargeProgress?: number;
   corpseFade?: number;
   decapitated?: boolean;
+  isKnockedDown?: boolean;
+  hideIndicators?: boolean;
 }
 
 export interface Vec2 {

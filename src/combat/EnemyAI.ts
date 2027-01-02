@@ -72,6 +72,10 @@ export class EnemyAI {
   private tumbleVz = 0;
   public isAirborne = false;
   public wallBounceCount = 0;
+  public knockdownTimer = 0;
+  private pendingKnockdown = false;
+  private pendingKnockdownMin = 0.62;
+  private pendingKnockdownMax = 0.98;
   public corpseAge = 0;
   public corpseFade = 1;
   public bloodPoolSpawned = false;
@@ -99,6 +103,8 @@ export class EnemyAI {
     this.tumbleVz = 0;
     this.isAirborne = false;
     this.wallBounceCount = 0;
+    this.knockdownTimer = 0;
+    this.pendingKnockdown = false;
     this.corpseAge = 0;
     this.corpseFade = 1;
     this.bloodPoolSpawned = false;
@@ -192,6 +198,32 @@ export class EnemyAI {
       this.tumbleVx = (vz / spd) * spin * (0.7 + Math.random() * 0.5);
       this.tumbleVz = -(vx / spd) * spin * (0.7 + Math.random() * 0.5);
     }
+  }
+
+  /**
+   * Mark enemy to stay flat on the floor for 0.6-1.0s after landing from a counter/finisher knockback,
+   * then smoothly get back up. Non-threatening while airborne, down, or getting up.
+   */
+  public setKnockdownOnLand(minSec = 0.62, maxSec = 0.98): void {
+    if (this.state === 'dead') return;
+    this.pendingKnockdownMin = minSec;
+    this.pendingKnockdownMax = maxSec;
+    this.isCounterVulnerable = false;
+    this.activePattern = null;
+    this.currentStep = null;
+    if (this.isAirborne || this.y > 0.05) {
+      this.pendingKnockdown = true;
+      this.enterState('stagger', 3.0);
+    } else {
+      const dur = minSec + Math.random() * Math.max(0.05, maxSec - minSec);
+      this.pendingKnockdown = false;
+      this.knockdownTimer = dur;
+      this.enterState('stagger', dur + 0.36);
+    }
+  }
+
+  public isKnockedDown(): boolean {
+    return this.state !== 'dead' && (this.knockdownTimer > 0 || (this.pendingKnockdown && this.isAirborne));
   }
 
   public readyToRespawn(): boolean {
@@ -689,9 +721,20 @@ export class EnemyAI {
       case 'stagger': {
         this.vx *= Math.exp(-10 * dt);
         this.vz *= Math.exp(-10 * dt);
+        // Stay non-threatening while airborne awaiting knockdown landing
+        if (this.pendingKnockdown && this.isAirborne) {
+          this.stateTimer = Math.min(this.stateTimer, this.stateDuration * 0.25);
+          break;
+        }
+        if (this.knockdownTimer > 0) {
+          this.knockdownTimer = Math.max(0, this.knockdownTimer - dt);
+          this.kbVx *= Math.exp(-12 * dt);
+          this.kbVz *= Math.exp(-12 * dt);
+          break;
+        }
         if (this.stateTimer >= this.stateDuration) {
           this.isCounterVulnerable = false;
-          this.attackCooldown = 0.4;
+          this.attackCooldown = 0.45;
           this.state = 'idle';
         }
         break;
@@ -774,6 +817,14 @@ export class EnemyAI {
           this.isAirborne = false;
           this.tumbleVx = 0;
           this.tumbleVz = 0;
+          if (this.pendingKnockdown && this.state !== 'dead') {
+            this.pendingKnockdown = false;
+            const dur =
+              this.pendingKnockdownMin +
+              Math.random() * Math.max(0.05, this.pendingKnockdownMax - this.pendingKnockdownMin);
+            this.knockdownTimer = dur;
+            this.enterState('stagger', dur + 0.36);
+          }
         }
       }
     }
@@ -857,6 +908,7 @@ export class EnemyAI {
       tumbleZ: this.tumbleZ,
       corpseFade: this.corpseFade,
       decapitated: this.decapitated,
+      isKnockedDown: this.knockdownTimer > 0,
     };
   }
 }

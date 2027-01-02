@@ -1,4 +1,4 @@
-import type { EnemyTypeId } from '../config';
+import { CONFIG, type EnemyTypeId } from '../config';
 
 export const TILE_SIZE = 4;
 
@@ -20,7 +20,7 @@ export interface WallSegment {
 }
 
 export interface PropPlacement {
-  type: 'crate' | 'console' | 'tube' | 'bin';
+  type: 'crate' | 'console' | 'tube' | 'bin' | 'reactor';
   containerId?: string;
   x: number;
   z: number;
@@ -97,7 +97,7 @@ export const SHIP_ROOMS: RoomDef[] = [
       { type: 'bin', containerId: 'r1_bin_w', x: -11.8, z: 136.8, rotY: Math.PI * 0.5, radius: 0.62 },
       { type: 'bin', containerId: 'r1_bin_e', x: 11.8, z: 137.4, rotY: -Math.PI * 0.5, radius: 0.62 },
       { type: 'console', x: 11.4, z: 132.4, rotY: -Math.PI * 0.5, radius: 1.05 },
-      { type: 'tube', x: -11.6, z: 132.4, rotY: 0, radius: 0.85 },
+      { type: 'reactor', x: -11.4, z: 132.4, rotY: 0, radius: 1.0 },
     ],
     exitDoorId: 'door_1_exit',
     guideWaypoints: [
@@ -163,7 +163,7 @@ export const SHIP_ROOMS: RoomDef[] = [
     ],
     props: [
       { type: 'tube', x: 4.2, z: 76.6, rotY: 0, radius: 0.85 },
-      { type: 'tube', x: 19.8, z: 76.6, rotY: 0, radius: 0.85 },
+      { type: 'reactor', x: 19.6, z: 76.6, rotY: 0, radius: 1.45 },
       { type: 'tube', x: 4.2, z: 91.6, rotY: 0, radius: 0.85 },
       { type: 'tube', x: 19.8, z: 91.6, rotY: 0, radius: 0.85 },
       { type: 'console', x: 4.0, z: 84.0, rotY: Math.PI * 0.5, radius: 1.05 },
@@ -499,17 +499,36 @@ export function resolveShipCollisionWithNormal(
       }
     }
 
-    // 4. Solid interior props
+    // 4. Solid interior props (crates, bins, consoles, tubes, Rainbow Reactors)
     for (const prop of ALL_SHIP_PROPS) {
       const dx = pos.x - prop.x;
       const dz = pos.z - prop.z;
       const minDist = radius + prop.radius;
       const distSq = dx * dx + dz * dz;
       if (distSq < minDist * minDist) {
-        const dist = Math.sqrt(distSq) || 0.0001;
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 1e-5 ? dx / dist : 0;
+        const nz = dist > 1e-5 ? dz / dist : 1;
         const overlap = minDist - dist;
-        pos.x += (dx / dist) * overlap;
-        pos.z += (dz / dist) * overlap;
+        pos.x += nx * overlap;
+        pos.z += nz * overlap;
+        if (hitType === 'none') hitType = 'prop';
+      }
+    }
+  } else {
+    // Outdoor floating platform: solid collision against Space Crystal pylons (no invisible outer walls!)
+    for (const obs of CONFIG.arena.obstacles) {
+      const dx = pos.x - obs.x;
+      const dz = pos.z - obs.z;
+      const minDist = radius + obs.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 1e-5 ? dx / dist : 0;
+        const nz = dist > 1e-5 ? dz / dist : 1;
+        const overlap = minDist - dist;
+        pos.x += nx * overlap;
+        pos.z += nz * overlap;
         if (hitType === 'none') hitType = 'prop';
       }
     }

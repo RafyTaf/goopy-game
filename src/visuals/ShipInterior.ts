@@ -401,7 +401,7 @@ export class ShipInterior {
     for (const room of SHIP_ROOMS) {
       for (const prop of room.props) {
         // Animated lootable crates & sci-fi trash bins are rendered by CollectibleManager
-        if (prop.type === 'crate' || prop.type === 'bin') continue;
+        if (prop.type === 'crate' || prop.type === 'bin' || prop.type === 'reactor') continue;
         const tpl = prop.type === 'console' ? consoleTpl : tubeTpl;
         if (!tpl) continue;
         const inst = tpl.clone(true);
@@ -428,15 +428,15 @@ export class ShipInterior {
     }
 
     // 5. Rainbow Reactor Hero Centerpieces & Glossy Goopy Lime-Green Slime Puddles!
-    // Hero Rainbow Reactor in Engine Bay (Room 3) behind Pip & the Titan guard
+    // Hero Rainbow Reactor in Engine Bay (Room 3) tucked cleanly into the back-right (NE) corner behind Pip
     const engineReactor = buildRainbowReactorCore(1.05, true);
-    engineReactor.group.position.set(14.8, 0, 76.0);
+    engineReactor.group.position.set(19.6, 0, 76.6);
     this.root.add(engineReactor.group);
     this.reactors.push(engineReactor);
 
-    // Compact secondary Rainbow Reactor column in Room 1 Cargo Bay back-left alcove
+    // Compact secondary Rainbow Reactor column in Room 1 Cargo Bay back-left (NW) corner
     const cargoReactor = buildRainbowReactorCore(0.68, true);
-    cargoReactor.group.position.set(-10.8, 0, 132.2);
+    cargoReactor.group.position.set(-11.4, 0, 132.4);
     this.root.add(cargoReactor.group);
     this.reactors.push(cargoReactor);
 
@@ -449,8 +449,8 @@ export class ShipInterior {
       // Room 2 Security Junction
       [-7.5, 114.5, 1.35, 1.1],
       [7.8, 119.0, 1.20, 4.2],
-      // Room 3 Engine Bay (Pip's room — leaking around the reactor & tubes!)
-      [14.0, 77.6, 1.45, 0.8],
+      // Room 3 Engine Bay (Pip's room — leaking around the corner reactor & tubes!)
+      [18.2, 78.2, 1.35, 0.8],
       [5.5, 78.0, 1.50, 2.2],
       [18.2, 88.8, 1.25, 3.6],
       // Room 4 Armory & Lab
@@ -470,12 +470,12 @@ export class ShipInterior {
     const beamDefs: Array<{ x: number; z: number; color: number; topR: number; botR: number; h: number; op: number }> = [
       // Room 1 Cargo Bay: cyan overhead shaft + warm golden shaft over mini-reactor
       { x: 0, z: 136, color: 0x22d3ee, topR: 1.1, botR: 3.4, h: 6.4, op: 0.085 },
-      { x: -10.8, z: 132.2, color: 0xffd166, topR: 0.9, botR: 2.6, h: 5.8, op: 0.13 },
+      { x: -11.4, z: 132.4, color: 0xffd166, topR: 0.9, botR: 2.6, h: 5.8, op: 0.13 },
       // Room 2 Security Junction: magenta overhead shaft
       { x: 0, z: 116, color: 0xf028e8, topR: 1.0, botR: 3.2, h: 6.4, op: 0.085 },
       // Room 3 Engine Bay: dramatic warm spotlight beam over captive Pip + rainbow-gold shaft over hero Reactor!
       { x: 18.2, z: 80.5, color: 0xffe082, topR: 0.7, botR: 2.5, h: 6.0, op: 0.16 },
-      { x: 14.8, z: 76.0, color: 0xff66e0, topR: 1.3, botR: 3.6, h: 6.6, op: 0.14 },
+      { x: 19.6, z: 76.6, color: 0xff66e0, topR: 1.3, botR: 3.6, h: 6.6, op: 0.14 },
       // Room 4 Armory & Lab: violet-lime shaft
       { x: 0, z: 54, color: 0xa855f7, topR: 1.1, botR: 3.4, h: 6.4, op: 0.085 },
       // Room 5 Airlock Command: electric cyan shaft

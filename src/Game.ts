@@ -68,8 +68,10 @@ export class Game {
   private ringOut = new SpaceRingOutManager();
   private cinematicCounter = new CinematicCounterManager();
   private pendingBufferedInput: BufferedPostInput | null = null;
-  private footstepAccum = 0;
-  private lastFootstepTime = -1;
+  private footstepLog: Array<{ t: number; foot: 'L' | 'R'; footY: number; speed: number; clip: string; clipTime: number; timeScale: number; outdoor: boolean }> = [];
+  private victoryTransitionActive = false;
+  private victoryTransitionElapsed = 0;
+  private victoryFadeTriggered = false;
   private wasPlayerDodging = false;
   public cinematicAudioLog: Array<{ frame: number; elapsed: number; event: string; hand?: string }> = [];
   private cinStrikeTargetTmp = new THREE.Vector3();
@@ -125,19 +127,13 @@ export class Game {
 
   private playerHpBar = document.getElementById('player-hp-fill')!;
   private playerStaminaBar = document.getElementById('player-stamina-fill')!;
-  private statWaveEl = document.getElementById('stat-wave')!;
-  private statKillsEl = document.getElementById('stat-kills')!;
-  private statPerfectEl = document.getElementById('stat-perfect')!;
   private statCollectiblesEl = document.getElementById('stat-collectibles');
   private statCollectibleWrapEl = document.getElementById('stat-collectible-wrap');
-  private lockBadgeEl = document.getElementById('lock-badge')!;
-  private calloutEl = document.getElementById('callout')!;
   private deathOverlay = document.getElementById('death-overlay')!;
   private vignetteLowHpEl = document.getElementById('vignette-lowhp')!;
   private flashHitEl = document.getElementById('flash-hit')!;
   private flashBlockEl = document.getElementById('flash-block')!;
   private canvasEl = document.getElementById('game-canvas')!;
-  private counterPrompt = document.getElementById('counter-prompt')!;
   private hudEl = document.getElementById('hud')!;
   private controlsHintEl = document.getElementById('controls-hint')!;
   private touchControlsEl = document.getElementById('touch-controls')!;
@@ -160,7 +156,7 @@ export class Game {
   private vicParriesEl = document.getElementById('vic-parries')!;
   private vicDamageEl = document.getElementById('vic-damage')!;
   private vicCollectiblesEl = document.getElementById('vic-collectibles');
-  private calloutTimeout: number | null = null;
+
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -386,6 +382,25 @@ export class Game {
       skipPan: () => this.captiveNpc.skipIntroPan(),
       getStoryState: () => storyState.snapshot(),
       getVoiceState: () => this.voiceBarks.getDebugState(),
+      getFootstepLog: () => this.footstepLog.slice(-40),
+      clearFootstepLog: () => { this.footstepLog.length = 0; },
+      getFootHeights: () => this.playerRig.getFootHeights(),
+      getCorpseMetrics: () =>
+        this.enemies.map((s) => ({
+          id: s.id,
+          type: s.ai.archetypeId,
+          state: s.ai.state,
+          decapitated: s.ai.decapitated,
+          isKnockedDown: s.ai.isKnockedDown(),
+          knockdownTimer: Number(s.ai.knockdownTimer.toFixed(3)),
+          y: Number(s.ai.y.toFixed(4)),
+          ...s.rig.getCorpseFloorMetrics(),
+          indicators: s.rig.areIndicatorsVisible(),
+        })),
+      triggerVictoryForTest: () => {
+        this.mission.screen = 'victory';
+        this.handleMissionScreenChange('victory', this.mission.getStats());
+      },
       getNpcGrounding: () => this.captiveNpc.getGroundingDebug(),
       getAudioLoaded: () => this.audio.getLoadedSamples(),
       getCombatLog: () => this.combatLog.slice(),
@@ -443,14 +458,7 @@ export class Game {
       }),
     };
 
-    const muteBtn = document.getElementById('btn-mute');
-    muteBtn?.addEventListener('click', () => {
-      this.audio.unlock();
-      const next = !this.audio.isMuted();
-      this.audio.setMuted(next);
-      this.waves.audio.setMuted(next);
-      muteBtn.textContent = next ? '🔇' : '🔊';
-    });
+
 
     window.addEventListener('resize', () => this.onResize());
   }
@@ -681,8 +689,7 @@ export class Game {
     this.touchControlsEl.classList.toggle('hud-cutscene-hidden', hidden);
     this.missionIntroEl?.classList.toggle('hud-cutscene-hidden', hidden);
     this.objectivePromptEl?.classList.toggle('hud-cutscene-hidden', hidden);
-    this.calloutEl.classList.toggle('hud-cutscene-hidden', hidden);
-    this.counterPrompt.classList.toggle('hud-cutscene-hidden', hidden);
+
     document.getElementById('waves-hud')?.classList.toggle('hud-cutscene-hidden', hidden);
     document.getElementById('waves-box-banner')?.classList.toggle('hud-cutscene-hidden', hidden);
   }
@@ -971,10 +978,17 @@ export class Game {
     const playing = screen === 'playing';
     this.titleOverlay.classList.toggle('hidden', screen !== 'title');
     this.deathOverlay.classList.toggle('hidden', screen !== 'gameover');
-    this.victoryOverlay.classList.toggle('hidden', screen !== 'victory');
     this.hudEl.classList.toggle('hidden', !playing);
     this.controlsHintEl.classList.toggle('hidden', !playing);
     this.touchControlsEl.classList.toggle('hidden', !playing);
+
+    if (screen !== 'victory') {
+      this.victoryTransitionActive = false;
+      this.victoryTransitionElapsed = 0;
+      this.victoryFadeTriggered = false;
+      this.victoryOverlay.classList.add('hidden');
+      this.screenFadeEl.classList.remove('active');
+    }
 
     if (screen === 'gameover') {
       const room = this.mission.getCurrentRoom();
@@ -990,7 +1004,16 @@ export class Game {
       this.vicDamageEl.textContent = String(stats.damageTaken);
       if (this.vicCollectiblesEl) {
         const cs = this.collectibles.getStats();
-        this.vicCollectiblesEl.textContent = cs.missionCount + '/' + cs.totalMissionItems + (cs.missionValue > 0 ? ' (' + cs.missionValue + ' pts)' : '');
+        this.vicCollectiblesEl.textContent = cs.missionCount + '/' + cs.totalMissionItems;
+      }
+      // Smooth cinematic ending transition: slow-mo beat -> camera ease -> fade into Mission Accomplished
+      this.victoryOverlay.classList.add('hidden');
+      this.victoryTransitionActive = true;
+      this.victoryTransitionElapsed = 0;
+      this.victoryFadeTriggered = false;
+      if (!this.player.isDead()) {
+        this.playerRig.triggerEvent('victory');
+        this.audio.playGoopyVictory(true);
       }
     }
   }
@@ -1032,7 +1055,7 @@ export class Game {
       }
       this.audio.playGoopyEmote('goopy_vocal_gasp');
       if (this.captiveNpc.isPanActive()) {
-        this.calloutEl.classList.remove('show', 'big');
+  
         this.setCutsceneHudHidden(true);
       }
     }
@@ -1125,17 +1148,8 @@ export class Game {
     this.showCallout('FIGHT!', '#fde047');
   }
 
-  private showCallout(text: string, color: string, big = false): void {
-    this.calloutEl.textContent = text;
-    this.calloutEl.style.color = color;
-    this.calloutEl.classList.remove('show', 'big');
-    void this.calloutEl.offsetWidth;
-    this.calloutEl.classList.add('show');
-    if (big) this.calloutEl.classList.add('big');
-    if (this.calloutTimeout !== null) window.clearTimeout(this.calloutTimeout);
-    this.calloutTimeout = window.setTimeout(() => {
-      this.calloutEl.classList.remove('show', 'big');
-    }, big ? 850 : 520);
+  private showCallout(_text: string, _color: string, _big = false): void {
+    // Combat/banner popup words removed per user direction; non-text feedback (sparks, SFX, slow-mo, hit-stop) remains.
   }
 
   private triggerHitStop(duration: number, shake: number): void {
@@ -1152,19 +1166,37 @@ export class Game {
     if (this.missionIntroTimer > 0) { this.missionIntroTimer = Math.max(0, this.missionIntroTimer - rawDt); if (this.missionIntroTimer <= 0 && this.missionIntroEl) this.missionIntroEl.classList.add('hidden'); }
     const isPlaying = this.mode === 'waves' ? this.waves.screen === 'playing' : this.mission.screen === 'playing';
     if (!isPlaying) {
-      if (this.mode === 'waves') {
-        this.waves.update(rawDt, this.gameTime, this.player, this.camera.position);
+      let simDt = rawDt;
+      if (this.victoryTransitionActive) {
+        this.victoryTransitionElapsed += rawDt;
+        const t = this.victoryTransitionElapsed;
+        // Dramatic slow-mo beat on final kill, then ease back toward normal before fading in the end screen
+        simDt = rawDt * (t < 0.65 ? 0.25 : t < 1.15 ? 0.52 : 0.78);
+        this.effects.update(simDt);
+        this.ringOut.update(simDt);
+        if (t >= 1.05 && !this.victoryFadeTriggered) {
+          this.victoryFadeTriggered = true;
+          this.screenFadeEl.classList.add('active');
+        }
+        if (t >= 1.48) {
+          this.victoryTransitionActive = false;
+          this.victoryOverlay.classList.remove('hidden');
+          this.screenFadeEl.classList.remove('active');
+        }
       }
-      this.gameTime += rawDt;
+      if (this.mode === 'waves') {
+        this.waves.update(simDt, this.gameTime, this.player, this.camera.position);
+      }
+      this.gameTime += simDt;
       this.dialogueUI.setPanOverlayVisible(false);
       this.dialogueUI.setInteractPromptVisible(false, false);
-      this.captiveNpc.update(rawDt, this.player.x, this.player.z, this.camera);
-      this.playerRig.update(this.player.getVisualState(false), rawDt);
+      this.captiveNpc.update(simDt, this.player.x, this.player.z, this.camera);
+      this.playerRig.update(this.player.getVisualState(false), simDt);
       for (const slot of this.enemies) {
-        slot.rig.update(slot.ai.getVisualState(false), rawDt);
+        slot.rig.update(slot.ai.getVisualState(false), simDt);
       }
-      this.ship.update(rawDt, this.gameTime, this.player, this.camera.position);
-    this.arena.update(rawDt, this.gameTime, this.player, this.camera.position);
+      this.ship.update(simDt, this.gameTime, this.player, this.camera.position);
+      this.arena.update(simDt, this.gameTime, this.player, this.camera.position);
       this.updateCamera(rawDt);
       this.renderFrame(rawDt);
       return;
@@ -1512,15 +1544,19 @@ export class Game {
                 if (!cinSlot.ai.decapitated) this.showCallout('FLATTENED!', '#fb923c', true);
               }
             } else {
-              // Normal counter finishes with crisp pushback / wall-toss / uppercut launch!
+              // Normal counter finishes with crisp pushback / wall-toss / uppercut launch + grounded recovery beat!
               cinSlot.ai.isCounterVulnerable = false;
               cinSlot.ai.guard = Math.min(cinSlot.ai.spec.maxGuard * 0.65, cinSlot.ai.guard);
               if (doneSpec.finishType === 'wall_toss') {
                 cinSlot.ai.launchPhysics(dir.x * 19.5, 4.6, dir.z * 19.5, 10.5);
+                cinSlot.ai.setKnockdownOnLand(0.65, 1.0);
               } else if (doneSpec.finishType === 'uppercut_launch') {
                 cinSlot.ai.launchPhysics(dir.x * 12.5, 6.4, dir.z * 12.5, 11.0);
+                cinSlot.ai.setKnockdownOnLand(0.65, 1.0);
               } else {
                 cinSlot.ai.takeHit(1, 0, dir, 10.5, 'counter', {});
+                cinSlot.ai.launchPhysics(dir.x * 11.5, 2.8, dir.z * 11.5, 6.0);
+                cinSlot.ai.setKnockdownOnLand(0.60, 0.95);
               }
             }
             this.onAllEnemiesDefeatedCheck();
@@ -1607,24 +1643,30 @@ export class Game {
     const isDodgingNow = this.player.state === 'dodge';
     if (this.wasPlayerDodging && !isDodgingNow && !this.cinematicCounter.isActive() && !playerDrift) {
       this.audio.playDodgeLand(0.36, isOutdoorHull);
-      this.lastFootstepTime = this.gameTime;
-      this.footstepAccum = 0;
     }
     this.wasPlayerDodging = isDodgingNow;
 
+    // Animation-driven footsteps: consume exact foot.L / foot.R plant events from Goopy's rig
     if (!this.cinematicCounter.isActive() && !playerDrift && this.player.state === 'move') {
-      const moveSpeed = Math.hypot(this.player.vx, this.player.vz);
-      if (moveSpeed > 0.8) {
+      const stepEvt = this.playerRig.consumeFootstep();
+      if (stepEvt) {
+        const moveSpeed = Math.hypot(this.player.vx, this.player.vz);
         const speedFrac = Math.min(1.15, moveSpeed / CONFIG.player.moveSpeed);
-        this.footstepAccum += dt * Math.max(0.55, speedFrac);
-        if (this.footstepAccum >= 0.30 && this.gameTime - this.lastFootstepTime >= 0.24) {
-          this.footstepAccum = 0;
-          this.lastFootstepTime = this.gameTime;
-          this.audio.playFootstep(0.22 + Math.min(1, speedFrac) * 0.10, { outdoor: isOutdoorHull });
-        }
+        this.audio.playFootstep(0.18 + Math.min(1, speedFrac) * 0.14, { outdoor: isOutdoorHull });
+        if (this.footstepLog.length >= 80) this.footstepLog.shift();
+        this.footstepLog.push({
+          t: Number(this.gameTime.toFixed(3)),
+          foot: stepEvt.foot,
+          footY: Number(stepEvt.footY.toFixed(4)),
+          speed: Number(moveSpeed.toFixed(2)),
+          clip: stepEvt.clip,
+          clipTime: Number(stepEvt.clipTime.toFixed(3)),
+          timeScale: Number(stepEvt.timeScale.toFixed(3)),
+          outdoor: isOutdoorHull,
+        });
       }
     } else {
-      this.footstepAccum = Math.min(this.footstepAccum, 0.18);
+      this.playerRig.consumeFootstep();
     }
 
     // 2. Assign Ghost of Tsushima-style Attack Tokens (fair multi-enemy rhythm!)
@@ -2187,7 +2229,9 @@ export class Game {
     }
     for (const slot of this.enemies) {
       slot.rig.setHealthFraction(Math.max(0, Math.min(1, slot.ai.hp / slot.ai.spec.maxHp)));
-      slot.rig.update(slot.ai.getVisualState(this.lockedEnemyId === slot.id && !this.cinematicCounter.isActive()), dt);
+      const eVis = slot.ai.getVisualState(this.lockedEnemyId === slot.id && !this.cinematicCounter.isActive());
+      if (this.cinematicCounter.isActive()) eVis.hideIndicators = true;
+      slot.rig.update(eVis, dt);
       if (this.mode === 'waves') {
         const vaultY = this.waves.getEnemyVaultY(slot.id);
         if (vaultY > 0.001) slot.rig.root.position.y += vaultY;
@@ -2434,6 +2478,7 @@ export class Game {
     }
 
     this.pendingBufferedInput = null;
+    slot.ai.isCounterVulnerable = false;
     this.player.setCinematicInvulnerable(true);
     // Cancel any in-flight attack from other enemies so nobody swings into the cinematic
     for (const other of this.getLivingEnemies()) {
@@ -2574,6 +2619,21 @@ export class Game {
       }
     }
 
+    if (this.victoryTransitionActive) {
+      const vt = Math.min(1, this.victoryTransitionElapsed / 1.35);
+      const ease = vt * vt * (3 - 2 * vt);
+      const heroX = this.player.x + 2.4;
+      const heroY = 3.1;
+      const heroZ = this.player.z + 5.6;
+      camX = THREE.MathUtils.lerp(camX, heroX, ease * 0.72);
+      camY = THREE.MathUtils.lerp(camY, heroY, ease * 0.72);
+      camZ = THREE.MathUtils.lerp(camZ, heroZ, ease * 0.72);
+      lookX = THREE.MathUtils.lerp(lookX, this.player.x, ease * 0.8);
+      lookY = THREE.MathUtils.lerp(lookY, 1.05, ease * 0.8);
+      lookZ = THREE.MathUtils.lerp(lookZ, this.player.z, ease * 0.8);
+      targetFov = THREE.MathUtils.lerp(targetFov, CONFIG.camera.fov - 5, ease * 0.7);
+    }
+
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
@@ -2651,19 +2711,6 @@ export class Game {
     this.playerStaminaBar.style.width = ((this.player.stamina / CONFIG.player.maxStamina) * 100) + '%';
     this.playerStaminaBar.classList.toggle('exhausted', this.player.isExhausted());
 
-    const living = this.getLivingEnemies();
-
-    this.statWaveEl.textContent = (this.mission.currentRoomIndex + 1) + '/' + SHIP_ROOMS.length;
-    this.statKillsEl.textContent = String(this.kills);
     this.updateObjectivePrompt();
-    this.statPerfectEl.textContent = String(this.perfectParries);
-    this.lockBadgeEl.classList.toggle('hidden', this.getLockedEnemy() === null);
-
-    const anyCounter = living.some((e) => e.ai.isCounterVulnerable);
-    if (anyCounter && !this.player.isDead()) {
-      this.counterPrompt.classList.remove('hidden');
-    } else {
-      this.counterPrompt.classList.add('hidden');
-    }
   }
 }

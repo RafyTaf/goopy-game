@@ -292,7 +292,7 @@ export const WAVES_PERK_STATIONS: readonly PerkStationDef[] = [
     rotY: -Math.PI * 0.25,
     colorHex: 0x38bdf8,
     accentCss: '#38bdf8',
-    icon: '⚡',
+    icon: 'speed',
   },
   {
     id: 'jugger',
@@ -305,7 +305,7 @@ export const WAVES_PERK_STATIONS: readonly PerkStationDef[] = [
     rotY: -Math.PI * 0.5,
     colorHex: 0xf43f5e,
     accentCss: '#fb7185',
-    icon: '❤️',
+    icon: 'heart',
   },
   {
     id: 'power_fists',
@@ -318,7 +318,7 @@ export const WAVES_PERK_STATIONS: readonly PerkStationDef[] = [
     rotY: -Math.PI * 0.35,
     colorHex: 0xfbbf24,
     accentCss: '#fde047',
-    icon: '🥊',
+    icon: 'fist',
   },
 ];
 
@@ -455,7 +455,7 @@ export function resolveWavesCollision(
     pos.z = bestZ;
   }
 
-  // Room obstacles (e.g. Training Hangar central holo-core)
+  // Room obstacles (e.g. Training Hangar central holo-core, crates, consoles, tubes, reactor core)
   for (const r of WAVES_ROOMS) {
     if (!r.obstacles || !unlocked.has(r.id)) continue;
     for (const obs of r.obstacles) {
@@ -464,10 +464,38 @@ export function resolveWavesCollision(
       const minD = radius + obs.radius;
       const dSq = dx * dx + dz * dz;
       if (dSq < minD * minD) {
-        const d = Math.sqrt(dSq) || 0.0001;
-        pos.x = obs.x + (dx / d) * minD;
-        pos.z = obs.z + (dz / d) * minD;
+        const d = Math.sqrt(dSq);
+        pos.x = obs.x + (d > 1e-5 ? dx / d : 0) * minD;
+        pos.z = obs.z + (d > 1e-5 ? dz / d : 1) * minD;
       }
+    }
+  }
+
+  // Solid Perk Stations
+  for (const perk of WAVES_PERK_STATIONS) {
+    if (!unlocked.has(perk.roomId)) continue;
+    const dx = pos.x - perk.x;
+    const dz = pos.z - perk.z;
+    const minD = radius + 0.78;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minD * minD) {
+      const d = Math.sqrt(dSq) || 0.0001;
+      pos.x = perk.x + (dx / d) * minD;
+      pos.z = perk.z + (dz / d) * minD;
+    }
+  }
+
+  // Solid Mystery Box crates
+  for (const spot of WAVES_MYSTERY_BOX_SPOTS) {
+    if (!unlocked.has(spot.roomId)) continue;
+    const dx = pos.x - spot.x;
+    const dz = pos.z - spot.z;
+    const minD = radius + 0.95;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minD * minD) {
+      const d = Math.sqrt(dSq) || 0.0001;
+      pos.x = spot.x + (dx / d) * minD;
+      pos.z = spot.z + (dz / d) * minD;
     }
   }
 }

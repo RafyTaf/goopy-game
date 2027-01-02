@@ -4,6 +4,24 @@ import type { MysteryBoxState } from './MysteryBoxSystem';
 import { WAVES_PERK_STATIONS } from './WavesMap';
 import type { PerkId, PointsPopup, WavesStats } from './types';
 
+function renderGameIcon(key: string): string {
+  switch (key) {
+    case 'speed':
+    case 'bolt':
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><polygon points="9.5,1 3,9 7.5,9 6.5,15 13,7 8.5,7" fill="currentColor"/></svg>';
+    case 'heart':
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 14s-5.5-3.4-5.5-7.4A3.3 3.3 0 0 1 8 4.4a3.3 3.3 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z" fill="currentColor"/></svg>';
+    case 'fist':
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3" y="4" width="10" height="8.5" rx="3" fill="currentColor"/><rect x="5" y="2.2" width="6" height="3" rx="1.2" fill="currentColor"/></svg>';
+    case 'shield':
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 1.5L13.5 3.6v4.3c0 3.3-2.4 5.7-5.5 6.8-3.1-1.1-5.5-3.5-5.5-6.8V3.6L8 1.5z" fill="currentColor"/></svg>';
+    case 'crown':
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><polygon points="2,12.5 2,5 5.5,8 8,3.5 10.5,8 14,5 14,12.5" fill="currentColor"/></svg>';
+    default:
+      return '<svg class="hud-svg-ico" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><polygon points="8,1.2 10.1,5.6 15,6.2 11.4,9.6 12.3,14.5 8,12.1 3.7,14.5 4.6,9.6 1,6.2 5.9,5.6" fill="currentColor"/></svg>';
+  }
+}
+
 export class WavesHUD {
   private rootEl = document.getElementById('waves-hud')!;
   private roundBadgeEl = document.getElementById('waves-round-badge')!;
@@ -74,7 +92,7 @@ export class WavesHUD {
     const positive = popup.amount >= 0;
     el.className = 'waves-pts-popup ' + (positive ? 'gain' : 'spend');
     const sign = positive ? '+' : '';
-    el.textContent = `${sign}${popup.amount}${popup.reason ? ' ' + popup.reason : ''}`;
+    el.textContent = `${sign}${popup.amount}`;
     this.popupsContainerEl.appendChild(el);
     window.setTimeout(() => {
       el.remove();
@@ -119,7 +137,7 @@ export class WavesHUD {
       if (ownedPerks && ownedPerks.size > 0) {
         for (const p of WAVES_PERK_STATIONS) {
           if (ownedPerks.has(p.id)) {
-            pills += `<span class="waves-perk-pill" style="border-color:${p.accentCss};color:${p.accentCss}">${p.icon} ${p.name}</span>`;
+            pills += `<span class="waves-perk-pill" style="border-color:${p.accentCss};color:${p.accentCss}">${renderGameIcon(p.icon)}<span>${p.name}</span></span>`;
           }
         }
       }
@@ -154,7 +172,8 @@ export class WavesHUD {
     const showBox = boxState.phase === 'rolling' || boxState.phase === 'presenting';
     this.boxBannerEl.classList.toggle('hidden', !showBox);
     if (showBox) {
-      this.boxIconEl.textContent = boxState.displayedAlly.iconEmoji;
+      this.boxIconEl.innerHTML = renderGameIcon(boxState.displayedAlly.iconEmoji);
+      this.boxIconEl.style.color = boxState.displayedAlly.accentHex;
       this.boxNameEl.textContent =
         boxState.phase === 'presenting'
           ? `ALLY JOINED: ${boxState.displayedAlly.displayName}!`
@@ -170,7 +189,7 @@ export class WavesHUD {
       for (const a of allies) {
         const pct = Math.max(0, Math.min(100, Math.round((a.hp / a.maxHp) * 100)));
         html += `<div class="waves-ally-chip" style="border-color:${a.def.accentHex}">
-          <span class="ally-ico">${a.def.iconEmoji}</span>
+          <span class="ally-ico" style="color:${a.def.accentHex}">${renderGameIcon(a.def.iconEmoji)}</span>
           <div class="ally-info">
             <div class="ally-name">${a.def.displayName}</div>
             <div class="ally-hp-track"><div class="ally-hp-fill" style="width:${pct}%;background:${a.def.accentHex}"></div></div>

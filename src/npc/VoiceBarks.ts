@@ -208,36 +208,13 @@ export class VoiceBarks {
       const vol = 0.8 + closeness * 0.2;
       const pan = Math.max(-0.7, Math.min(0.7, (pipX - playerX) / 14));
       this.playLine('pip_help_1', {
-        showSubtitle: true,
-        subtitleDuration: 4.2,
+        showSubtitle: false,
         volume: vol,
         pan,
         fallbackSpeaker: 'Pip',
         fallbackText: 'Help! Somebody, please—help me!',
       });
-      this.barkCooldown = 5.6;
-      this.barkIdx = 1;
       return;
-    }
-
-    // Later barks while still approaching: subtitles only.
-    this.barkCooldown -= dt;
-    if (this.barkCooldown <= 0) {
-      const lineId = this.proximitySequence[this.barkIdx % this.proximitySequence.length];
-      this.barkIdx++;
-      if (lineId !== 'pip_help_1' || true) {
-        const entry = this.lineMap.get(lineId);
-        const speaker = entry?.speaker ?? (lineId.startsWith('guard') ? 'Goop Guard' : 'Pip');
-        const text =
-          entry?.text ??
-          (lineId === 'pip_help_2'
-            ? "Please! They've got me locked up in the Engine Bay!"
-            : lineId === 'guard_1'
-              ? "Shut up, tin-head! Nobody's coming for you."
-              : 'Ow—get off me! Anybody out there?!');
-        this.showSubtitle(speaker, text, 3.3, entry?.role === 'guard' || lineId.startsWith('guard'));
-      }
-      this.barkCooldown = 4.6 + Math.random() * 1.4;
     }
   }
 

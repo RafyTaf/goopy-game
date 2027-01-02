@@ -31,26 +31,29 @@
       </div>
 
       <div id="center-hud">
-        <div id="stats-pill">
-          <div class="stat-item">ROOM<span id="stat-wave">1/6</span></div>
-          <div class="stat-item">KO<span id="stat-kills">0</span></div>
-          <div class="stat-item">PERFECT<span id="stat-perfect">0</span></div>
-          <div class="stat-item collectible-stat" id="stat-collectible-wrap">✦<span id="stat-collectibles">0/19</span></div>
-          <div id="lock-badge" class="hidden">LOCKED</div>
-          <button id="btn-mute" aria-label="Toggle Sound">🔊</button>
-          <button id="btn-pause" aria-label="Pause Game">⏸</button>
+        <div class="hud-room-row">
+          <div id="room-banner">CARGO BAY</div>
+          <button id="btn-pause" class="game-pause-btn" aria-label="Pause Game">
+            <svg class="pause-glyph" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+              <rect x="2.8" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
+              <rect x="9.4" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
+            </svg>
+          </button>
         </div>
-        <div id="room-banner">CARGO BAY</div>
         <div id="objective-prompt">Defeat the guards to unlock the bulkhead</div>
+        <div id="stat-collectible-wrap" class="hud-collectible-row">
+          <svg class="hud-crystal-icon" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+            <polygon points="8,1 13.5,6.5 8,15 2.5,6.5" fill="currentColor" />
+          </svg>
+          <span id="stat-collectibles">0/19</span>
+        </div>
       </div>
     </div>
 
-    <div id="callout"></div>
     <div id="mission-intro-banner" class="hidden">
       <div class="intro-kicker">MISSION 1 · BREAKOUT</div>
       <div class="intro-sub">Fight through 6 decks to escape onto the Outer Hull</div>
     </div>
-    <div id="counter-prompt" class="hidden">COUNTER READY — PUNCH!</div>
 
     <div id="controls-hint" class="hidden">
       <b>WASD</b> Move · <b>LMB / J</b> Punch (Hold: Heavy) · <b>RMB / K / Space</b> Parry (Hold: Block) · <b>Shift / L</b> Dodge · <b>Q / Tab / Click Enemy</b> Lock-On · <b>R</b> Retry Room
@@ -144,7 +147,12 @@
             <span class="pts-label">POINTS</span>
             <strong id="waves-points-val">500</strong>
           </div>
-          <button id="btn-waves-pause" class="waves-pause-btn" aria-label="Pause">⏸</button>
+          <button id="btn-waves-pause" class="waves-pause-btn game-pause-btn" aria-label="Pause Game">
+            <svg class="pause-glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <rect x="2.8" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
+              <rect x="9.4" y="2.2" width="3.8" height="11.6" rx="1.2" fill="currentColor" />
+            </svg>
+          </button>
         </div>
         <div id="waves-points-popups"></div>
         <div id="waves-allies-list"></div>
@@ -163,7 +171,7 @@
       <div id="waves-status-strip"></div>
 
       <div id="waves-box-banner" class="hidden">
-        <span id="waves-box-icon">⭐</span>
+        <span id="waves-box-icon"></span>
         <span id="waves-box-name">ROLLING...</span>
       </div>
 
